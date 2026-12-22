@@ -268,7 +268,7 @@ ipcMain.handle('share-start', async () => {
   if (!dir) {
     const stamp = new Date().toLocaleDateString('en-CA');
     const r = await dialog.showSaveDialog(win!, {
-      title: 'Save a copy to share',
+      title: 'Save an offline copy',
       buttonLabel: 'Save copy',
       defaultPath: path.join(app.getPath('desktop'), `Our Pet Sits ${stamp}`),
       properties: ['createDirectory'],

@@ -2110,6 +2110,137 @@ dialog progress {
     grid-template-columns: 2.8rem minmax(0, 1fr) 2.8rem;
   }
 }
+/* Telephones. The kind of map and the time at each stop are in Settings too. */
+@media (max-width: 560px) {
+  .bar-row {
+    flex-wrap: nowrap;
+    gap: 0.3rem;
+    padding: var(--s2) 0.6rem;
+  }
+  .bar nav {
+    gap: 0;
+  }
+  .bar nav button {
+    padding: 0 0.7rem;
+  }
+  .bar .btn {
+    padding-inline: 0.7rem;
+  }
+  .map-types {
+    display: none;
+  }
+  .player .seg-ctl {
+    display: none;
+  }
+  .panel {
+    position: fixed;
+    inset: auto 0.6rem 0.6rem !important; /* over what script worked out for a wide window */
+    width: auto;
+    max-width: none;
+    max-height: 80dvh;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+  }
+  .pickers .months:first-child .month {
+    display: grid;
+    gap: 0.2rem;
+  }
+  .panel .month > :is(span, label) {
+    min-width: 3rem;
+  }
+  /* The arrows above do the same, so there is room to see which sit it is. */
+  .card .steps > .btn:not(.read) {
+    display: none;
+  }
+  .card .carousel {
+    height: 8.5rem;
+  }
+  .card .body {
+    padding: var(--s3) 1rem;
+    gap: var(--s2);
+  }
+  .card h2 {
+    font-size: 1.5rem;
+  }
+  .panel .pick-month {
+    flex-grow: 1.4 !important;
+  }
+  .panel .month > .combo {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+  }
+  .pickers .months,
+  .pickers .months:first-child .combo {
+    width: 100%;
+  }
+  dialog {
+    padding: var(--s4) 1.1rem;
+  }
+  /* The photo has the whole width, and the arrows are where thumbs are. A finger turns it too. */
+  .viewer {
+    grid-template: auto minmax(0, 1fr) auto auto / 1fr 1fr;
+  }
+  .viewer .top {
+    padding-inline: 0.9rem;
+  }
+  .viewer .stage {
+    grid-area: 2 / 1 / 3 / -1;
+    padding: 0;
+  }
+  .viewer > .caption {
+    grid-area: 3 / 1 / 4 / -1;
+    padding: 0.7rem 0.9rem;
+  }
+  .viewer > .arrow {
+    grid-row: 4;
+    min-height: 3.6rem;
+  }
+  .viewer .player {
+    grid-row: 4;
+  }
+  .viewer.slides > .arrow {
+    display: none;
+  }
+  main.pets-page .find-row {
+    flex-wrap: wrap;
+  }
+  .find-row > .find-box:first-child {
+    flex: 1 1 10rem;
+  }
+  .find-row > .seg-ctl {
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .story-bar-row {
+    grid-template: "back views" auto "turns turns" auto / 1fr auto;
+    gap: 0.4rem;
+    padding: 0.5rem 0.6rem;
+  }
+  .story-bar .turns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem;
+  }
+  .story-bar .btn {
+    padding-inline: 0.7rem;
+  }
+  /* Also in Settings. */
+  .story-page .views .seg-ctl {
+    display: none;
+  }
+  .viewer .stage {
+    touch-action: pan-y pinch-zoom;
+  }
+}
+/* No keyboard, so nothing to say about its keys. */
+@media (hover: none) and (pointer: coarse) {
+  .bar [aria-label="Keyboard shortcuts"],
+  .viewer [aria-label="Keyboard shortcuts"] {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .btn,
   .tick,

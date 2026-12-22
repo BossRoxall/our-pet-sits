@@ -17,7 +17,7 @@ export function ago(made: string, now = new Date()): string {
   return `on ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`;
 }
 
-const when = h('small', { class: 'since', id: 'published-since' });
+const when = h('small', { class: 'since' });
 let last = '';
 let timer = 0;
 let turn = 0;
@@ -47,7 +47,7 @@ export function publishButton(open: () => unknown) {
   show();
   return h(
     'button',
-    { class: 'btn publish', 'aria-label': 'Publish', 'aria-describedby': 'published-since', onclick: () => open() },
+    { class: 'btn publish', onclick: () => open() },
     icon('up'),
     h('span', { class: 'two' }, h('span', {}, 'Publish'), when),
   );

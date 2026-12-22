@@ -18,7 +18,7 @@
     "typecheck": "tsc && tsc -p site",
     "test": "node --test \"test/unit/*.test.ts\"",
     "test:site": "node --test \"test/site/*.test.ts\"",
-    "test:e2e": "npm run build && node --test \"test/e2e/*.test.ts\"",
+    "test:e2e": "npm run build && node --test --test-concurrency=1 \"test/e2e/*.test.ts\"",
     "site:setup": "node scripts/site-setup.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:site && npm run test:e2e",
     "package": "node scripts/package.mjs"

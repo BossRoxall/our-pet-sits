@@ -1,13 +1,7 @@
 // Runs axe-core over every view, in a light and a dark theme.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import type { AxeResults, RunOptions } from 'axe-core';
-import { openStory, start } from './app.ts';
-
-const source = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
-declare const axe: { run(where: Document, options: RunOptions): Promise<AxeResults> };
+import { faults, openStory, start } from './app.ts';
 
 for (const [theme, spacing] of [
   ['landranger', 'comfortable'],
@@ -34,20 +28,8 @@ for (const [theme, spacing] of [
     await page.waitForSelector('main.globe-page');
     const wrong: string[] = [];
     const check = async (view: string) => {
-      await page.evaluate(source);
-      const found = await page.evaluate(() =>
-        axe
-          .run(document, {
-            runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'],
-          })
-          .then((x) =>
-            x.violations.flatMap((v) =>
-              v.nodes.map((n) => `${v.id}: ${n.target}. ${n.failureSummary?.replace(/\s+/g, ' ')}`),
-            ),
-          ),
-      );
-      // A photo half scrolled out of sight is small only until it is scrolled back.
-      wrong.push(...found.filter((f) => !/^target-size.*partially obscured/.test(f)).map((f) => `${view}: ${f}`));
+      const found = await faults(page);
+      wrong.push(...found.map((f) => `${view}: ${f}`));
     };
     const shut = () => page.keyboard.press('Escape');
     await check('globe');

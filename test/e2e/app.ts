@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
+import type { AxeResults, RunOptions } from 'axe-core';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
 import { F1, makeFamily } from '../unit/family.ts';
 
@@ -116,4 +117,22 @@ export async function offlineCopy({ page, button }: Running) {
   await button('Publish').click();
   await button('Save an offline copy instead').click();
   await page.getByRole('heading', { name: 'Save an offline copy' }).waitFor();
+}
+
+const source = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+declare const axe: { run(where: Document, options: RunOptions): Promise<AxeResults> };
+/** What axe-core finds wrong with a page as it is now. */
+export async function faults(page: Page) {
+  await page.evaluate(source);
+  const found = await page.evaluate(() =>
+    axe
+      .run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })
+      .then((x) =>
+        x.violations.flatMap((v) =>
+          v.nodes.map((n) => `${v.id}: ${n.target}. ${n.failureSummary?.replace(/\s+/g, ' ')}`),
+        ),
+      ),
+  );
+  // A photo half scrolled out of sight is small only until it is scrolled back.
+  return found.filter((f) => !/^target-size.*partially obscured/.test(f));
 }

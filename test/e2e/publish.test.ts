@@ -6,7 +6,7 @@ import { type TestContext, test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
 import { ask, KEY, order, standIn, stored } from '../site/stand-in.ts';
-import { fakeKeychain, openStory, type Running, start } from './app.ts';
+import { fakeKeychain, faults, openStory, type Running, start } from './app.ts';
 
 const CANARY = 'zebraquartz';
 async function connected(t: TestContext) {
@@ -42,6 +42,7 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   assert.ok(!fs.existsSync(path.join(r.userData, 'site.json')), 'a key that doesn’t work isn’t kept');
   await connect();
   await title('A password for your friends');
+  assert.deepEqual(await faults(page), []);
   const phrase = dialog.getByLabel('Password', { exact: true });
   assert.match(await phrase.inputValue(), /^[a-z]+( [a-z]+){3}$/);
   await phrase.fill('Pip and Little Marrow please');
@@ -70,6 +71,7 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   await inside('Publish now').click();
   await title('Published');
   await dialog.getByText('copper lantern window otter').waitFor();
+  assert.deepEqual(await faults(page), []);
   const first = await stored(site.at);
   assert.deepEqual(
     [
@@ -92,17 +94,37 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   friend.on('console', (m) => m.type() === 'error' && !/401/.test(m.text()) && errors.push(m.text()));
   await settle(r);
   await friend.goto(site.at);
+  assert.deepEqual(await faults(friend), []);
   await friend.getByLabel('Password').fill('wrong wrong wrong');
   await friend.keyboard.press('Enter');
   await friend.getByText(/isn’t (right|the password)|didn’t match|not right/i).waitFor();
   await friend.getByLabel('Password').fill('Copper lantern WINDOW otter');
   await friend.keyboard.press('Enter');
   await friend.waitForSelector('main.globe-page .maplibregl-canvas');
+  assert.deepEqual(await faults(friend), []);
   await friend.getByRole('button', { name: 'Timeline', exact: true }).click();
   await friend.locator('button.row').click();
   assert.match(await friend.locator('main').innerText(), /Pip dug a hole/);
   await friend.waitForFunction(() => document.querySelector<HTMLImageElement>('.tile img')?.naturalWidth);
-  await friend.locator('.tile .open').nth(2).click();
+  await friend.locator('.tile .open').first().click();
+  // A finger across the photo turns to the next one. Up and down, or the other way at the first, does nothing.
+  const swipe = (x: number, y: number) =>
+    friend.locator('.viewer .stage').evaluate(
+      (stage, [x, y]) => {
+        const at = (clientX: number, clientY: number) => [
+          new Touch({ identifier: 1, target: stage, clientX, clientY }),
+        ];
+        stage.dispatchEvent(new TouchEvent('touchstart', { touches: at(180, 300), changedTouches: at(180, 300) }));
+        stage.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: at(180 + x, 300 + y) }));
+      },
+      [x, y],
+    );
+  await swipe(20, -200);
+  await swipe(120, 10);
+  await friend.locator('.viewer').getByText('1 of 3').waitFor();
+  await swipe(-120, 10);
+  await friend.locator('.viewer').getByText('2 of 3').waitFor();
+  await swipe(-120, 10);
   await friend.waitForFunction(() => (document.querySelector('.viewer video') as HTMLVideoElement)?.readyState > 1);
   assert.deepEqual(errors, []);
 
@@ -119,8 +141,10 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   await r.button('Save').click();
   await page.locator('main.story-page mark.ours').first().waitFor();
   await page.locator('.bar .since', { hasText: '1 change since' }).waitFor({ state: 'attached' });
+  assert.deepEqual(await faults(page), []);
   await bar.click();
   await dialog.getByText(': story, 1 photo taken out').waitFor();
+  assert.deepEqual(await faults(page), []);
   await inside('Publish 1 change').click();
   await title('Published');
   await inside('Done').click();

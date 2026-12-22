@@ -1,4 +1,4 @@
-// "Make a copy to share": a plain folder that opens in any web browser.
+// "Save an offline copy": a plain folder that opens in any web browser.
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { ShareData } from '../shared/types.ts';

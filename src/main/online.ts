@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { app, BrowserWindow, ipcMain, net, safeStorage } from 'electron';
+import { app, BrowserWindow, ipcMain, net, powerSaveBlocker, safeStorage } from 'electron';
 import {
   CSP,
   type Online,
@@ -198,6 +198,14 @@ export function startOnline(tools: Tools) {
     await window.loadURL('petsits://preview/');
   });
 
+  /** While something is being sent, the Mac stays awake, and the app keeps its speed behind other windows. */
+  let awake: number | null = null;
+  const keepGoing = (on: boolean) => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.setBackgroundThrottling(!on);
+    if (awake !== null) powerSaveBlocker.stop(awake);
+    awake = on ? powerSaveBlocker.start('prevent-app-suspension') : null;
+  };
+
   handle('publish-start', async (wanted: string[]) => {
     if (round) throw new SiteError('busy');
     const s = await site();
@@ -205,6 +213,7 @@ export function startOnline(tools: Tools) {
     const stored = await s.files();
     const going = new Publishing(s, status, stored, inApp('sending'));
     round = { site: s, going };
+    keepGoing(true);
     return {
       need: wanted.filter((p) => !going.has(p)),
       stored: [...stored.values()].reduce((a, b) => a + b, 0),
@@ -227,6 +236,7 @@ export function startOnline(tools: Tools) {
     const { site: s, going } = now();
     const { status, manifest } = await going.finish(tools.viewer, data);
     round = null;
+    keepGoing(false);
     await writeJson('published.json', { id: manifest.id, made: manifest.made, data } satisfies Seen);
     // It is published. If the clearing up doesn't work now, the next time does it.
     await going.tidy(status, manifest).catch(() => {});
@@ -235,6 +245,7 @@ export function startOnline(tools: Tools) {
   ipcMain.handle('publish-stop', () => {
     round?.site.stop.abort();
     round = null;
+    keepGoing(false);
   });
   handle('site-undo', async () => {
     const s = await site();
@@ -250,6 +261,8 @@ export function startOnline(tools: Tools) {
   return () => {
     round?.site.stop.abort();
     round = null;
+    if (awake !== null) powerSaveBlocker.stop(awake);
+    awake = null;
     preview?.window.close();
   };
 }

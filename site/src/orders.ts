@@ -164,6 +164,11 @@ async function obey(r: Request, order: string, q: URLSearchParams, env: Env): Pr
         if ((s.current?.id ?? null) !== was) throw new Busy();
         old = s.previous?.id;
         return { ...s, online: true, current: now, previous: s.current };
+      }).catch(async (e) => {
+        // The list just written belongs to nothing, unless the same order got through a moment ago.
+        const { state } = await readState(env);
+        if (![state.current?.id, state.previous?.id].includes(id)) await env.FILES.delete(versionFile(id));
+        throw e;
       });
       if (old && old !== id && old !== next.previous?.id) await env.FILES.delete(versionFile(old));
       return say(status(next));

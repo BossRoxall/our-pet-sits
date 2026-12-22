@@ -81,6 +81,23 @@ export function viewShots(
     controls?.box,
   );
 
+  // A finger drawn across a photo turns to the next one. Not while two are zooming in, or a video is being wound.
+  let from: { x: number; y: number } | null = null;
+  stage.addEventListener('touchstart', (e) => {
+    const [t] = e.touches;
+    const video = stage.querySelector('video')?.getBoundingClientRect();
+    const winding = video && t.clientY > video.bottom - Math.max(70, video.height / 4);
+    const near = (window.visualViewport?.scale ?? 1) > 1.05;
+    from = e.touches.length === 1 && !winding && !near ? { x: t.clientX, y: t.clientY } : null;
+  });
+  stage.addEventListener('touchend', (e) => {
+    const [t] = e.changedTouches;
+    if (!from) return;
+    const [x, y] = [t.clientX - from.x, t.clientY - from.y];
+    from = null;
+    if (Math.abs(x) > 45 && Math.abs(x) > 1.5 * Math.abs(y)) turn(x < 0 ? 1 : -1);
+  });
+
   function draw() {
     const { e, m } = list[at];
     loaded = false;

@@ -34,7 +34,7 @@ export function settingsDialog() {
   const p = app.prefs;
   const themes = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Colours' });
   const options: [string, string, Theme[]][] = [
-    [MATCH, 'Match my computer', [themeFor(MATCH, false), themeFor(MATCH, true)]],
+    [MATCH, ON_THE_WEB ? 'Match my device' : 'Match my computer', [themeFor(MATCH, false), themeFor(MATCH, true)]],
     ...THEMES.map((t): [string, string, Theme[]] => [t.id, t.name, [t]]),
   ];
   themes.append(

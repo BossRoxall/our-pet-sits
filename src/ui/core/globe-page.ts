@@ -325,7 +325,7 @@ export function globePage(main: HTMLElement): () => void {
             ? `From ${sits[0].place} in ${longMonth(sits[0].start)} to ${last.place} in ${longMonth(last.start)}, and the travels in between.`
             : `${last.place}, ${longMonth(last.start)}.`,
         ),
-        h('p', {}, 'Click a dot on the map, or start at the beginning and follow along.'),
+        h('p', {}, 'Choose a dot on the map, or start at the beginning and follow along.'),
         h(
           'div',
           {},
