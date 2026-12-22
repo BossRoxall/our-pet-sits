@@ -2,7 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
-## 0.5.0 - Unreleased
+## 0.5.1 - 2026-12-22
+
+### Fixed
+
+- In the slideshow no key did anything until the picture was clicked. As a Mac fills the screen it takes the keyboard away from the window, and the app now takes it back. The green button had the same fault.
+- Escape did nothing while the cursor was in a photo's caption or tag box and nothing had been typed. It now closes the photo, as it does elsewhere.
+
+### Changed
+
+- In a shared copy on a computer the slideshow fills the browser's window and no longer the whole screen, because a web page can't get the keyboard back. Phones and tablets still fill the screen.
+
+## 0.5.0 - 2026-12-22
 
 ### Added
 

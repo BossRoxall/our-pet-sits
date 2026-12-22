@@ -33,7 +33,6 @@ test('pets and tags: one photo in the viewer, many in the grid, and one place to
   await viewer.getByRole('button', { name: 'garden, take this tag off' }).waitFor();
   assert.ok(await tag.evaluate((el) => el === document.activeElement), 'ready for the next tag');
   // The same word another way round is the same tag, on the next photo too.
-  await page.keyboard.press('Escape');
   await viewer.getByRole('button', { name: 'Next photo' }).click();
   await tag.fill(' GARDEN ');
   await page.keyboard.press('ArrowDown');

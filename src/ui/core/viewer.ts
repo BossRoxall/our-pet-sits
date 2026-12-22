@@ -196,7 +196,9 @@ export function viewShots(
   closeOpen = () => d.close();
   draw();
   full.focus();
-  if (slides)
+  // As a Mac fills the screen it takes the keyboard from the window. The app takes it back, but a web page
+  // can't, so with a mouse and keys a shared copy fills only the browser's window.
+  if (slides && (app.owner || matchMedia('(pointer: coarse)').matches))
     full
       .requestFullscreen?.()
       .then(() => document.addEventListener('fullscreenchange', leftFull))

@@ -338,6 +338,21 @@ function createWindow() {
   });
   page.on('will-navigate', (e) => e.preventDefault());
   win.on('focus', () => page.send('focus'));
+  // As macOS finishes filling the screen it takes the keyboard away from the window and never gives it
+  // back, so no key did anything until someone clicked. Someone who has gone to another app is left there.
+  let lost = 0;
+  win.on('blur', () => {
+    lost = Date.now();
+  });
+  win.on('enter-full-screen', () => {
+    const regain = () => {
+      if (!win || win.isDestroyed() || win.isFocused() || Date.now() - lost > 1500) return;
+      win.focus();
+      page.focus();
+    };
+    regain();
+    setTimeout(regain, 300); // in case it was taken a moment later
+  });
   page.on('context-menu', (_e, m) => {
     // Without this a word can be underlined as misspelt with no way to correct it.
     if (!m.isEditable && !m.selectionText) return;

@@ -65,10 +65,11 @@ function heard(k: KeyboardEvent, first: boolean) {
   // An open list closes before anything else does.
   if (name === 'Escape' && k.target instanceof Element && k.target.matches('[role="combobox"][aria-expanded="true"]'))
     return;
-  // A field may want Escape for itself, to put back what was in it.
-  if (first && name === 'Escape' && typing(k)) return;
+  // A field may want Escape for itself, to put back what was in it. If not, it comes round again below.
+  const late = name === 'Escape' && typing(k);
+  if (first && late) return;
   if (!allowed(name) || (typing(k) && !name.startsWith('Mod+') && name !== 'Escape')) return;
-  const tables = [...open().filter((l) => l.first() === first), ...(first ? [] : [{ list: everywhere }])];
+  const tables = [...open().filter((l) => late || l.first() === first), ...(first ? [] : [{ list: everywhere }])];
   for (const { list } of tables)
     for (const s of list) {
       if (s.elsewhere || !s.keys.includes(name) || s.run(k) === false) continue;

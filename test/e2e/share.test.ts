@@ -171,6 +171,14 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   assert.match((await friend.locator('main').textContent()) || '', /Pip dug a hole/);
   assert.equal(await friend.locator('.tile').count(), 3);
   assert.equal(await friend.locator('.tick').count(), 0);
+  // On a Mac, filling the screen would leave the window without the keyboard, and a page can't ask for it back.
+  await friend.getByRole('button', { name: 'Slideshow' }).click();
+  await friend.locator('.viewer.slides').getByText('1 of 3').waitFor();
+  assert.equal(await friend.evaluate(() => !!document.fullscreenElement), false);
+  await friend.keyboard.press('ArrowRight');
+  await friend.locator('.viewer.slides').getByText('2 of 3').waitFor();
+  await friend.keyboard.press('Escape');
+  await friend.locator('.viewer').waitFor({ state: 'detached' });
   await friend.locator('.tile .caption', { hasText: 'Pip on the lawn' }).waitFor();
   await friend.getByRole('button', { name: /: Pip on the lawn$/ }).click();
   assert.equal(await friend.locator('.viewer > .caption').textContent(), 'Pip on the lawnPip. garden');

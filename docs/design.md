@@ -71,6 +71,7 @@ There are two kinds, both made in `src/ui/core/overlay.ts`. Nothing else may ope
 ### Keys
 
 - Every shortcut is a line in a table handled by `src/ui/core/keys.ts`. The `?` panel is drawn from the same table.
+- A key works as soon as something is open, with no click first. `test/e2e/keys.test.ts` opens every view with the mouse and then asks the window itself whether it has the keyboard, because Playwright tells a page that it always has.
 - Shortcuts never act while someone is typing, and they leave browser and Mac shortcuts alone.
 - Shortcuts that are a single character can be turned off in Settings (WCAG 2.1.4).
 - Everything can be done without a mouse. The focus outline is 3 pixels and is never removed.

@@ -1,7 +1,7 @@
 {
   "name": "our-pet-sits",
   "productName": "Our Pet Sits",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "A desktop app that shows years of pet sits on a globe and a timeline",
   "author": "Ross Boxall",
