@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { openStory, start } from './app.ts';
+import { chromium, type Page } from 'playwright-core';
+import { FIXTURES, openStory, start } from './app.ts';
 
 const walk = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
@@ -12,12 +13,47 @@ const walk = (dir: string): string[] =>
     return d.isDirectory() ? walk(p) : [p];
   });
 
+/** How much of the map is exactly this colour, from what is really on the screen. */
+async function share(page: Page, colour: string) {
+  const png = (await page.locator('.globe-wrap').screenshot()).toString('base64');
+  return page.evaluate(
+    async ([data, want]) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext('2d', { willReadFrequently: true })!;
+      ctx.fillStyle = want.startsWith('--') ? getComputedStyle(document.documentElement).getPropertyValue(want) : want;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      ctx.drawImage(img, 0, 0);
+      const { data: px } = ctx.getImageData(0, 0, c.width, c.height);
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4)
+        if (Math.abs(px[i] - r) + Math.abs(px[i + 1] - g) + Math.abs(px[i + 2] - b) < 9) n++;
+      return n / (px.length / 4);
+    },
+    [png, colour],
+  );
+}
+async function covers(page: Page, colour: string, least: number, what: string) {
+  let part = 0;
+  for (let i = 0; i < 40; i++) {
+    part = await share(page, colour);
+    if (part > least) return;
+    await page.waitForTimeout(150);
+  }
+  assert.fail(`${what}: ${(part * 100).toFixed(1)}% of the map`);
+}
+
 test('a shared copy opens from the disk, only looks, and holds nothing private', async (t) => {
   const box = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-share-'));
   t.after(() => fs.rmSync(box, { recursive: true, force: true }));
   const to = path.join(box, 'Our Pet Sits copy');
   const r = await start(t, { PETSITS_SHARE_TO: to });
-  const { app, page, button } = r;
+  const { page, button } = r;
   await openStory(r);
   for (const n of [5, 4, 3]) await page.locator('.tile .tick').nth(n).click(); // the video, the HEIC and one JPEG
   await page.getByText('Selected (3)').waitFor();
@@ -49,24 +85,62 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   for (const f of files.filter((f) => /\.jpg$/.test(f)))
     assert.ok(!fs.readFileSync(f).includes('Exif'), 'no camera details in the photos');
 
-  // Open it the way a friend would: a plain page from the disk, with none of the app behind it.
-  const opened = app.waitForEvent('window');
-  await app.evaluate(
-    ({ BrowserWindow }, url) => {
-      const w = new BrowserWindow({ show: false, width: 1200, height: 800, webPreferences: { partition: 'friend' } });
-      w.loadURL(url);
-    },
-    pathToFileURL(path.join(to, 'Open me.html')).href,
-  );
-  const friend = await opened;
+  // Open it the way a friend would, in a real browser. Electron won't do: it lets a page from
+  // the disk read things that browsers refuse it, so what fails for a friend works there.
+  const browser = await chromium.launch({ channel: 'chrome' }).catch((e) => {
+    throw new Error('This test needs Google Chrome', { cause: e });
+  });
+  t.after(() => browser.close());
+  const friend = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   friend.setDefaultTimeout(8000);
   const errors: string[] = [];
   friend.on('pageerror', (e) => errors.push(String(e)));
+  // With no internet the land is still there, from far away and from close.
+  let online = false;
+  await friend.route(/^https?:/, (route) => {
+    const url = route.request().url();
+    if (!online) return route.abort();
+    const headers = { 'access-control-allow-origin': '*' };
+    if (url.includes('styles/liberty'))
+      return route.fulfill({
+        headers,
+        json: {
+          version: 8,
+          sources: {},
+          layers: [{ id: 'b', type: 'background', paint: { 'background-color': '#12a4f6' } }],
+        },
+      });
+    return route.fulfill({ headers, path: path.join(FIXTURES, 'picture-1.jpg') });
+  });
+  await friend.goto(pathToFileURL(path.join(to, 'Open me.html')).href);
   await friend.waitForSelector('main.globe-page .maplibregl-canvas');
+  await covers(friend, '--land', 0.05, 'land on the globe');
   assert.match((await friend.locator('.card').textContent()) || '', /1 pet sit in 1 country/);
   for (const name of [/Add new/, /Make a copy/, /Edit/, /Finder|Explorer/])
     assert.equal(await friend.getByRole('button', { name }).count(), 0);
+  await friend.getByRole('button', { name: 'Street' }).click();
+  await friend.getByText('The street map can’t be reached').waitFor();
+  await covers(friend, '--land', 0.05, 'land, after a map that could not be reached');
+  online = true;
+  const kind = (name: string) => friend.getByRole('button', { name, exact: true }).click();
+  const drawn = (type: string) => friend.locator(`.globe-wrap[data-map="${type}"]`).waitFor();
+  for (const [from, to] of [
+    ['Simple', 'Street'],
+    ['Street', 'Satellite'],
+    ['Satellite', 'Simple'],
+    ['Simple', 'Satellite'],
+    ['Satellite', 'Street'],
+    ['Street', 'Simple'],
+  ]) {
+    await kind(to);
+    await drawn(to.toLowerCase());
+    if (to === 'Simple') await covers(friend, '--land', 0.05, `land, coming from ${from}`);
+    else if (to === 'Street') await covers(friend, '#12a4f6', 0.1, `street, coming from ${from}`);
+    else assert.ok((await share(friend, '--land')) < 0.05, `satellite, coming from ${from}`);
+  }
+  online = false;
   await friend.getByRole('button', { name: 'Start at the first sit' }).click();
+  await covers(friend, '--land', 0.2, 'land up close');
   await friend.getByRole('button', { name: 'Read the story' }).click();
   assert.match((await friend.locator('main').textContent()) || '', /Pip dug a hole/);
   assert.equal(await friend.locator('.tile').count(), 3);

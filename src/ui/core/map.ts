@@ -99,7 +99,8 @@ export function makeMap(
     if ('tile' in e && e.tile) failures = 0;
   });
   map.on('error', () => {
-    if (type === 'simple' || ++failures < 6) return;
+    if (type === 'simple') return notice('Part of the map couldn’t be drawn. Everything else still works.');
+    if (++failures < 6) return;
     notice(`The ${type} map stopped loading, so this is the simple one.`);
     use('simple');
   });

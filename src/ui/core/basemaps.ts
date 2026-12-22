@@ -16,8 +16,13 @@ const globe = { type: 'globe' } as const;
 const wait = () => AbortSignal.timeout(9000);
 
 const urls = new Map<string, string>();
-/** Hands the text to the map's worker by address, so the page itself never holds the parsed shapes. */
-function shape(text: string) {
+/**
+ * In the app the map's worker gets the text by address, so the page itself never holds the parsed
+ * shapes. A page opened from the disk has no origin that it could share with its worker, and
+ * browsers refuse the worker that address, so there the shapes are handed over whole.
+ */
+function shape(text: string): GeoJSON | string {
+  if (location.protocol === 'file:') return JSON.parse(text);
   if (!urls.has(text)) urls.set(text, URL.createObjectURL(new Blob([text], { type: 'application/json' })));
   return urls.get(text)!;
 }
