@@ -1,0 +1,12 @@
+/* Only for the window that prints: every sheet is a page. */
+@import "./book.css";
+body {
+  margin: 0;
+}
+.book-sheet {
+  break-after: page;
+  break-inside: avoid;
+}
+.book-sheet:last-child {
+  break-after: auto;
+}

@@ -192,6 +192,15 @@ export interface Api {
   shareVideo(name: string, folder: string, sub: string, original: string): Promise<void>;
   shareFinish(data: ShareData): Promise<void>;
   shareCancel(): Promise<void>;
+  /** Pixels of the selected photos in a folder, by name. */
+  photoSizes(folder: string): Promise<Record<string, { w: number; h: number }>>;
+  /** Asks where to save the book. False if they changed their mind. */
+  bookStart(title: string, bleed: number): Promise<boolean>;
+  /** Photos for the next pages, which ask for them as /book/<id>. */
+  bookPhoto(id: string, bytes: Uint8Array): Promise<void>;
+  bookPages(html: string[], size: { w: number; h: number }): Promise<void>;
+  bookFinish(title: string, chapters: { title: string; page: number }[]): Promise<void>;
+  bookCancel(): Promise<void>;
   onFocus(fn: () => void): void;
   /** Something that finished later didn't work. */
   onProblem(fn: (text: string) => void): void;

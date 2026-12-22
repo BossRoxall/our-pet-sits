@@ -26,7 +26,11 @@ async function encode(src: ImageBitmap | HTMLVideoElement, w: number, h: number,
   const ctx = cv.getContext('2d')!;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(src, 0, 0, cv.width, cv.height);
-  return new Uint8Array(await (await cv.convertToBlob({ type: 'image/jpeg', quality })).arrayBuffer());
+  const jpeg = await cv.convertToBlob({ type: 'image/jpeg', quality });
+  // Otherwise its memory stays until some later tidy-up, which hundreds of photos don't wait for.
+  cv.width = 0;
+  cv.height = 0;
+  return new Uint8Array(await jpeg.arrayBuffer());
 }
 export async function shrinkBlob(blob: Blob, edge: number, quality: number) {
   const src = await createImageBitmap(blob);

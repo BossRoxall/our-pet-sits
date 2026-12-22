@@ -3,6 +3,7 @@ import type { Api, Entry, LoadResult, MediaItem, OwnedEntry } from '../../shared
 import { h, icon, note, problem } from '../core/dom.ts';
 import { app, go, indexOf } from '../core/state.ts';
 import { aboutPhoto } from './about-photo.ts';
+import { bookDialog } from './book/dialog.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
 import { labels } from './labels.ts';
@@ -72,6 +73,14 @@ function selectButton(e: Entry, m: MediaItem, changed: () => void) {
 const folderWord = { darwin: 'Show in Finder', win32: 'Show in File Explorer' }[api?.platform] || 'Show the folder';
 export const trashWord = api?.platform === 'win32' ? 'Recycle Bin' : 'Trash';
 
+/** Where the window is narrow the bar has only room for the short name. */
+const barButton = (name: string, short: string, open: () => unknown) =>
+  h(
+    'button',
+    { class: 'btn', 'aria-label': name, onclick: () => open() },
+    h('span', { class: 'long' }, name),
+    h('span', { class: 'brief' }, short),
+  );
 export function startOwner() {
   const media = (kind: string) => (e: Entry, m: MediaItem) =>
     `/${kind}/${[own(e).folder!, m.from, m.name].map(encodeURIComponent).join('/')}`;
@@ -94,7 +103,8 @@ export function startOwner() {
         icon('plus'),
         'Add new',
       ),
-      h('button', { class: 'btn', onclick: () => shareDialog() }, 'Make a copy to share'),
+      barButton('Make a copy to share', 'Share', shareDialog),
+      barButton('Make a book', 'Book', bookDialog),
     ],
     storyTools: (e) => [
       h('button', { class: 'btn', onclick: () => go({ page: 'form', id: e.id }) }, 'Edit'),

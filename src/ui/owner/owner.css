@@ -470,3 +470,117 @@ dialog.duplicates:not([open]) {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+.bar .brief {
+  display: none;
+}
+@container (max-width: 58em) {
+  .bar .long {
+    display: none;
+  }
+  .bar .brief {
+    display: inline;
+  }
+}
+
+/* ---------- Make a book ---------- */
+.book-dialog h3 {
+  font-size: 1.1rem;
+  margin-bottom: var(--s1);
+}
+.book-dialog section {
+  padding: var(--s3) 0;
+}
+.book-name {
+  width: 100%;
+  max-width: 30rem;
+}
+.book-dialog .check .hint {
+  display: block;
+}
+.book-dialog .check > span > .when {
+  display: block;
+}
+.book-dialog .two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 0 2rem;
+}
+.pick-entries {
+  max-height: 18rem;
+  overflow: auto;
+  border: 1.5px solid var(--line);
+  border-radius: 6px;
+  padding: var(--s2) 0.8rem;
+  margin: var(--s2) 0;
+  columns: 18rem;
+}
+.pick-entries .check {
+  break-inside: avoid;
+}
+.cover-choices {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  padding: 5px;
+}
+.cover-choices button {
+  flex: none;
+  border-radius: 4px;
+  outline-offset: 2px;
+}
+.cover-choices .ph {
+  display: block;
+  height: 6.5rem;
+  width: 8.6rem;
+}
+.cover-choices .ph img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.cover-choices button[aria-pressed="true"] {
+  box-shadow: 0 0 0 4px var(--accent);
+}
+.book-spread {
+  display: flex;
+  justify-content: center;
+  height: max(18rem, 90vh - 21rem);
+  gap: 2px;
+}
+.book-spread[data-only="right"] .leaf {
+  margin-left: calc(var(--w) + 2px);
+}
+.book-spread[data-only="left"] .leaf {
+  margin-right: calc(var(--w) + 2px);
+}
+.leaf {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  width: var(--w);
+  height: var(--h);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+.leaf .book-sheet {
+  position: absolute;
+  left: var(--off);
+  top: var(--off);
+  transform: scale(var(--k));
+  transform-origin: 0 0;
+}
+.book-turn {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: var(--s4);
+}
+.book-turn input {
+  flex: 1;
+  accent-color: var(--accent);
+  min-height: var(--control);
+}
+.book-warn {
+  color: var(--warn);
+  margin-top: var(--s2);
+}

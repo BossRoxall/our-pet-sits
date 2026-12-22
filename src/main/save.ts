@@ -406,6 +406,19 @@ async function trashAll(
 }
 
 /** Sizes, and groups of files whose contents are exactly the same. */
+/** How many pixels each photo has, where that can be read without opening it. */
+export async function photoSizes(library: Library, folder: string, seen: (file: string) => Promise<string>) {
+  const dir = L.entryDir(library, folder);
+  const sizes: Record<string, { w: number; h: number }> = {};
+  for (const n of await fsp.readdir(path.join(dir, L.SELECTED)).catch((): string[] => [])) {
+    if (L.mediaKind(n) !== 'photo') continue;
+    const size = await seen(path.join(dir, L.SELECTED, n))
+      .then(async (f) => jpegSize(await headAndTail(f)))
+      .catch(() => null);
+    if (size) sizes[n] = size;
+  }
+  return sizes;
+}
 export async function compareFiles(library: Library, folder: string): Promise<Comparison> {
   const dir = L.entryDir(library, folder);
   const where: Record<string, string> = {};

@@ -19,6 +19,7 @@ import { readPrefs } from '../shared/prefs.ts';
 import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
 import type { LoadResult, PhotoChange, SaveRequest, ShareData, Was } from '../shared/types.ts';
+import * as book from './book.ts';
 import * as details from './change-details.ts';
 import { heicToJpeg } from './heic.ts';
 import * as L from './library.ts';
@@ -199,6 +200,13 @@ async function handle(request: Request) {
       const file = L.mediaPath(library, parts[1], parts[2], parts[3]);
       return await serveFile(parts[0] === 'media' ? await viewable(file) : await thumb(file), request);
     }
+    if (parts[0] === 'book') {
+      const bytes = book.photo(parts[1]);
+      return new Response((bytes as BodyInit) || null, {
+        status: bytes ? 200 : 404,
+        headers: { 'content-type': 'image/jpeg' },
+      });
+    }
     const file = path.join(UI, ...parts);
     if (!file.startsWith(UI + path.sep)) return new Response(null, { status: 404 });
     return await serveFile(file, request);
@@ -277,6 +285,37 @@ ipcMain.handle('share-finish', async (_e, data: ShareData) => {
 });
 ipcMain.handle('share-cancel', share.cancel);
 
+ipcMain.handle('photo-sizes', (_e, folder: string) => save.photoSizes(lib(), folder, viewable));
+ipcMain.handle('book-start', async (_e, title: string, bleed: number) => {
+  let to = process.env.PETSITS_BOOK_TO;
+  if (!to) {
+    const name = title.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Our Pet Sits';
+    const r = await dialog.showSaveDialog(win!, {
+      title: 'Save the book',
+      buttonLabel: 'Save book',
+      defaultPath: path.join(app.getPath('desktop'), `${name}.pdf`),
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      properties: ['createDirectory'],
+    });
+    if (r.canceled) return false;
+    to = r.filePath;
+  }
+  await book.start(to, bleed);
+  win?.webContents.setBackgroundThrottling(false);
+  return true;
+});
+ipcMain.handle('book-photo', (_e, id: string, bytes: Uint8Array) => book.addPhoto(id, bytes));
+ipcMain.handle('book-pages', (_e, html: string[], size: { w: number; h: number }) => book.addPages(html, size));
+ipcMain.handle('book-finish', async (_e, title: string, chapters: { title: string; page: number }[]) => {
+  const file = await book.finish(title, chapters);
+  win?.webContents.setBackgroundThrottling(true);
+  if (!process.env.PETSITS_BOOK_TO) shell.showItemInFolder(file);
+});
+ipcMain.handle('book-cancel', async () => {
+  await book.cancel();
+  win?.webContents.setBackgroundThrottling(true);
+});
+
 // ---------- window ----------
 function createWindow() {
   const quiet = !!process.env.PETSITS_BACKGROUND; // tests: don't jump in front of someone's work
@@ -333,6 +372,8 @@ function createWindow() {
   });
   win.on('closed', () => {
     win = null;
+    // Its hidden window would keep the app from quitting.
+    book.cancel();
   });
   win.loadURL('petsits://app/index.html');
 }

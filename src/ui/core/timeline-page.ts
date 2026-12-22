@@ -39,6 +39,20 @@ let filters: Filters = { ...NO_FILTERS };
 let as: 'entries' | 'photos' = 'entries';
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** What the timeline is showing now and how to say it, or null when it shows everything. */
+export function found(): { entries: Entry[]; says: string } | null {
+  const known = knownIn(app.entries);
+  const q = readQuery(filters.text, known);
+  if (!filters.text.trim() && !filters.clauses.length && !filters.from && !filters.to && !filters.photos) return null;
+  const everyPet = pets();
+  const pet = (id: string) => findPet(everyPet, id, app.pets)?.title || 'a pet that has gone';
+  const says = [
+    sayAll(filters, q, { pet, countries: known.countries }, 'entries'),
+    (filters.from || filters.to) && rangeText(filters),
+  ];
+  return { entries: app.entries.filter((e) => matches(e, filters, q)), says: says.filter(Boolean).join('. ') };
+}
+
 export function timelinePage(main: HTMLElement): () => void {
   main.className = 'timeline-page';
   const { entries } = app;

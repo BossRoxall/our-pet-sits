@@ -35,6 +35,12 @@ const api: Api = {
   shareVideo: call('share-video'),
   shareFinish: call('share-finish'),
   shareCancel: call('share-cancel'),
+  photoSizes: call('photo-sizes'),
+  bookStart: call('book-start'),
+  bookPhoto: call('book-photo'),
+  bookPages: call('book-pages'),
+  bookFinish: call('book-finish'),
+  bookCancel: call('book-cancel'),
   onFocus: (fn) => ipcRenderer.on('focus', () => fn()),
   onProblem: (fn) => ipcRenderer.on('problem', (_e, text: string) => fn(text)),
 };

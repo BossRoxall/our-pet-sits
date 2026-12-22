@@ -102,7 +102,11 @@ const [, , , , shared] = await Promise.all([
   esbuild.build({ ...node, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.mjs', format: 'esm' }),
   esbuild.build({ ...node, entryPoints: ['src/main/heic-worker.ts'], outfile: 'dist/heic-worker.cjs', format: 'cjs' }),
   esbuild.build({ ...node, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/preload.cjs', format: 'cjs' }),
-  esbuild.build({ ...ui, entryPoints: { app: 'src/ui/app.ts', style: 'src/ui/app.css' }, outdir: 'dist/ui' }),
+  esbuild.build({
+    ...ui,
+    entryPoints: { app: 'src/ui/app.ts', style: 'src/ui/app.css', book: 'src/ui/book-print.css' },
+    outdir: 'dist/ui',
+  }),
   esbuild.build({ ...ui, entryPoints: { app: 'src/ui/shared.ts', style: 'src/ui/shared.css' }, outdir: 'dist/shared' }),
 ]);
 const leaked = Object.keys(shared.metafile.inputs).filter((f) => f.includes('src/ui/owner/'));
@@ -110,6 +114,7 @@ if (leaked.length) throw new Error(`Editing code reached the shared copy: ${leak
 
 const page = fs.readFileSync(path.join(root, 'src/ui/index.html'), 'utf8');
 fs.writeFileSync(path.join(dist, 'ui/index.html'), page);
+fs.copyFileSync(path.join(root, 'src/ui/book.html'), path.join(dist, 'ui/book.html'));
 fs.writeFileSync(
   path.join(dist, 'shared/index.html'),
   page
