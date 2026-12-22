@@ -1,5 +1,5 @@
-// Small pictures that load as they come near the screen and let go of their
-// memory once they are far away, so a thousand photos scroll smoothly.
+// Small pictures that load as they come near the screen. They then stay: Chromium lets go of
+// what it doesn't show by itself, and loading a picture a second time makes it keep both.
 import type { Entry, MediaItem } from '../../shared/types.ts';
 import { h, iconButton } from './dom.ts';
 import { app } from './state.ts';
@@ -7,14 +7,10 @@ import { app } from './state.ts';
 const near = new IntersectionObserver(
   (seen) => {
     for (const s of seen) {
+      if (!s.isIntersecting && s.target.isConnected) continue;
+      near.unobserve(s.target);
       const img = s.target.firstElementChild as HTMLImageElement | null;
-      // Its page has gone. Taking src off an image outside the page makes Chromium keep that image
-      // for good, along with everything that was around it, so leave it alone.
-      if (!s.target.isConnected) near.unobserve(s.target);
-      if (!img || !s.target.isConnected) continue;
-      if (s.isIntersecting) {
-        if (!img.getAttribute('src')) img.src = img.dataset.src!;
-      } else if (img.getAttribute('src')) img.removeAttribute('src');
+      if (img && s.target.isConnected) img.src = img.dataset.src!;
     }
   },
   // scrollMargin is the one that reaches into a scrolling part of the page.

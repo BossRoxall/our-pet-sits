@@ -23,7 +23,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 - Every dialog and panel closes with Escape, a click outside or its close button, and gives the focus back.
 - Edit is beside the entry's name in every view, and Find duplicates is beside the photos.
 - The name of the app gives way in the top bar when the window is narrow or the text is large.
-- Less memory: pages are drawn outside the graphics process.
+- Less memory, most of all with big sits. The reasons are in `docs/design.md`.
+- macOS makes the small versions of photos and videos.
 
 ### Fixed
 

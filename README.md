@@ -34,7 +34,7 @@ PETSITS_DIR=/tmp/PetSits npx electron . --user-data-dir=/tmp/petsits-settings
 | `npm run check` | all of the above |
 | `npm run package` | builds the Mac app for this computer into `out/` |
 
-Set `PETSITS_APP` to a packaged app's program file to run the end-to-end tests against that. `PETSITS_BACKGROUND=1` opens the window without taking focus, and `PETSITS_SHARE_TO=<folder>` skips the save dialog when making a shared copy. Tests use both.
+Set `PETSITS_APP` to a packaged app's program file to run the end-to-end tests against that. An Intel app on an Apple silicon Mac is slow to start, so give it longer with `PETSITS_WAIT=60` (seconds). `PETSITS_BACKGROUND=1` opens the window without taking focus, and `PETSITS_SHARE_TO=<folder>` skips the save dialog when making a shared copy. Tests use both.
 
 ## How it fits together
 

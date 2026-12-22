@@ -3,7 +3,18 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  protocol,
+  session,
+  shell,
+} from 'electron';
 import { readPrefs } from '../shared/prefs.ts';
 import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
@@ -116,6 +127,43 @@ async function viewable(file: string) {
   return out;
 }
 
+const EDGE = 560;
+const drawing = new Map<string, Promise<void>>();
+const queue: (() => void)[] = [];
+let busy = 0;
+/**
+ * A small picture. macOS draws it, as it does for the Finder, so the window never has to
+ * open a whole photo for one. Where that isn't possible the file stays missing, and the
+ * window makes it the slower way and hands it over with save-thumb.
+ */
+async function thumb(file: string) {
+  const out = await cached('thumbs', file);
+  if (process.platform !== 'darwin' || (await L.exists(out))) return out;
+  let work = drawing.get(out);
+  if (!work) {
+    work = (async () => {
+      if (busy >= 3) await new Promise<void>((ok) => queue.push(ok));
+      busy++;
+      try {
+        // Twice the size asked for comes back as well, for a Retina screen.
+        const picture = await nativeImage.createThumbnailFromPath(file, { width: EDGE / 2, height: EDGE / 2 });
+        const jpeg = picture.toJPEG(82);
+        if (!jpeg.length) return;
+        await fsp.mkdir(path.dirname(out), { recursive: true });
+        await save.writeSafely(out, jpeg);
+      } catch {
+        // The window will try.
+      } finally {
+        busy--;
+        queue.pop()?.(); // newest first: what is on screen now
+      }
+    })().finally(() => drawing.delete(out));
+    drawing.set(out, work);
+  }
+  await work;
+  return out;
+}
+
 async function serveFile(file: string, request: Request) {
   const { size } = await fsp.stat(file);
   const headers: Record<string, string> = {
@@ -145,7 +193,7 @@ async function handle(request: Request) {
     const parts = new URL(request.url).pathname.split('/').slice(1).map(decodeURIComponent);
     if ((parts[0] === 'media' || parts[0] === 'thumb') && parts.length === 4 && library) {
       const file = L.mediaPath(library, parts[1], parts[2], parts[3]);
-      return await serveFile(parts[0] === 'media' ? await viewable(file) : await cached('thumbs', file), request);
+      return await serveFile(parts[0] === 'media' ? await viewable(file) : await thumb(file), request);
     }
     const file = path.join(UI, ...parts);
     if (!file.startsWith(UI + path.sep)) return new Response(null, { status: 404 });
