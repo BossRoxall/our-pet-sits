@@ -1,0 +1,275 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from 'electron';
+import { readPrefs } from '../shared/prefs.ts';
+import { themeFor } from '../shared/themes.ts';
+import type { LoadResult, SaveRequest, ShareData } from '../shared/types.ts';
+import { heicToJpeg } from './heic.ts';
+import * as L from './library.ts';
+import { findPlaces } from './places.ts';
+import * as save from './save.ts';
+import * as settings from './settings.ts';
+import * as share from './share.ts';
+
+const DIST = import.meta.dirname;
+const UI = path.join(DIST, 'ui');
+const TYPES: Record<string, string> = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.woff2': 'font/woff2',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.mov': 'video/mp4',
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+};
+/** Pages the credits link to. Nothing else opens outside the app. */
+const LINKS = [
+  'openfreemap.org',
+  'openmaptiles.org',
+  'openstreetmap.org',
+  'cloudless.eox.at',
+  'geonames.org',
+  'naturalearthdata.com',
+  'maplibre.org',
+  'creativecommons.org',
+];
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'petsits', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+]);
+
+let win: BrowserWindow | null = null;
+let library: L.Library | null = null;
+let unsaved = false;
+const lib = () => {
+  if (!library) throw new Error('The PetSits folder isn’t open.');
+  return library;
+};
+
+async function load(): Promise<LoadResult> {
+  try {
+    const r = await L.readLibrary(settings.getRoot());
+    library = r && r.library;
+    return r ? { ok: true, entries: r.entries } : { ok: false, reason: 'missing' };
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    return { ok: false, reason: code === 'EPERM' || code === 'EACCES' ? 'permission' : 'error', message };
+  }
+}
+
+// ---------- files for the window ----------
+async function cached(kind: 'thumbs' | 'converted', file: string) {
+  const s = await fsp.stat(file);
+  const key = crypto.createHash('sha1').update(`${file}|${s.size}|${s.mtimeMs}`).digest('hex');
+  return path.join(app.getPath('userData'), kind, `${key}.jpg`);
+}
+const converting = new Map<string, Promise<void>>();
+/** The file itself, or a JPEG made from it if it's a HEIC. */
+async function viewable(file: string) {
+  if (!/\.hei[cf]$/i.test(file)) return file;
+  const out = await cached('converted', file);
+  if (await L.exists(out)) return out;
+  if (!converting.has(out)) {
+    const work = async () => {
+      const jpeg = await heicToJpeg(await fsp.readFile(file));
+      await fsp.mkdir(path.dirname(out), { recursive: true });
+      await save.writeSafely(out, jpeg);
+    };
+    converting.set(
+      out,
+      work().finally(() => converting.delete(out)),
+    );
+  }
+  await converting.get(out);
+  return out;
+}
+
+async function serveFile(file: string, request: Request) {
+  const { size } = await fsp.stat(file);
+  const headers: Record<string, string> = {
+    'content-type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
+    'accept-ranges': 'bytes',
+  };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') || '');
+  let start = 0;
+  let end = size - 1;
+  let status = 200;
+  if (m && (m[1] || m[2])) {
+    if (m[1]) {
+      start = Number(m[1]);
+      if (m[2]) end = Math.min(Number(m[2]), size - 1);
+    } else start = Math.max(0, size - Number(m[2]));
+    if (start > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
+    status = 206;
+    headers['content-range'] = `bytes ${start}-${end}/${size}`;
+  }
+  headers['content-length'] = String(size ? end - start + 1 : 0);
+  if (!size) return new Response(null, { status: 200, headers });
+  return new Response(Readable.toWeb(fs.createReadStream(file, { start, end })) as ReadableStream, { status, headers });
+}
+
+async function handle(request: Request) {
+  try {
+    const parts = new URL(request.url).pathname.split('/').slice(1).map(decodeURIComponent);
+    if ((parts[0] === 'media' || parts[0] === 'thumb') && parts.length === 4 && library) {
+      const file = L.mediaPath(library, parts[1], parts[2], parts[3]);
+      return await serveFile(parts[0] === 'media' ? await viewable(file) : await cached('thumbs', file), request);
+    }
+    const file = path.join(UI, ...parts);
+    if (!file.startsWith(UI + path.sep)) return new Response(null, { status: 404 });
+    return await serveFile(file, request);
+  } catch {
+    return new Response(null, { status: 404 });
+  }
+}
+
+// ---------- what the window can ask for ----------
+ipcMain.handle('load', load);
+ipcMain.handle('choose-folder', async () => {
+  const r = await dialog.showOpenDialog(win!, {
+    title: 'Choose the PetSits folder',
+    properties: ['openDirectory'],
+    defaultPath: app.getPath('documents'),
+  });
+  if (r.canceled) return null;
+  const [picked] = r.filePaths;
+  await settings.setRoot(path.basename(picked) === 'Timeline' ? path.dirname(picked) : picked);
+  return load();
+});
+ipcMain.handle('get-prefs', () => settings.getPrefs());
+ipcMain.handle('set-prefs', (_e, prefs) => settings.setPrefs(readPrefs(prefs)));
+ipcMain.handle('set-selected', (_e, folder: string, name: string, on: boolean) =>
+  L.setSelected(lib(), folder, name, on),
+);
+ipcMain.handle('save-thumb', async (_e, folder: string, sub: string, name: string, bytes: Uint8Array) => {
+  const out = await cached('thumbs', L.mediaPath(lib(), folder, sub, name));
+  await fsp.mkdir(path.dirname(out), { recursive: true });
+  await save.writeSafely(out, bytes);
+});
+ipcMain.handle('show-folder', (_e, folder: string) => shell.openPath(L.entryDir(lib(), folder)));
+ipcMain.handle('save-entry', (_e, request: SaveRequest) => save.saveEntry(lib(), request));
+ipcMain.handle('add-photos', (_e, folder: string, files: string[]) => save.addPhotos(lib(), folder, files));
+ipcMain.handle('trash-photos', (_e, folder: string, names: string[], keeper?: string) =>
+  save.trashPhotos(lib(), folder, names, (f) => shell.trashItem(f), keeper),
+);
+ipcMain.handle('compare-files', (_e, folder: string) => save.compareFiles(lib(), folder));
+ipcMain.handle('find-places', (_e, text: string) => findPlaces(String(text)));
+ipcMain.on('unsaved', (_e, value: boolean) => {
+  unsaved = value;
+});
+
+ipcMain.handle('share-start', async () => {
+  let dir = process.env.PETSITS_SHARE_TO;
+  if (!dir) {
+    const stamp = new Date().toLocaleDateString('en-CA');
+    const r = await dialog.showSaveDialog(win!, {
+      title: 'Save a copy to share',
+      buttonLabel: 'Save copy',
+      defaultPath: path.join(app.getPath('desktop'), `Our Pet Sits ${stamp}`),
+      properties: ['createDirectory'],
+    });
+    if (r.canceled) return false;
+    dir = r.filePath;
+  }
+  await share.start(dir);
+  return true;
+});
+ipcMain.handle('share-photo', (_e, name: string, bytes: Uint8Array) => share.addPhoto(name, bytes));
+ipcMain.handle('share-video', (_e, name: string, folder: string, sub: string, original: string) =>
+  share.addVideo(name, L.mediaPath(lib(), folder, sub, original)),
+);
+ipcMain.handle('share-finish', async (_e, data: ShareData) => {
+  const page = await share.finish(path.join(DIST, 'shared'), data);
+  if (!process.env.PETSITS_SHARE_TO) shell.showItemInFolder(page);
+});
+ipcMain.handle('share-cancel', share.cancel);
+
+// ---------- window ----------
+function createWindow() {
+  const quiet = !!process.env.PETSITS_BACKGROUND; // tests: don't jump in front of someone's work
+  win = new BrowserWindow({
+    width: 1360,
+    height: 880,
+    minWidth: 900,
+    minHeight: 620,
+    title: 'Our Pet Sits',
+    show: !quiet,
+    backgroundColor: themeFor(readPrefs(settings.getPrefs()).theme, nativeTheme.shouldUseDarkColors).c.paper,
+    webPreferences: { preload: path.join(DIST, 'preload.cjs'), spellcheck: true },
+  });
+  if (quiet) win.showInactive();
+  const page = win.webContents;
+  page.setWindowOpenHandler(({ url }) => {
+    const { protocol: p, hostname } = new URL(url);
+    if (p === 'https:' && LINKS.some((h) => hostname === h || hostname === `www.${h}`)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  page.on('will-navigate', (e) => e.preventDefault());
+  win.on('focus', () => page.send('focus'));
+  win.on('close', (e) => {
+    if (!unsaved) return;
+    const choice = dialog.showMessageBoxSync(win!, {
+      type: 'warning',
+      message: 'You have changes that aren’t saved.',
+      detail: 'If you leave now, what you typed will be lost.',
+      buttons: ['Keep editing', 'Leave without saving'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (choice === 0) e.preventDefault();
+    else unsaved = false;
+  });
+  win.on('closed', () => {
+    win = null;
+  });
+  win.loadURL('petsits://app/index.html');
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+  app.whenReady().then(() => {
+    protocol.handle('petsits', handle);
+    // OpenFreeMap asks apps to say which app they are.
+    session.defaultSession.webRequest.onBeforeSendHeaders(
+      { urls: ['https://tiles.openfreemap.org/*', 'https://tiles.maps.eox.at/*'] },
+      (d, done) =>
+        done({ requestHeaders: { ...d.requestHeaders, 'User-Agent': `OurPetSits/${app.getVersion()} (desktop app)` } }),
+    );
+    session.defaultSession.setPermissionRequestHandler((_w, permission, done) => done(permission === 'fullscreen'));
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([
+        ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : [{ role: 'fileMenu' as const }]),
+        { role: 'editMenu' },
+        {
+          label: 'View',
+          submenu: [
+            { role: 'resetZoom' },
+            { role: 'zoomIn' },
+            { role: 'zoomOut' },
+            { type: 'separator' },
+            { role: 'togglefullscreen' },
+          ],
+        },
+        { role: 'windowMenu' },
+      ]),
+    );
+    createWindow();
+    app.on('activate', () => {
+      if (!win) createWindow();
+    });
+  });
+  app.on('window-all-closed', () => app.quit());
+}

@@ -1,0 +1,248 @@
+// Reads the PetSits folder. The only thing here that changes files is
+// setSelected(), which adds to or tidies the "Selected images" folders.
+// Everything else that writes lives in save.ts.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { dateReader, parseFolder } from '../shared/names.ts';
+import type { EntryType, MediaFolder, MediaItem, OwnedEntry, Point } from '../shared/types.ts';
+import * as C from './csv.ts';
+
+export interface Library {
+  root: string;
+  timeline: string;
+}
+
+export const ALL: MediaFolder = 'All images';
+export const SELECTED: MediaFolder = 'Selected images';
+export const STORY = 'Our story.txt';
+const PHOTO_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic', '.heif']);
+const VIDEO_EXT = new Set(['.mov', '.mp4', '.m4v']);
+const code = (e: unknown) => (e as NodeJS.ErrnoException).code;
+
+/** Find the timeline folder from either PetSits itself or the Timeline folder inside it. */
+export function findTimeline(root: string): string | null {
+  for (const dir of [path.join(root, 'Timeline'), root]) {
+    try {
+      if (fs.readdirSync(dir).some((n) => parseFolder(n))) return dir;
+    } catch (e) {
+      if (code(e) === 'EPERM' || code(e) === 'EACCES') throw e;
+    }
+  }
+  return null;
+}
+
+/** Text files may be re-saved by TextEdit, Notepad or Word in other encodings. */
+export function decode(buf: Uint8Array): string {
+  if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);
+  if (buf[0] === 0xfe && buf[1] === 0xff) return new TextDecoder('utf-16be').decode(buf);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    // Stray symbols, or a capital inside a word, give away the wrong one of these two.
+    const mac = new TextDecoder('macintosh').decode(buf);
+    const win = new TextDecoder('windows-1252').decode(buf);
+    const odd = (s: string) => (s.match(/[^\p{L}\p{N}\s!-~‘’“”–—…£€°½¼·•]|\p{Ll}(?![A-Z])\p{Lu}/gu) || []).length;
+    return odd(win) < odd(mac) ? win : mac;
+  }
+}
+export const decodeText = (buf: Uint8Array) =>
+  decode(buf)
+    .replace(/\uFEFF/g, '')
+    .replace(/\r\n?/g, '\n')
+    .trim();
+
+export const mediaKind = (name: string) => {
+  if (name.startsWith('.')) return null;
+  const ext = path.extname(name).toLowerCase();
+  return PHOTO_EXT.has(ext) ? 'photo' : VIDEO_EXT.has(ext) ? 'video' : null;
+};
+export const exists = (p: string) =>
+  fsp.access(p).then(
+    () => true,
+    () => false,
+  );
+export const hash = (buf: Uint8Array) => crypto.createHash('sha1').update(buf).digest('hex');
+
+/** Where the list lives: inside Timeline if someone put it there, else beside it. */
+export function csvPath({ root, timeline }: Library): string | null {
+  return [path.join(timeline, 'timeline.csv'), path.join(root, 'timeline.csv')].find((p) => fs.existsSync(p)) || null;
+}
+
+export async function readList(buf: Uint8Array) {
+  // Keep a UTF-8 mark at the front so that the file can be written back unchanged.
+  const mark = buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf ? '\uFEFF' : '';
+  const table = C.parse(mark + decode(buf).replace(/^\uFEFF/, ''));
+  const all = table.records
+    .map((rec, i) => ({ i, rec, raw: C.rawOf(table, rec), v: C.values(table, rec), start: '', end: '' }))
+    .slice(1)
+    .filter((r) => !C.blank(r.rec));
+  const date = dateReader(all.map((r) => r.v));
+  for (const r of all) {
+    r.start = date(r.v.Start);
+    r.end = date(r.v.End) || r.start;
+  }
+  return { table, rows: all.filter((r) => r.start && r.v.Place) };
+}
+
+async function listMedia(dir: string) {
+  try {
+    return (await fsp.readdir(dir)).filter(mediaKind);
+  } catch (e) {
+    if (code(e) === 'ENOENT') return [];
+    throw e;
+  }
+}
+
+async function readMedia(dir: string): Promise<MediaItem[]> {
+  const [all, selected] = await Promise.all([listMedia(path.join(dir, ALL)), listMedia(path.join(dir, SELECTED))]);
+  const chosen = new Set(selected);
+  const inAll = new Set(all);
+  return [...all, ...selected.filter((n) => !inAll.has(n))].sort().map((name) => {
+    const t = /^(\d{4}-\d\d-\d\d) (\d\d)\.(\d\d)\.\d\d /.exec(name);
+    return {
+      name,
+      kind: mediaKind(name)!,
+      day: t ? t[1] : null,
+      time: t ? `${t[2]}:${t[3]}` : null,
+      selected: chosen.has(name),
+      from: inAll.has(name) ? ALL : SELECTED,
+    };
+  });
+}
+
+const petsText = (raw: string) => (/^(none|house only)/i.test(raw) ? 'House only, no pets' : raw);
+
+/** Two decimal places is about a kilometre: the town, not the house. */
+export function point(lat?: string | number, lng?: string | number): Point | null {
+  if (lat === undefined || lng === undefined || lat === '' || lng === '') return null;
+  const [a, b] = [lat, lng].map((v) => Math.round(Number(v) * 100) / 100);
+  return Math.abs(a) <= 90 && Math.abs(b) <= 180 ? [a, b] : null;
+}
+
+/**
+ * Points for places whose rows don't have one yet: { "Place name": [lat, lng] }.
+ * An optional file beside timeline.csv; saving an entry copies its point into the list.
+ */
+export async function readPlaces(root: string): Promise<Record<string, Point>> {
+  try {
+    return JSON.parse(await fsp.readFile(path.join(root, 'places.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+export async function readLibrary(root: string): Promise<{ library: Library; entries: OwnedEntry[] } | null> {
+  const timeline = findTimeline(root);
+  if (!timeline) return null;
+  const library = { root, timeline };
+  const folders = (await fsp.readdir(timeline, { withFileTypes: true }))
+    .filter((d) => d.isDirectory() && parseFolder(d.name))
+    .map((d) => d.name);
+  const byName = new Map(folders.map((f) => [f.normalize('NFC'), f]));
+  const byDates = new Map(folders.map((f) => [f.slice(0, 24), f]));
+
+  const file = csvPath(library);
+  const rows = file ? (await readList(await fsp.readFile(file))).rows : [];
+  const places = await readPlaces(root);
+  const used = new Set<string>();
+  type Listed = Omit<OwnedEntry, 'id' | 'story' | 'storyHash' | 'media'>;
+  const listed: Listed[] = rows.map(({ i, raw, v, start, end }) => {
+    // If someone tidied a folder's name, its dates still identify it.
+    const folder = v.Folder ? byName.get(v.Folder.normalize('NFC')) || byDates.get(`${start} to ${end}`) || null : null;
+    if (folder) used.add(folder);
+    return {
+      type: (['Sit', 'Between', 'Home'].includes(v.Type) ? v.Type : 'Between') as EntryType,
+      start,
+      end,
+      place: v.Place,
+      country: v.Country || '',
+      pets: petsText(v.Pets || ''),
+      petsRaw: v.Pets || '',
+      host: v.Host || '',
+      arrived: v['Arrived by'] || '',
+      at: point(v.Latitude, v.Longitude) || places[v.Place] || null,
+      folder,
+      row: { i, raw },
+    };
+  });
+  // Folders added by hand appear without touching the list.
+  for (const f of folders) {
+    const named = parseFolder(f)!;
+    if (!used.has(f))
+      listed.push({
+        ...named,
+        pets: '',
+        petsRaw: '',
+        host: '',
+        arrived: '',
+        at: places[named.place] || null,
+        folder: f,
+        row: null,
+      });
+  }
+  listed.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+
+  const entries = await Promise.all(
+    listed.map(async (c): Promise<OwnedEntry> => {
+      const entry: OwnedEntry = {
+        ...c,
+        id: c.folder || `${c.start} ${c.place}`,
+        story: '',
+        storyHash: null,
+        media: [],
+      };
+      if (!c.folder) return entry;
+      const dir = path.join(timeline, c.folder);
+      entry.media = await readMedia(dir);
+      try {
+        const buf = await fsp.readFile(path.join(dir, STORY));
+        entry.story = decodeText(buf);
+        entry.storyHash = hash(buf);
+      } catch (e) {
+        if (code(e) !== 'ENOENT') throw e;
+      }
+      return entry;
+    }),
+  );
+  return { library, entries };
+}
+
+/** Resolve a folder in the timeline, refusing anything that would leave it. */
+export function entryDir({ timeline }: Library, folder: string): string {
+  if (!parseFolder(folder) || folder !== path.basename(folder) || folder.includes('\\'))
+    throw new Error('Unknown entry');
+  return path.join(timeline, folder);
+}
+export function mediaPath(library: Library, folder: string, sub: string, name: string): string {
+  const dir = entryDir(library, folder);
+  if (sub !== ALL && sub !== SELECTED) throw new Error('Unknown folder');
+  if (name !== path.basename(name) || !mediaKind(name)) throw new Error('Unknown photo');
+  return path.join(dir, sub, name);
+}
+
+export async function setSelected(library: Library, folder: string, name: string, on: boolean): Promise<void> {
+  const original = mediaPath(library, folder, ALL, name);
+  const chosen = mediaPath(library, folder, SELECTED, name);
+  if (on) {
+    if (await exists(chosen)) return;
+    await fsp.mkdir(path.dirname(chosen), { recursive: true });
+    // FICLONE: where the disk allows it, the copy shares its storage with the original.
+    await fsp.copyFile(original, chosen, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
+    return;
+  }
+  if (!(await exists(chosen))) return;
+  if (!(await exists(original))) {
+    // Only copy there is (someone dropped it straight in): keep it.
+    await fsp.mkdir(path.dirname(original), { recursive: true });
+    await fsp.rename(chosen, original);
+    return;
+  }
+  const [a, b] = await Promise.all([fsp.readFile(original), fsp.readFile(chosen)]);
+  if (!a.equals(b))
+    throw new Error(
+      'The selected copy was edited, so it was left in place. Remove it from the folder if you no longer want it.',
+    );
+  await fsp.unlink(chosen);
+}
