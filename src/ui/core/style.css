@@ -1060,7 +1060,7 @@ main.timeline-page {
 .row > span > span {
   display: block;
 }
-.row .place {
+:is(.row, .pet-card, .stay) .place {
   display: block;
   font-size: 1.45rem;
   line-height: 1.2;
@@ -1123,6 +1123,150 @@ mark {
 }
 
 /* ---------- a story ---------- */
+/* Every pet, and the page of one. */
+.pets-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.pets-page > .scroller {
+  flex: 1;
+}
+.pets-page .finder {
+  padding-right: 0;
+}
+.pets-page .finder > *,
+.pets-list {
+  max-width: 92rem;
+  margin-inline: auto;
+}
+.pets-list {
+  padding: 0 2rem 3rem;
+}
+.pets-page h2 {
+  font-size: 1.45rem;
+  margin-top: var(--s5);
+}
+.find-row > .combo {
+  flex: 0 0 12rem;
+}
+.pet-cards,
+.stays,
+.pet-stays {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pet-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+  gap: 0 2rem;
+}
+.pet-card {
+  border-bottom: 1px solid var(--line);
+  padding: var(--s3) 0;
+}
+.pet-card .open {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  text-align: left;
+}
+.pet-card .open > span:last-child > span {
+  display: block;
+}
+.pet-card .open:hover .place {
+  color: var(--link);
+  text-decoration: underline;
+}
+.pet-card .ph {
+  width: 7rem;
+  height: 7rem;
+  border-radius: 6px;
+}
+.pet-card:has(.none) .ph {
+  height: 4.4rem;
+}
+.ph.none {
+  display: grid;
+  place-items: center;
+  color: var(--soft);
+}
+.ph.none .icon {
+  width: 2rem;
+  height: 2rem;
+}
+.stays {
+  margin-left: 8rem;
+}
+.link {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  min-height: max(1.75rem, calc(var(--control-small) * 0.8));
+  text-align: left;
+}
+.link:hover {
+  text-decoration-thickness: 2px;
+}
+.question {
+  margin-top: var(--s4);
+  padding: var(--s4) 1.2rem;
+  background: var(--wash);
+  border-radius: 10px;
+  display: grid;
+  gap: var(--s2);
+}
+.pets-page .question h2 {
+  margin: 0;
+}
+.question .row-tools {
+  justify-content: flex-end;
+}
+.question .hint {
+  margin-right: auto;
+}
+.pets-page .chapter header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3) 1.6rem;
+}
+.pets-page .chapter header > div:nth-child(2) {
+  margin-right: auto;
+}
+.pets-page h1 {
+  font-size: 2.6rem;
+}
+.face .ph {
+  width: 13rem;
+  height: 13rem;
+  border-radius: 10px;
+}
+.face .none {
+  width: 6rem;
+  height: 6rem;
+}
+.pet-stays li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.pet-stays .stay {
+  flex: 1;
+  text-align: left;
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s3) 0;
+}
+.pet-stays button.stay:hover .place {
+  color: var(--link);
+  text-decoration: underline;
+}
+
 main.story-page {
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);

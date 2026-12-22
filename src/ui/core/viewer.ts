@@ -6,27 +6,44 @@ import { dialog } from './overlay.ts';
 import { petNames } from './pets.ts';
 import { altText } from './photos.ts';
 import { player } from './player.ts';
-import { app, onPrefs } from './state.ts';
+import { app, go, onPrefs, type Shot } from './state.ts';
 import { longDay } from './words.ts';
 
 let closeOpen: (() => void) | null = null;
 export const closeViewer = () => closeOpen?.();
 
-export function viewer(
-  e: Entry,
-  list: MediaItem[],
+interface Options {
+  slides?: boolean;
+  changed?: (m: MediaItem) => void;
+}
+export const viewer = (e: Entry, list: MediaItem[], first: MediaItem, options: Options = {}) =>
+  viewShots(
+    list.map((m) => ({ e, m })),
+    first,
+    `${options.slides ? 'Slideshow of' : 'Photos from'} ${e.place}`,
+    options,
+  );
+
+/** Photos that can be from several sits. Then each says where it is from, and leads to that story. */
+export function viewShots(
+  list: Shot[],
   first: MediaItem,
-  { slides = false, changed = (_m: MediaItem) => {} } = {},
+  title: string,
+  { slides = false, changed = () => {} }: Options = {},
 ) {
   closeViewer();
-  let at = Math.max(0, list.indexOf(first));
+  const mixed = list.some((x) => x.e !== list[0].e);
+  let at = Math.max(
+    0,
+    list.findIndex((x) => x.m === first),
+  );
   let running = slides;
   let loaded = false;
   const stage = h('div', { class: 'stage' });
   const label = h('p', { 'aria-live': 'polite' });
-  const select = h('span', {});
+  const select = h('span', { class: 'row-tools' });
   const words = h('p', { class: 'caption', role: 'status' });
-  const about = app.owner && !slides ? app.owner.aboutPhoto(e, () => step(1), changed) : null;
+  const about = app.owner && !slides ? app.owner.aboutPhoto(() => step(1), changed) : null;
   const prev = iconButton('left', 'Previous photo', () => turn(-1), { class: 'arrow' });
   const next = iconButton('right', 'Next photo', () => turn(1), { class: 'arrow' });
   const controls = slides
@@ -64,7 +81,7 @@ export function viewer(
   );
 
   function draw() {
-    const m = list[at];
+    const { e, m } = list[at];
     loaded = false;
     controls?.begin();
     stage.querySelector('video')?.pause();
@@ -83,7 +100,7 @@ export function viewer(
       // The last photo stays until this one is ready to draw, so there is no flash of nothing in between.
       const img = h('img', { src: app.mediaUrl(e, m), alt: altText(e, m) });
       const swap = () => {
-        if (list[at] === m && !img.isConnected) stage.replaceChildren(img);
+        if (list[at].m === m && !img.isConnected) stage.replaceChildren(img);
       };
       const slow = setTimeout(swap, 400);
       img
@@ -92,21 +109,25 @@ export function viewer(
         .then(() => {
           clearTimeout(slow);
           swap();
-          if (list[at] !== m) return;
+          if (list[at].m !== m) return;
           loaded = true;
           tick();
         });
     }
-    label.textContent = `${m.day ? `${longDay(m.day)}, ` : ''}${at + 1} of ${list.length}`;
+    label.textContent = `${mixed ? `${e.place}, ` : ''}${m.day ? `${longDay(m.day)}, ` : ''}${at + 1} of ${list.length}`;
     const marks = slides ? '' : [petNames(m).join(', '), (m.tags || []).join(', ')].filter(Boolean).join('. ');
     words.replaceChildren(m.caption || '', marks ? h('small', {}, marks) : '');
     words.hidden = !m.caption && !marks;
-    about?.show(m);
-    if (app.owner && !slides) select.replaceChildren(app.owner.selectButton(e, m, () => changed(m)));
+    about?.show(e, m);
+    if (!slides)
+      select.replaceChildren(
+        ...(mixed ? [h('button', { class: 'btn', onclick: () => read(e) }, 'Read the story')] : []),
+        ...(app.owner ? [app.owner.selectButton(e, m, () => changed(m))] : []),
+      );
     prev.disabled = !slides && at === 0;
     next.disabled = !slides && at === list.length - 1;
     const after = list[(at + 1) % list.length];
-    if (after?.kind === 'photo') new Image().src = app.mediaUrl(e, after);
+    if (after?.m.kind === 'photo') new Image().src = app.mediaUrl(after.e, after.m);
     tick();
   }
   function step(by: 1 | -1) {
@@ -125,9 +146,15 @@ export function viewer(
   async function leave() {
     if (!about || (await about.mayLeave())) d.close();
   }
+  async function read(e: Entry) {
+    if (about && !(await about.mayLeave())) return;
+    d.close();
+    const { page } = app.view;
+    go({ page: 'story', id: e.id, from: page === 'story' || page === 'form' ? app.view.from : page });
+  }
   function tick() {
     if (!controls) return;
-    const photo = list[at].kind === 'photo';
+    const photo = list[at].m.kind === 'photo';
     // Someone reading the list of shortcuts shouldn't miss anything.
     const waiting = !photo || !loaded || document.hidden || !!document.querySelector('dialog.help');
     controls.draw(running ? 'on' : 'paused', waiting);
@@ -141,7 +168,7 @@ export function viewer(
   const leftFull = () => {
     if (!document.fullscreenElement && !document.querySelector('dialog.help')) d.close();
   };
-  const d = dialog(slides ? `Slideshow of ${e.place}` : `Photos from ${e.place}`, [full], {
+  const d = dialog(title, [full], {
     class: 'viewer-dialog',
     bare: true,
     first: true,

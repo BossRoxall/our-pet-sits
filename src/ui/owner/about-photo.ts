@@ -11,7 +11,8 @@ import { api } from './owner.ts';
 
 let open = false; // whether tags and pets are showing; stays for the next photo
 
-export function aboutPhoto(e: Entry, next: () => boolean, changed: (m: MediaItem) => void): About {
+export function aboutPhoto(next: () => boolean, changed: (m: MediaItem) => void): About {
+  let e: Entry;
   let m: MediaItem;
   const caption = h('input', {
     type: 'text',
@@ -33,7 +34,7 @@ export function aboutPhoto(e: Entry, next: () => boolean, changed: (m: MediaItem
   });
   const button = h('button', { type: 'button', class: 'btn main', onclick: () => save(false) }, 'Save');
   const extra = labels(
-    e,
+    () => e,
     () => (m ? [m] : []),
     () => {
       count();
@@ -91,7 +92,8 @@ export function aboutPhoto(e: Entry, next: () => boolean, changed: (m: MediaItem
   }
   return {
     box,
-    show(item) {
+    show(entry, item) {
+      e = entry;
       m = item;
       extra.draw();
       count();

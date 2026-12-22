@@ -57,6 +57,24 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   await openStory(r);
   for (const n of [5, 4, 3]) await page.locator('.tile .tick').nth(n).click(); // the video, the HEIC and one JPEG
   await page.getByText('Selected (3)').waitFor();
+  // One photo that goes with the copy has something said about it, and so has one that doesn't.
+  const viewer = page.locator('.viewer');
+  const say = async (n: number, caption: string, tag: string) => {
+    await page.locator('.tile .open').nth(n).click();
+    await viewer.getByLabel('Caption', { exact: true }).fill(caption);
+    await viewer.getByRole('button', { name: 'Save' }).click();
+    await viewer.getByText('Saved', { exact: true }).waitFor();
+    if (await viewer.locator('.labels').isHidden()) await viewer.getByRole('button', { name: 'Tags and pets' }).click();
+    await viewer.locator('.chip.toggle', { hasText: 'Pip' }).click();
+    await viewer.locator('.chip.toggle[aria-pressed="true"]').waitFor();
+    await viewer.getByRole('combobox', { name: 'Add a tag' }).fill(tag);
+    await page.keyboard.press('Enter');
+    await viewer.getByRole('button', { name: `${tag}, take this tag off` }).waitFor();
+    await viewer.locator('.top').getByRole('button', { name: 'Close' }).click();
+    await viewer.waitFor({ state: 'detached' });
+  };
+  await say(3, 'Pip on the lawn', 'garden');
+  await say(0, 'Kept to ourselves', 'ourowntag');
   await button('Make a copy to share').click();
   await button('Make the copy').click();
   await page.getByText('Your copy is ready').waitFor({ timeout: 20000 });
@@ -80,8 +98,13 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
     'timeline.csv',
     'ProseMirror',
     'Delete this entry',
+    'Kept to ourselves',
+    'ourowntag',
+    'Add a tag',
+    'The same pet',
   ])
     assert.ok(!text.includes(word), `the copy does not contain "${word}"`);
+  assert.doesNotMatch(text, /pet-[0-9a-f]{8}/, 'nor the ids from Pets.json');
   for (const f of files.filter((f) => /\.jpg$/.test(f)))
     assert.ok(!fs.readFileSync(f).includes('Exif'), 'no camera details in the photos');
 
@@ -145,6 +168,14 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   assert.match((await friend.locator('main').textContent()) || '', /Pip dug a hole/);
   assert.equal(await friend.locator('.tile').count(), 3);
   assert.equal(await friend.locator('.tick').count(), 0);
+  await friend.locator('.tile .caption', { hasText: 'Pip on the lawn' }).waitFor();
+  await friend.getByRole('button', { name: /: Pip on the lawn$/ }).click();
+  assert.equal(await friend.locator('.viewer > .caption').textContent(), 'Pip on the lawnPip. garden');
+  await friend.keyboard.press('Escape');
+  await friend.getByRole('button', { name: 'Pets', exact: true }).click();
+  await friend.getByRole('button', { name: /^Pip/ }).click();
+  assert.equal(await friend.locator('.tile').count(), 1);
+  await friend.locator('.face img').waitFor();
   await friend.waitForFunction(() => document.querySelector<HTMLImageElement>('.tile img')?.naturalWidth);
   await friend.getByRole('button', { name: 'Settings' }).click();
   await friend.getByText('Night ferry').click();

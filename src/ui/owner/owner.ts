@@ -6,6 +6,7 @@ import { aboutPhoto } from './about-photo.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
 import { labels } from './labels.ts';
+import { notThisPet, petTools, pictureButton, sameQuestion } from './same-pets.ts';
 import { shareDialog } from './share-dialog.ts';
 import { makeThumb } from './thumbs.ts';
 import { welcome } from './welcome.ts';
@@ -85,7 +86,10 @@ export function startOwner() {
         'button',
         {
           class: 'btn',
-          onclick: () => go({ page: 'form', id: null, from: app.view.page === 'timeline' ? 'timeline' : 'globe' }),
+          onclick: () => {
+            const { page, from } = app.view;
+            go({ page: 'form', id: null, from: page === 'story' || page === 'form' ? from : page });
+          },
         },
         icon('plus'),
         'Add new',
@@ -105,6 +109,10 @@ export function startOwner() {
     selectButton,
     aboutPhoto,
     labels,
+    sameQuestion,
+    petTools,
+    notThisPet,
+    pictureButton,
     form: formPage,
     makeThumb,
   };

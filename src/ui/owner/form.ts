@@ -641,7 +641,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       api.setUnsaved(false);
       app.mayLeave = async () => true;
       app.unsaved = () => false;
-      app.view = { page: 'story', id, from: app.view.from };
+      app.view = { ...app.view, page: 'story', id, from: app.view.from };
       const loaded = await api.load();
       accept(loaded);
       if (app.view.page === 'form' || app.root.querySelector('.form-page')) app.render();

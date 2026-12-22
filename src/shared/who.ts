@@ -157,6 +157,16 @@ export function petList(entries: Entry[], records: PetRecord[]): Pet[] {
   return [...pets.values()].filter((p) => p.stays.length || p.photos.length);
 }
 
+/** A pet by its id, also after it was joined to another or was given its first record. */
+export function findPet(pets: Pet[], id: string, records: PetRecord[]): Pet | null {
+  const now = follow(id, new Map(records.map((r) => [r.id, r])));
+  const exact = pets.find((p) => p.id === now);
+  if (exact || !isNew(id)) return exact || null;
+  const [entry, , , n] = id.slice(4).split('|');
+  const here = pets.flatMap((p) => p.stays).find((e) => e.id === entry)?.who[Number(n)];
+  return (here && newId(entry, here, Number(n)) === id && pets.find((p) => p.id === here.id)) || null;
+}
+
 /** Pets with one name in one place, that nobody has yet said are different. */
 export function lookAlikes(pets: Pet[], records: PetRecord[]): Pet[][] {
   const apart = new Map(records.map((r) => [r.id, new Set(r.notSameAs || [])]));

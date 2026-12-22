@@ -1,6 +1,8 @@
 import type { Entry, MediaItem, StoryView } from '../../shared/types.ts';
+import { findPet } from '../../shared/who.ts';
 import { choice, h, icon, note } from './dom.ts';
 import { useKeys } from './keys.ts';
+import { pets } from './pets.ts';
 import { altText, photo } from './photos.ts';
 import { reader } from './read-aloud.ts';
 import { STORY_VIEWS } from './settings.ts';
@@ -10,6 +12,11 @@ import { viewer } from './viewer.ts';
 import { chosen, dates, kindText, longDay, plural } from './words.ts';
 
 export const canOpen = (e: Entry) => !!app.owner || !!e.story || e.media.length > 0;
+const backText = () => {
+  const { from, pet } = app.view;
+  if (from !== 'pets') return `Back to the ${from}`;
+  return `Back to ${(pet && findPet(pets(), pet, app.pets)?.title) || 'all pets'}`;
+};
 const showAll = new Map<string, boolean>(); // entry id -> showing "All" rather than "Selected"
 
 export function storyPage(main: HTMLElement): () => void {
@@ -92,12 +99,7 @@ export function storyPage(main: HTMLElement): () => void {
       h(
         'div',
         { class: 'story-bar-row' },
-        h(
-          'button',
-          { class: 'btn back', onclick: () => go({ page: from }) },
-          icon('left'),
-          from === 'globe' ? 'Back to the globe' : 'Back to the timeline',
-        ),
+        h('button', { class: 'btn back', onclick: () => go({ page: from }) }, icon('left'), backText()),
         h(
           'div',
           { class: 'row-tools views' },
@@ -214,7 +216,7 @@ export function storyPage(main: HTMLElement): () => void {
     };
     const together = marking
       ? app.owner!.labels(
-          e,
+          () => e,
           () => [...marked],
           (list) => {
             for (const m of list) refresh(m);

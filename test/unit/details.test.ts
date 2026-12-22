@@ -321,3 +321,16 @@ test('pets without names, and wording that can’t be split, still make sense', 
   assert.deepEqual(short('House only'), []);
   assert.deepEqual(short(''), []);
 });
+
+test('joining pets whose sit has no folder yet says what to do', async () => {
+  const f = makeFamily();
+  fs.appendFileSync(
+    path.join(f.root, 'timeline.csv'),
+    '9,Sit,2031-02-01,2031-02-06,Little Marrow,England,Dog (Pip),,3,No,,\r\n',
+  );
+  const { entries } = (await readLibrary(f.root))!;
+  const ids = entries.flatMap((e) => e.who.filter((w) => w.name === 'Pip').map((w) => w.id));
+  assert.equal(ids.length, 2);
+  await assert.rejects(samePets(f.library, ids, true), /Press Edit on Little Marrow and save it once/);
+  assert.ok(!fs.existsSync(path.join(f.root, 'Pets.json')), 'and writes nothing');
+});

@@ -2,19 +2,28 @@
 import { readPrefs } from '../../shared/prefs.ts';
 import { MATCH, type Theme, themeFor } from '../../shared/themes.ts';
 import type { Entry, MediaItem, PetRecord, Prefs } from '../../shared/types.ts';
+import type { Pet } from '../../shared/who.ts';
 
-export type Page = 'globe' | 'timeline' | 'story' | 'form';
+export type Tab = 'globe' | 'timeline' | 'pets';
+export type Page = Tab | 'story' | 'form';
+/** A photo and the entry it belongs to. */
+export interface Shot {
+  e: Entry;
+  m: MediaItem;
+}
 export interface View {
   page: Page;
   /** Entry being shown, if any. */
   id: string | null;
-  from: 'globe' | 'timeline';
+  from: Tab;
+  /** On the Pets page: the one being looked at, or null for all of them. */
+  pet: string | null;
 }
 
 /** What goes under a photo that fills the window. */
 export interface About {
   box: HTMLElement;
-  show(m: MediaItem): void;
+  show(e: Entry, m: MediaItem): void;
   /** Asks about anything typed and not saved. Answers false to stay. */
   mayLeave(): Promise<boolean>;
 }
@@ -30,10 +39,15 @@ export interface Owner {
   storyTools(e: Entry): Node[];
   photoTools(e: Entry): Node[];
   /** Pets and tags for the photos in `list`, which may change. */
-  labels(e: Entry, list: () => MediaItem[], changed: (list: MediaItem[]) => void, everywhere?: boolean): Labels;
+  labels(e: () => Entry, list: () => MediaItem[], changed: (list: MediaItem[]) => void, everywhere?: boolean): Labels;
   selectButton(e: Entry, m: MediaItem, changed: () => void): HTMLButtonElement;
   /** `next` goes to the next photo, and says whether there was one. */
-  aboutPhoto(e: Entry, next: () => boolean, changed: (m: MediaItem) => void): About;
+  aboutPhoto(next: () => boolean, changed: (m: MediaItem) => void): About;
+  /** On the Pets page: which are the same, above the list and on a pet's own page. */
+  sameQuestion(list: Pet[]): Node | '';
+  petTools(p: Pet, all: Pet[]): Node[];
+  notThisPet(p: Pet, e: Entry): Node | '';
+  pictureButton(p: Pet, shot: Shot, changed: () => void): Node;
   form(main: HTMLElement, e: Entry | null): () => void;
   /** Makes a missing small picture. */
   makeThumb(img: HTMLImageElement, e: Entry, m: MediaItem): void;
@@ -43,7 +57,7 @@ export const app = {
   root: document.getElementById('app')!,
   entries: [] as Entry[],
   pets: [] as PetRecord[],
-  view: { page: 'globe', id: null, from: 'globe' } as View,
+  view: { page: 'globe', id: null, from: 'globe', pet: null } as View,
   prefs: readPrefs({}),
   owner: null as Owner | null,
   mediaUrl: (_e: Entry, _m: MediaItem): string => '',

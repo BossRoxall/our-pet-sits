@@ -11,7 +11,12 @@ import { plural } from '../core/words.ts';
 import { changePhotos } from './change.ts';
 import { tagsDialog } from './tags-dialog.ts';
 
-export function labels(e: Entry, list: () => MediaItem[], changed: (list: MediaItem[]) => void, everywhere = false) {
+export function labels(
+  entry: () => Entry,
+  list: () => MediaItem[],
+  changed: (list: MediaItem[]) => void,
+  everywhere = false,
+) {
   const said = h('p', { class: 'hint', role: 'status' });
   const petRow = h('div', { class: 'about-line', role: 'group', 'aria-label': 'Pets in it' });
   const tagRow = h('div', { class: 'about-line', role: 'group', 'aria-label': 'Tags' });
@@ -21,7 +26,7 @@ export function labels(e: Entry, list: () => MediaItem[], changed: (list: MediaI
     const on = list();
     if (!on.length) return;
     try {
-      if (!(await changePhotos(e, on, change))) return;
+      if (!(await changePhotos(entry(), on, change))) return;
       changed(on);
       draw();
       said.textContent = words;
@@ -62,7 +67,7 @@ export function labels(e: Entry, list: () => MediaItem[], changed: (list: MediaI
   };
   function draw() {
     const every = pets();
-    const here = new Set(e.who.map((w) => w.id));
+    const here = new Set((entry()?.who || []).map((w) => w.id));
     const also = new Set(list().flatMap((m) => m.pets || []));
     const shown = every.filter((p) => here.has(p.id) || also.has(p.id));
     // Those of this sit come first, in the order the list has them.
