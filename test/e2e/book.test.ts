@@ -91,8 +91,20 @@ test('a book: choose, look, save, and change your mind', async (t) => {
     assert.ok(words.includes(w), w);
   assert.ok(!words.includes('Quillfeather'), 'the owner’s name stays out');
 
+  // A page that is busy drawing has no idle time, and Chromium makes a JPEG wait a second for some.
+  await page.evaluate(() => {
+    const draw = () => {
+      const end = performance.now() + 12;
+      while (performance.now() < end);
+      if (!document.querySelector('.note')) requestAnimationFrame(draw);
+    };
+    draw();
+  });
+  const began = Date.now();
   await button('Save the book').click();
   await page.locator('.note', { hasText: `It has ${pages} pages` }).waitFor({ timeout: 30_000 });
+  const took = Date.now() - began;
+  assert.ok(took < 3500, `four photos took ${took} ms`);
   const pdf = fs.readFileSync(to);
   const book = readPdf(pdf);
   assert.equal(book.pages.length, pages);

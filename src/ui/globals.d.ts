@@ -3,6 +3,10 @@ declare module 'maplibre-worker' {
   const text: string;
   export default text;
 }
+declare module 'jpeg-worker' {
+  const text: string;
+  export default text;
+}
 declare module '*.geojson' {
   const text: string;
   export default text;

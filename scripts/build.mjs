@@ -51,14 +51,18 @@ function makeTowns() {
   fs.writeFileSync(out, lines.join('\n'));
 }
 
-/** MapLibre's background worker as text, so that it also starts from a folder opened as a file. */
+/** Background workers as text, so that they also start from a folder opened as a file. */
+const workers = {
+  'maplibre-worker': require.resolve('maplibre-gl/dist/maplibre-gl-worker.mjs'),
+  'jpeg-worker': path.join(root, 'src/ui/owner/jpeg-worker.ts'),
+};
 const workerAsText = {
   name: 'worker-as-text',
   setup(b) {
-    b.onResolve({ filter: /^maplibre-worker$/ }, () => ({ path: 'maplibre-worker', namespace: 'worker' }));
-    b.onLoad({ filter: /.*/, namespace: 'worker' }, async () => {
+    b.onResolve({ filter: /^(maplibre|jpeg)-worker$/ }, (a) => ({ path: a.path, namespace: 'worker' }));
+    b.onLoad({ filter: /.*/, namespace: 'worker' }, async (a) => {
       const r = await esbuild.build({
-        entryPoints: [require.resolve('maplibre-gl/dist/maplibre-gl-worker.mjs')],
+        entryPoints: [workers[a.path]],
         bundle: true,
         minify: true,
         format: 'iife',

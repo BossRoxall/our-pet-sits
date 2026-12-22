@@ -1,4 +1,5 @@
 // Redraws photos and video frames at a smaller size. A redrawn picture carries no location tag.
+import workerText from 'jpeg-worker';
 import type { Entry, MediaItem } from '../../shared/types.ts';
 import { app } from '../core/state.ts';
 import { api, own } from './owner.ts';
@@ -20,32 +21,41 @@ async function videoFrame(url: string) {
   });
   return v;
 }
-async function encode(src: ImageBitmap | HTMLVideoElement, w: number, h: number, edge: number, quality: number) {
-  const k = Math.min(1, edge / Math.max(w, h));
-  const cv = new OffscreenCanvas(Math.round(w * k), Math.round(h * k));
-  const ctx = cv.getContext('2d')!;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, 0, 0, cv.width, cv.height);
-  const jpeg = await cv.convertToBlob({ type: 'image/jpeg', quality });
-  // Otherwise its memory stays until some later tidy-up, which hundreds of photos don't wait for.
-  cv.width = 0;
-  cv.height = 0;
-  return new Uint8Array(await jpeg.arrayBuffer());
+let worker: Worker | null = null;
+let last = 0;
+const waiting = new Map<number, { ok(b: Uint8Array<ArrayBuffer>): void; no(e: Error): void }>();
+function start() {
+  const url = URL.createObjectURL(new Blob([workerText], { type: 'text/javascript' }));
+  const w = new Worker(url);
+  w.onmessage = ({ data }: MessageEvent<{ id: number; jpeg?: ArrayBuffer; problem?: string }>) => {
+    const job = waiting.get(data.id);
+    waiting.delete(data.id);
+    if (data.jpeg) job?.ok(new Uint8Array(data.jpeg));
+    else job?.no(new Error(data.problem));
+  };
+  w.onerror = () => {
+    worker = null; // the next photo starts a new one
+    w.terminate();
+    for (const job of waiting.values()) job.no(new Error('This photo could not be made smaller.'));
+    waiting.clear();
+  };
+  return w;
 }
-export async function shrinkBlob(blob: Blob, edge: number, quality: number) {
-  const src = await createImageBitmap(blob);
-  try {
-    return await encode(src, src.width, src.height, edge, quality);
-  } finally {
-    src.close();
-  }
-}
+/** Takes the picture: it can't be used again afterwards. */
+const encode = (src: ImageBitmap, edge: number, quality: number) =>
+  new Promise<Uint8Array<ArrayBuffer>>((ok, no) => {
+    worker ??= start();
+    waiting.set(++last, { ok, no });
+    worker.postMessage({ id: last, src, edge, quality }, [src]);
+  });
+export const shrinkBlob = async (blob: Blob, edge: number, quality: number) =>
+  encode(await createImageBitmap(blob), edge, quality);
 export async function shrink(e: Entry, m: MediaItem, { edge, quality } = THUMB) {
   const url = app.mediaUrl(e, m);
   if (m.kind === 'video') {
     const v = await videoFrame(url);
     try {
-      return await encode(v, v.videoWidth, v.videoHeight, edge, quality);
+      return await encode(await createImageBitmap(v), edge, quality);
     } finally {
       v.removeAttribute('src');
       v.load();
