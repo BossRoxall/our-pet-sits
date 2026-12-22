@@ -114,9 +114,24 @@ Every screen of version 0.2 was gone through at 1360 × 850 and 900 × 620, in a
 
 ### Memory
 
-Version 0.2 used about twice the memory of 0.1. Changing one thing at a time showed where it went: Chromium's graphics process kept about 300 MB of buffers for drawing the page, and the page's own code and data took 280 MB on the globe. Sharpness, the number of map tiles kept, the detail of the coastline and the canvas with the pins made little or no difference. The app now draws the page in ordinary memory and asks the JavaScript engine to favour size over speed. There is one map at a time, and it is let go on leaving the page.
+Measured with `scripts/perf.mjs` over all of the app's processes, on an M4 Max with a Retina screen and a copy of a folder of about 500 photos. CPU is a percentage of one core.
 
-About 400 MB still comes and goes while the map is moving. It appears with an empty map too, so it belongs to Chromium's animation buffers, and it is given back a few seconds after each move.
+| | 0.1 | 0.2 | 0.3 |
+| --- | --- | --- | --- |
+| Idle on the globe | 249 MB, 1.6% | 481 MB, 0.1% | 342 MB, 0.1% |
+| Idle on the timeline | 292 MB, 0% | 461 MB, 0.4% | 267 MB, 0.2% |
+| Playing the journey | 470 MB, 24% | 992 MB, 22% | 876 MB, 25% |
+| Scrolling a sit of 250 photos, first time | 1259 MB, 77% | 1597 MB, 76% | 649 MB, 24% |
+| The same sit, left alone | 651 MB, 0% | 888 MB, 0.1% | 589 MB, 0% |
+| Ten minutes of journeys and scrolling | 841 MB, 25% | 1152 MB, 22% | 1134 MB, 26% |
+
+Three things were behind it:
+
+- Chromium's graphics process kept about 300 MB of buffers for drawing the page. The page is now drawn in ordinary memory, and the map still uses the graphics chip.
+- Small photos far from the screen were let go and loaded again. Each time, Chromium kept another decoded copy. They are now loaded once, and Chromium's low-memory mode limits how many stay decoded.
+- The window opened every full-size photo to make its small version. macOS makes them now.
+
+About 400 MB comes and goes while the map is moving. It appears with an empty map too, so it belongs to Chromium's animation buffers, and most of it is given back a few seconds after each move. That is why the journey has hardly changed. Sharpness, the number of map tiles kept, the detail of the coastline and the canvas with the pins made little or no difference.
 
 ### Left for later
 
