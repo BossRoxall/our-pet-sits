@@ -279,6 +279,12 @@ function createWindow() {
   win.loadURL('petsits://app/index.html');
 }
 
+// Both keep memory down; docs/design.md has the measurements. Drawing the page
+// (the map still uses the graphics chip) in ordinary memory saves about 300 MB
+// of buffers, and the second makes the page's own code and data smaller.
+app.commandLine.appendSwitch('disable-gpu-rasterization');
+app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => {
