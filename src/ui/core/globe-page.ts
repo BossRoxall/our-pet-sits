@@ -1,6 +1,6 @@
 import { byWords, nextIndex, vehicle } from '../../shared/journey.ts';
 import { inRange, type Range } from '../../shared/search.ts';
-import { plainStory } from '../../shared/story.ts';
+import { openWords } from '../../shared/story.ts';
 import type { Entry } from '../../shared/types.ts';
 import { choice, h, icon, iconButton, note } from './dom.ts';
 import { useKeys } from './keys.ts';
@@ -227,7 +227,7 @@ export function globePage(main: HTMLElement): () => void {
     if (at < 0) return intro();
     const e = entries[at];
     const pics = best(e);
-    const text = plainStory(e.story).slice(0, 600);
+    const text = openWords(e.story).slice(0, 600);
     const sit = (x: Entry) => shown(x) && x.type === 'Sit';
     const came =
       from >= 0 && entries[from].at && e.at

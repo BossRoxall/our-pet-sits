@@ -116,6 +116,9 @@ export async function readMedia(dir: string): Promise<MediaItem[]> {
 
 const petsText = (raw: string) => (/^(none|house only)/i.test(raw) ? 'House only, no pets' : raw);
 
+/** Anything but a clear no keeps the entry out of what is shared, however it was typed. */
+export const justForUs = (v?: string) => !!v && !/^(no|n|false|0)$/i.test(v);
+
 /** Two decimal places is about a kilometre: the town, not the house. */
 export function point(lat?: string | number, lng?: string | number): Point | null {
   if (lat === undefined || lng === undefined || lat === '' || lng === '') return null;
@@ -171,6 +174,7 @@ export async function readLibrary(root: string): Promise<Read | null> {
       petsRaw: v.Pets || '',
       host: v.Host || '',
       arrived: v['Arrived by'] || '',
+      ours: justForUs(v['Just for us']),
       at: point(v.Latitude, v.Longitude) || places[v.Place] || null,
       folder,
       row: { i, raw },
@@ -186,6 +190,7 @@ export async function readLibrary(root: string): Promise<Read | null> {
         petsRaw: '',
         host: '',
         arrived: '',
+        ours: false,
         at: places[named.place] || null,
         folder: f,
         row: null,

@@ -1,6 +1,6 @@
 // Every pet, and a page for each one: its sits, what the stories say about it, and its photos.
 import { snippet } from '../../shared/search.ts';
-import { plainStory } from '../../shared/story.ts';
+import { openWords } from '../../shared/story.ts';
 import type { Entry } from '../../shared/types.ts';
 import { findPet, kindOf, type Pet } from '../../shared/who.ts';
 import { combo } from './combo.ts';
@@ -183,7 +183,7 @@ function listPage(main: HTMLElement, all: Pet[]) {
 function petPage(main: HTMLElement, p: Pet, all: Pet[]) {
   main.className = 'pets-page one';
   const stay = (e: Entry) => {
-    const words = plainStory(e.story);
+    const words = openWords(e.story);
     const found = p.name && snippet(words, p.name, 170);
     const inside = [
       h('strong', { class: 'place' }, e.place),

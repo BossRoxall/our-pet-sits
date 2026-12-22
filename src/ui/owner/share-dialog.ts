@@ -1,18 +1,23 @@
 import { shareData } from '../../shared/share-data.ts';
-import type { MediaItem } from '../../shared/types.ts';
+import { localDay, outgoing } from '../../shared/sharing.ts';
+import type { Entry, MediaItem } from '../../shared/types.ts';
 import { h, problem } from '../core/dom.ts';
 import { ask, buttons, dialog } from '../core/overlay.ts';
 import { app } from '../core/state.ts';
 import { chosen, plural } from '../core/words.ts';
+import { stopIfBroken } from './broken.ts';
 import { api, own } from './owner.ts';
 import { shrink } from './thumbs.ts';
 
 export async function shareDialog() {
   if (!(await app.mayLeave())) return;
-  const picks = app.entries.flatMap((e, i) => chosen(e).map((m, n) => ({ e, i, m, n })));
+  const all = app.entries.map(own);
+  const picksFrom = (entries: Entry[]) => entries.flatMap((e, i) => chosen(e).map((m, n) => ({ e, i, m, n })));
+  const picks = picksFrom(outgoing(all, { stories: false }).entries);
   const places = new Set(picks.map((p) => p.i)).size;
   const only = h('input', { type: 'checkbox', checked: places > 0, disabled: !places });
   const stories = h('input', { type: 'checkbox', checked: true });
+  const over = h('input', { type: 'checkbox', checked: true });
   let making = false;
   let stop = false;
   const d = dialog(
@@ -38,9 +43,15 @@ export async function shareDialog() {
         ),
       ),
       h(
+        'label',
+        { class: 'check' },
+        over,
+        h('span', {}, 'Leave out anything that isn’t over yet, so nobody can tell when you’re away'),
+      ),
+      h(
         'p',
         {},
-        'Owners’ names from the list and the exact spots where photos were taken are left out. Captions, tags and pets’ names go with the photos, and names written in the stories stay.',
+        'Anything marked Just for us is left out. Owners’ names from the list and the exact spots where photos were taken are left out too. Captions, tags and pets’ names go with the photos, and names written in the stories stay.',
       ),
       buttons(
         h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
@@ -68,6 +79,9 @@ export async function shareDialog() {
 
   async function run() {
     const opts = { only: only.checked, stories: stories.checked };
+    const out = outgoing(all, { stories: opts.stories, today: over.checked ? localDay() : '' });
+    if (await stopIfBroken(out)) return;
+    const picks = picksFrom(out.entries);
     try {
       if (!(await api.shareStart())) return;
     } catch (e) {
@@ -113,7 +127,7 @@ export async function shareDialog() {
         }
         bar.value++;
       }
-      await api.shareFinish(shareData(app.entries, files, opts, app.pets));
+      await api.shareFinish(shareData(out.entries, files, opts, app.pets));
       making = false;
       d.fill(
         'Your copy is ready',

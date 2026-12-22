@@ -1,0 +1,33 @@
+// What may leave the house, decided in one place for the web site, the folder and the book.
+import { brokenMarks, publicStory } from './story.ts';
+import type { OwnedEntry } from './types.ts';
+
+export interface Outgoing {
+  /** Copies, whose stories have no private words left in them. */
+  entries: OwnedEntry[];
+  /** Kept just for us. */
+  ours: OwnedEntry[];
+  /** Not over yet, so sharing it would say the house is empty, or when it will be. */
+  away: OwnedEntry[];
+  /** Nobody can tell which words are private here. Nothing may be shared until this is empty. */
+  broken: { e: OwnedEntry; lines: string[] }[];
+}
+
+/** `today` is a day such as 2030-02-01. Leave it out to include what isn't over yet. */
+export function outgoing(all: OwnedEntry[], { stories = true, today = '' } = {}): Outgoing {
+  const out: Outgoing = { entries: [], ours: [], away: [], broken: [] };
+  for (const e of all) {
+    if (e.ours) out.ours.push(e);
+    else if (today && e.end >= today) out.away.push(e);
+    else {
+      const lines = stories ? brokenMarks(e.story) : [];
+      if (lines.length) out.broken.push({ e, lines });
+      else out.entries.push({ ...e, story: stories ? publicStory(e.story) : '' });
+    }
+  }
+  return out;
+}
+
+/** Today here, not in Greenwich. */
+export const localDay = (d = new Date()) =>
+  [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');

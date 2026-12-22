@@ -1395,6 +1395,24 @@ main.story-page.side {
 .story a {
   color: var(--link);
 }
+/* Words that are just for us. Never in a shared copy, which doesn't have the words. */
+mark.ours {
+  padding: 0.1em 0.35em;
+  color: inherit;
+  font-weight: inherit;
+  background: var(--wash);
+  border-radius: 4px;
+  box-shadow: none;
+  outline: 1px dashed var(--edge);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+mark.ours::before {
+  content: "Just for us";
+  margin-right: 0.5em;
+  font: 700 max(0.8em, 0.95rem) var(--ui);
+  color: var(--link);
+}
 .easy .story h2 {
   font-size: 1.8rem;
 }

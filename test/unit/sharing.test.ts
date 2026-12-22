@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { localDay, outgoing } from '../../src/shared/sharing.ts';
+import type { OwnedEntry } from '../../src/shared/types.ts';
+
+const entry = (part: Partial<OwnedEntry>): OwnedEntry => ({
+  id: part.place || 'x',
+  type: 'Sit',
+  start: '2030-02-01',
+  end: '2030-02-06',
+  place: 'Little Marrow',
+  country: 'England',
+  pets: '',
+  petsRaw: '',
+  arrived: '',
+  host: '',
+  at: null,
+  story: 'A walk. [[Just for us: zebraquartz]]',
+  media: [],
+  who: [],
+  folder: null,
+  row: null,
+  storyHash: null,
+  ours: false,
+  ...part,
+});
+
+test('what may be shared: nothing private, nothing kept back, nothing that says who is away', () => {
+  const all = [
+    entry({ place: 'Over' }),
+    entry({ place: 'Secret', ours: true }),
+    entry({ place: 'Ends today', end: '2030-03-01' }),
+    entry({ place: 'Later', start: '2030-04-01', end: '2030-04-09' }),
+  ];
+  const out = outgoing(all, { today: '2030-03-01' });
+  assert.deepEqual(
+    [out.entries, out.ours, out.away].map((l) => l.map((e) => e.place)),
+    [['Over'], ['Secret'], ['Ends today', 'Later']],
+  );
+  assert.equal(out.entries[0].story, 'A walk.');
+  assert.equal(all[0].story, 'A walk. [[Just for us: zebraquartz]]', 'the family’s own copy is as it was');
+  assert.equal(outgoing(all, { today: '2030-03-02' }).entries.length, 2);
+  assert.equal(outgoing(all).entries.length, 3);
+  assert.equal(localDay(new Date(2030, 0, 9, 23, 59)), '2030-01-09');
+});
+test('a damaged mark is reported, unless its story isn’t going anywhere', () => {
+  const bad = entry({ story: 'A walk.\n[[Just for us: zebraquartz]' });
+  assert.deepEqual(outgoing([bad]).broken, [{ e: bad, lines: ['[[Just for us: zebraquartz]'] }]);
+  assert.equal(outgoing([bad]).entries.length, 0);
+  assert.equal(outgoing([bad], { stories: false }).entries[0].story, '');
+  assert.equal(outgoing([{ ...bad, ours: true }]).broken.length, 0);
+});

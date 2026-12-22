@@ -107,6 +107,7 @@ export function startOwner() {
       barButton('Make a book', 'Book', bookDialog),
     ],
     storyTools: (e) => [
+      ...(own(e).ours ? [h('span', { class: 'ours-badge' }, icon('lock'), 'Just for us')] : []),
       h('button', { class: 'btn', onclick: () => go({ page: 'form', id: e.id }) }, 'Edit'),
       ...(own(e).folder
         ? [h('button', { class: 'btn', onclick: () => api.showFolder(own(e).folder!).catch(problem) }, folderWord)]

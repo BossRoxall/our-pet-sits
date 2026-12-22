@@ -4,7 +4,7 @@ import { cleanCaption } from '../../shared/details.ts';
 import { VEHICLES } from '../../shared/journey.ts';
 import { check } from '../../shared/names.ts';
 import { type PetRow, readPets, writePets } from '../../shared/pets.ts';
-import { plainStory, readStory, writeStory } from '../../shared/story.ts';
+import { brokenMarks, plainStory, readStory, writeStory } from '../../shared/story.ts';
 import type {
   Conflict,
   EntryType,
@@ -26,6 +26,7 @@ import { app, go } from '../core/state.ts';
 import { storyNodes } from '../core/story-view.ts';
 import { viewer } from '../core/viewer.ts';
 import { dates, plural } from '../core/words.ts';
+import { BROKEN_HELP, short } from './broken.ts';
 import { send } from './change.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { accept, api, own, trashWord } from './owner.ts';
@@ -50,6 +51,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     arrived: e?.arrived || '',
     lat: e?.at ? twoPlaces(e.at[0]) : '',
     lng: e?.at ? twoPlaces(e.at[1]) : '',
+    ours: e?.ours ? 'Yes' : '',
   };
   let basisStory = e?.story || '';
   let type = basis.type as EntryType;
@@ -95,6 +97,8 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   });
   const country = countryBox.input;
   const story = storyEditor(basisStory, 'The story', () => touched());
+  const ours = h('input', { type: 'checkbox', checked: !!basis.ours, onchange: () => touched() });
+  const broken = h('div', { class: 'broken-marks', role: 'status' });
   const kinds = choice<EntryType>(
     'Kind of entry',
     [
@@ -541,6 +545,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       pets: type !== 'Sit' && !basis.pets ? '' : petsTouched ? writePets(pets) : basis.pets,
       lat: point ? twoPlaces(point[0]) : '',
       lng: point ? twoPlaces(point[1]) : '',
+      ours: ours.checked ? 'Yes' : '',
     };
   }
   function changes(): Pick<SaveRequest, 'fields' | 'story'> {
@@ -563,7 +568,25 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   };
   function touched() {
     wrong.textContent = '';
+    drawBroken();
     api.setUnsaved(dirty());
+  }
+  /** Says where a mark is damaged, since nothing can be shared until it is put right. */
+  function drawBroken() {
+    const lines = brokenMarks(story.value());
+    broken.replaceChildren(
+      ...(lines.length
+        ? [
+            h('strong', {}, 'A “Just for us” mark here is damaged'),
+            h('p', {}, BROKEN_HELP),
+            h(
+              'ul',
+              {},
+              lines.map((l) => h('li', {}, short(l))),
+            ),
+          ]
+        : []),
+    );
   }
   app.unsaved = dirty;
   app.mayLeave = async () => {
@@ -754,6 +777,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
         arrived: 'Arrived by',
         lat: 'Pin, north',
         lng: 'Pin, east',
+        ours: 'Just for us',
       };
       // The list may simply have no pin of its own yet.
       if (!theirs.lat && !theirs.lng) Object.assign(theirs, { lat: basis.lat, lng: basis.lng });
@@ -801,6 +825,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     place.value = v.place;
     country.value = v.country;
     arrived = v.arrived;
+    ours.checked = !!v.ours;
     const press = (box: HTMLElement, n: number) =>
       box.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === n)));
     press(kinds, ['Sit', 'Between', 'Home'].indexOf(type));
@@ -859,7 +884,24 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
         arrivals,
       ),
       petSection,
-      h('section', {}, h('h2', {}, 'The story'), story.box),
+      h(
+        'section',
+        {},
+        h('h2', {}, 'The story'),
+        h(
+          'p',
+          { class: 'hint' },
+          'To keep some words to yourselves, select them and press Just for us. They stay here, and are left out of everything you share.',
+        ),
+        story.box,
+        broken,
+        h(
+          'label',
+          { class: 'check' },
+          ours,
+          h('span', {}, 'Keep this whole entry just for us, and leave it out of what we share'),
+        ),
+      ),
       h('section', {}, h('h2', {}, 'Photos and videos'), drop, picker, freshHead, fresh, oldHead, old),
       e &&
         h(
@@ -910,6 +952,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   drawPets();
   drawType();
   drawOld();
+  drawBroken();
   if (!e) kinds.querySelector('button')?.focus();
   const release = useKeys(e ? 'Editing' : 'Adding', [{ keys: ['Mod+s'], says: 'Save', run: save }, ...story.keys]);
   return () => {

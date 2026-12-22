@@ -11,6 +11,7 @@ interface Look {
   bold: boolean;
   italic: boolean;
   href?: string;
+  ours?: boolean;
   kind: Block['kind'];
   /** Which list or quote this is part of. */
   group?: object;
@@ -39,6 +40,7 @@ export function readHtml(html: string): Block[] {
           ...(look.bold && !heading && { bold: true }),
           ...(look.italic && { italic: true }),
           ...(look.href && { href: look.href }),
+          ...(look.ours && { ours: true }),
         });
       return;
     }
@@ -50,6 +52,8 @@ export function readHtml(html: string): Block[] {
     if (tag === 'BR') return look.kind === 'p' || look.kind === 'quote' ? end() : void line.push({ text: ' ' });
     const next = { ...look };
     if (/^(B|STRONG)$/.test(tag)) next.bold = true;
+    // Private words copied from a story stay private.
+    if (tag === 'MARK' && el.classList.contains('ours')) next.ours = true;
     if (/^(I|EM|CITE)$/.test(tag)) next.italic = true;
     const weight = /font-weight:\s*(\w+)/i.exec(style)?.[1];
     if (weight) next.bold = /bold/i.test(weight) || Number(weight) >= 600;

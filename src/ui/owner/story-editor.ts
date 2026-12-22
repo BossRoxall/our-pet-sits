@@ -3,7 +3,7 @@
 import { baseKeymap, lift, setBlockType, toggleMark, wrapIn } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import { type Node as Doc, type Mark, type NodeType, Schema } from 'prosemirror-model';
+import { type Node as Doc, Fragment, type Mark, type NodeType, Schema, Slice } from 'prosemirror-model';
 import { liftListItem, splitListItem, wrapInList } from 'prosemirror-schema-list';
 import { type Command, EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
@@ -30,6 +30,8 @@ const schema = new Schema({
     text: {},
   },
   marks: {
+    // First, so that it is drawn around the others and stays in one piece.
+    ours: { parseDOM: [{ tag: 'mark.ours' }], toDOM: () => ['mark', { class: 'ours' }, 0] },
     link: {
       attrs: { href: {} },
       inclusive: false,
@@ -54,6 +56,7 @@ function toDoc(blocks: Block[]): Doc {
       .filter((s) => s.text)
       .map((s) => {
         const marks: Mark[] = [];
+        if (s.ours) marks.push(M.ours.create());
         if (s.href) marks.push(M.link.create({ href: s.href }));
         if (s.bold) marks.push(M.strong.create());
         if (s.italic) marks.push(M.em.create());
@@ -81,6 +84,7 @@ function fromDoc(doc: Doc): Block[] {
         ...(t.marks.some((m) => m.type === M.strong) && { bold: true }),
         ...(t.marks.some((m) => m.type === M.em) && { italic: true }),
         ...(href && { href }),
+        ...(t.marks.some((m) => m.type === M.ours) && { ours: true }),
       });
     });
     return out;
@@ -125,9 +129,52 @@ const list =
     return true;
   };
 
+/** All of what is selected is private, or the cursor is among private words. */
+const isOurs = (state: EditorState) => {
+  const { from, to, empty, $from } = state.selection;
+  if (empty) return !!M.ours.isInSet(state.storedMarks || $from.marks());
+  let all = true;
+  let any = false;
+  state.doc.nodesBetween(from, to, (n) => {
+    if (!n.isText) return;
+    any = true;
+    if (!M.ours.isInSet(n.marks)) all = false;
+  });
+  return any && all;
+};
+/** Keeps the selected words private, or the whole paragraph when none are selected. */
+const keepOurs: Command = (state, dispatch) => {
+  const { from, to, empty, $from } = state.selection;
+  const on = isOurs(state);
+  const [a, b] = empty ? [$from.start(), $from.end()] : [from, to];
+  if (!dispatch) return true;
+  const { tr } = state;
+  if (a < b) on ? tr.removeMark(a, b, M.ours) : tr.addMark(a, b, M.ours.create());
+  if (empty) on ? tr.removeStoredMark(M.ours) : tr.addStoredMark(M.ours.create());
+  dispatch(tr.scrollIntoView());
+  return true;
+};
+/** A new paragraph after private words starts private too: the safe way to be wrong, and it shows. */
+const staying =
+  (make: Command): Command =>
+  (state, dispatch, view) => {
+    const on = isOurs(state);
+    return make(
+      state,
+      dispatch &&
+        ((tr) => {
+          if (on) tr.ensureMarks([M.ours.create()]);
+          dispatch(tr);
+        }),
+      view,
+    );
+  };
+
 interface Tool {
   icon: Parameters<typeof icon>[0];
   says: string;
+  /** Written on the button as well. */
+  text?: string;
   /** Written as in core/keys.ts. */
   key: string;
   run: Command;
@@ -268,6 +315,15 @@ export function storyEditor(first: string, label: string, changed: () => void) {
       on: (s) => !!linkAt(s).href,
     },
     null,
+    {
+      icon: 'lock',
+      says: 'Just for us: leave this out when we share',
+      text: 'Just for us',
+      key: 'Mod+Shift+u',
+      run: keepOurs,
+      on: isOurs,
+    },
+    null,
     { icon: 'undo', says: 'Undo', key: 'Mod+z', run: undo },
     { icon: 'redo', says: 'Redo', key: 'Mod+Shift+z', run: redo },
   ];
@@ -304,6 +360,11 @@ export function storyEditor(first: string, label: string, changed: () => void) {
         },
         { 'data-tip': `${t.says} (${keyWords(t.key).join(' ')})`, tabindex: t === tools[0] ? '0' : '-1' },
       );
+      if (t.text) {
+        b.classList.remove('square');
+        b.append(t.text);
+        b.setAttribute('aria-label', t.text);
+      }
       made.set(t, b);
       return b;
     }),
@@ -328,11 +389,11 @@ export function storyEditor(first: string, label: string, changed: () => void) {
         history(),
         keymap({
           ...Object.fromEntries(real.map((t) => [t.key.replaceAll('+', '-'), t.run])),
-          Enter: splitListItem(N.list_item),
+          Enter: staying(splitListItem(N.list_item)),
           // One kind of new line is enough: always a new paragraph.
-          'Shift-Enter': splitListItem(N.list_item),
+          'Shift-Enter': staying(splitListItem(N.list_item)),
         }),
-        keymap({ ...baseKeymap, 'Shift-Enter': baseKeymap.Enter }),
+        keymap({ ...baseKeymap, Enter: staying(baseKeymap.Enter), 'Shift-Enter': staying(baseKeymap.Enter) }),
       ],
     });
   const box = h('div', { class: 'story-box' });
@@ -351,6 +412,15 @@ export function storyEditor(first: string, label: string, changed: () => void) {
     },
     // Copied from this box: already right. From anywhere else: tidied first.
     transformPastedHTML: (html) => (html.includes('data-pm-slice') ? html : cleanHtml(html)),
+    // What is put among private words is private as well.
+    transformPasted: (slice, v) => {
+      if (!isOurs(v.state)) return slice;
+      const mark = (f: Fragment): Fragment =>
+        Fragment.from(
+          f.content.map((n) => (n.isText ? n.mark(M.ours.create().addToSet(n.marks)) : n.copy(mark(n.content)))),
+        );
+      return new Slice(mark(slice.content), slice.openStart, slice.openEnd);
+    },
     dispatchTransaction(tr) {
       view.updateState(view.state.apply(tr));
       redraw();

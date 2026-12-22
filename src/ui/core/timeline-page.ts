@@ -18,7 +18,7 @@ import {
   sayClause,
   snippet,
 } from '../../shared/search.ts';
-import { plainStory } from '../../shared/story.ts';
+import { openWords } from '../../shared/story.ts';
 import type { Entry } from '../../shared/types.ts';
 import { findPet } from '../../shared/who.ts';
 import { combo, type Option } from './combo.ts';
@@ -217,7 +217,7 @@ export function timelinePage(main: HTMLElement): () => void {
 
   const row = (e: Entry, hit: Hit) => {
     const pics = spread(best(e), 5);
-    const words = plainStory(e.story);
+    const words = openWords(e.story);
     const found = hit.inStory && snippet(words, hit.inStory);
     return h(
       canOpen(e) ? 'button' : 'div',
@@ -230,7 +230,9 @@ export function timelinePage(main: HTMLElement): () => void {
         e.type === 'Sit' && h('span', { class: 'when' }, [e.country, e.pets].filter(Boolean).join('. ')),
         found
           ? h('span', { class: 'excerpt found' }, found[0], h('mark', {}, found[1]), found[2])
-          : words && h('span', { class: 'excerpt' }, words.slice(0, 400)),
+          : hit.inStory && app.owner
+            ? h('span', { class: 'excerpt' }, 'Found in words that are just for us.')
+            : words && h('span', { class: 'excerpt' }, words.slice(0, 400)),
         pics.length > 0 &&
           h(
             'span',

@@ -3,13 +3,30 @@ import { type Block, readStory, type Span } from '../../shared/story.ts';
 import { h } from './dom.ts';
 
 function inline(line: Span[]) {
-  return line.map((s): Node | string => {
-    let el: Node | string = s.text;
-    if (s.italic) el = h('em', {}, el);
-    if (s.bold) el = h('strong', {}, el);
-    if (s.href) el = h('a', { href: s.href, target: '_blank', rel: 'noreferrer' }, el);
-    return el;
-  });
+  const out: (Node | string)[] = [];
+  let ours: HTMLElement | null = null;
+  for (const s of line) {
+    const el = words(s);
+    if (!s.ours) {
+      ours = null;
+      out.push(el);
+      continue;
+    }
+    // Only ever in the family's own app: the words never get as far as a shared copy.
+    if (!ours) {
+      ours = h('mark', { class: 'ours' });
+      out.push(ours);
+    }
+    ours.append(el);
+  }
+  return out;
+}
+function words(s: Span) {
+  let el: Node | string = s.text;
+  if (s.italic) el = h('em', {}, el);
+  if (s.bold) el = h('strong', {}, el);
+  if (s.href) el = h('a', { href: s.href, target: '_blank', rel: 'noreferrer' }, el);
+  return el;
 }
 export function storyNodes(blocks: Block[] | string): HTMLElement[] {
   return (typeof blocks === 'string' ? readStory(blocks) : blocks).map((b) => {

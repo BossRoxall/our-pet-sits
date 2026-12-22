@@ -36,6 +36,7 @@ export const COLUMNS = [
   'Folder',
 ];
 const EXTRA = ['Latitude', 'Longitude', 'Arrived by'];
+const OURS = 'Just for us';
 const COLUMN: Record<FieldName, string> = {
   type: 'Type',
   start: 'Start',
@@ -46,6 +47,7 @@ const COLUMN: Record<FieldName, string> = {
   arrived: 'Arrived by',
   lat: 'Latitude',
   lng: 'Longitude',
+  ours: OURS,
 };
 
 const sameFile = async (a: string, b: string) => {
@@ -115,6 +117,7 @@ async function saveOne(library: Library, { was, fields, story, needsFolder }: Sa
           arrived: now.v['Arrived by'] || '',
           lat: at ? String(at[0]) : '',
           lng: at ? String(at[1]) : '',
+          ours: L.justForUs(now.v[OURS]) ? 'Yes' : '',
         },
       };
     }
@@ -166,8 +169,12 @@ async function saveOne(library: Library, { was, fields, story, needsFolder }: Sa
       if (!at) throw new Error('That point isn’t on the map. Move the pin and try again.');
       fields = { ...fields, lat: String(at[0]), lng: String(at[1]) };
     }
-    const need = EXTRA.filter((c) => Object.entries(COLUMN).some(([k, col]) => col === c && fields[k as FieldName]));
-    if (need.length) C.addColumns(table, C.head(table).some((c) => EXTRA.includes(c)) ? need : EXTRA);
+    const need = [...EXTRA, OURS].filter((c) =>
+      Object.entries(COLUMN).some(([k, col]) => col === c && fields[k as FieldName]),
+    );
+    // The first three are added together, so that the list always has them in one order.
+    const first = need.some((c) => c !== OURS) && !C.head(table).some((c) => EXTRA.includes(c));
+    if (need.length) C.addColumns(table, first ? [...new Set([...EXTRA, ...need])] : need);
     let rec = row?.rec;
     const fresh = !rec;
     if (!rec) {

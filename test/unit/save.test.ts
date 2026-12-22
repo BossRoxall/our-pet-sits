@@ -334,3 +334,27 @@ test('if the Trash refuses the folder, or the line has changed, nothing is delet
   );
   assert.ok(fs.existsSync(f.dir));
 });
+
+test('an entry can be kept just for us, in a column of its own', async () => {
+  const f = makeFamily();
+  const [e, trip] = await entriesOf(f.root);
+  assert.deepEqual([e.ours, trip.ours], [false, false]);
+  await saveEntry(f.library, { was: was(e), fields: { ours: 'Yes' } });
+  // The point of this place was only in places.json, so it moves into the list as well.
+  assert.match(f.csv().split('\r\n')[0], /,Folder,Latitude,Longitude,Arrived by,Just for us$/);
+  assert.equal((await entriesOf(f.root))[0].ours, true);
+  // However someone typed it by hand: only a clear no shares it.
+  for (const [typed, ours] of [
+    ['yes', true],
+    ['x', true],
+    ['private', true],
+    ['No', false],
+    ['0', false],
+  ] as const) {
+    fs.writeFileSync(path.join(f.root, 'timeline.csv'), f.csv().replace(/(52\.31,-0\.62,,)[^\r]*/, `$1${typed}`));
+    assert.equal((await entriesOf(f.root))[0].ours, ours, typed);
+  }
+  const [now] = await entriesOf(f.root);
+  await saveEntry(f.library, { was: was(now), fields: { ours: '' } });
+  assert.equal((await entriesOf(f.root))[0].ours, false);
+});

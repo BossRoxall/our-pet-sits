@@ -92,9 +92,11 @@ export interface OwnedEntry extends Entry {
   folder: string | null;
   row: RowKey | null;
   storyHash: string | null;
+  /** The whole entry is just for us: it is never shared. */
+  ours: boolean;
 }
 
-export type FieldName = 'type' | 'start' | 'end' | 'place' | 'country' | 'pets' | 'arrived' | 'lat' | 'lng';
+export type FieldName = 'type' | 'start' | 'end' | 'place' | 'country' | 'pets' | 'arrived' | 'lat' | 'lng' | 'ours';
 export type Fields = Partial<Record<FieldName, string>>;
 
 export interface SaveRequest {

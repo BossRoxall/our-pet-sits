@@ -1,6 +1,7 @@
 // "Make a book": choose what goes in, look at the pages, then save them as a PDF.
 import { BLEED, PAGE_SIZES, pixels } from '../../../shared/book.ts';
 import { inRange, type Range } from '../../../shared/search.ts';
+import { outgoing } from '../../../shared/sharing.ts';
 import type { Entry } from '../../../shared/types.ts';
 import { choice, h, icon, note, problem } from '../../core/dom.ts';
 import { monthRange } from '../../core/months.ts';
@@ -9,7 +10,8 @@ import { photo } from '../../core/photos.ts';
 import { app, type Shot } from '../../core/state.ts';
 import { found } from '../../core/timeline-page.ts';
 import { chosen, dates, plural } from '../../core/words.ts';
-import { api } from '../owner.ts';
+import { stopIfBroken } from '../broken.ts';
+import { api, own } from '../owner.ts';
 import { shrink } from '../thumbs.ts';
 import { forgetShapes } from './maps.ts';
 import { type Book, type BookOptions, makeBook } from './pages.ts';
@@ -36,6 +38,10 @@ const pictures = (e: Entry) => chosen(e).filter((m) => m.kind === 'photo');
 
 export async function bookDialog() {
   if (!(await app.mayLeave())) return;
+  // Copies without the private words, so nothing after this can put them on a page.
+  const out = outgoing(app.entries.map(own));
+  if (await stopIfBroken(out)) return;
+  const open: Entry[] = out.entries;
   let working = false;
   let stop = false;
   const d: Dialog = dialog('Make a book', [], {
@@ -70,18 +76,18 @@ export async function bookDialog() {
     turn = () => false;
     const now = found();
     if (wish.which === 'found' && !now) wish.which = 'all';
-    wish.picked ||= new Set(app.entries.filter((e) => pictures(e).length).map((e) => e.id));
+    wish.picked ||= new Set(open.filter((e) => pictures(e).length).map((e) => e.id));
     // Nobody has selected any yet: a book of stories, rather than one with nothing in it.
-    const none = !app.entries.some((e) => pictures(e).length);
+    const none = !open.some((e) => pictures(e).length);
     const entries = () => {
       const all =
         wish.which === 'dates'
-          ? app.entries.filter((e) => inRange(e, wish.range))
+          ? open.filter((e) => inRange(e, wish.range))
           : wish.which === 'found'
-            ? now!.entries
+            ? open.filter((e) => now!.entries.some((x) => x.id === e.id))
             : wish.which === 'hand'
-              ? app.entries.filter((e) => wish.picked!.has(e.id))
-              : app.entries;
+              ? open.filter((e) => wish.picked!.has(e.id))
+              : open;
       return wish.photosOnly && !none && wish.which !== 'hand' ? all.filter((e) => pictures(e).length) : all;
     };
     const says = h('p', { class: 'count-line', role: 'status' });
@@ -160,7 +166,7 @@ export async function bookDialog() {
       count();
     }
     function byHand() {
-      const boxes = app.entries.map((e) => {
+      const boxes = open.map((e) => {
         const n = pictures(e).length;
         return h(
           'label',
@@ -183,7 +189,7 @@ export async function bookDialog() {
         );
       });
       const every = (on: boolean) => {
-        wish.picked = new Set(on ? app.entries.map((e) => e.id) : []);
+        wish.picked = new Set(on ? open.map((e) => e.id) : []);
         for (const b of boxes) b.querySelector('input')!.checked = on;
         count();
       };
@@ -274,7 +280,7 @@ export async function bookDialog() {
         h(
           'p',
           { class: 'hint' },
-          'Owners’ names from the list and the exact spots where photos were taken are left out. Videos can’t be printed, so they are too.',
+          'What you marked Just for us is left out, and so are owners’ names from the list, the exact spots where photos were taken, and videos.',
         ),
       ),
       part(

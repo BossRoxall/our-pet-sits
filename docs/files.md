@@ -1,8 +1,26 @@
 # The family's files
 
-Everything the app knows is in the PetSits folder, in files that other programs can open. This page describes the two that hold what people say about their photos. Neither exists until someone saves something that belongs in it.
+Everything the app knows is in the PetSits folder, in files that other programs can open. This page describes the marks for what is private, and the two files that hold what people say about their photos. Neither file exists until someone saves something that belongs in it.
 
 Both are JSON, in UTF-8, indented so that a person can read them. The app keeps anything in them that it doesn't recognise, so a file can go back and forth between an older version and a newer one. A file that can't be read is reported and left alone.
+
+## Just for us
+
+Words the family keeps to itself are marked where they stand in `Our story.txt`:
+
+```text
+We walked to the mill. [[Just for us: The kitchen was filthy.]] Then it rained.
+
+[[Just for us: They asked us back in June and we aren't sure.]]
+```
+
+Each paragraph, heading and list item has marks of its own, so they never run over the end of a line. They can be typed in any text editor. `src/shared/story.ts` reads them, and `src/shared/sharing.ts` takes the words out before anything goes to the web site, the folder for friends or the book.
+
+If part of a mark is missing, nothing is shared until someone has looked at it. The test for that is strict on purpose: it also stops at a stray `[[` or `]]`, and at "just for us:" with a colon.
+
+A whole entry is kept back with `Yes` in the column `Just for us` of `timeline.csv`. The column is added the first time it is needed. Anything in it except no, n, false or 0 counts as yes.
+
+Versions before 0.6.0 know neither. They show the marks as ordinary words, in the app and in anything shared from it, and they share an entry whatever that column says. Saving such a story in an older version can also damage its marks, which 0.6.0 then reports.
 
 ## Photo details.json
 
