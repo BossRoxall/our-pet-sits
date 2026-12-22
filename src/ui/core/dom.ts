@@ -28,6 +28,7 @@ const PATHS = {
   down: 'M6 9l6 6 6-6',
   pause: 'M8 5v14M16 5v14',
   play: 'M7 4.5v15l12-7.5z',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
   close: 'M6 6l12 12M18 6L6 18',
   search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5',
   plus: 'M12 5v14M5 12h14',

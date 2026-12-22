@@ -20,6 +20,8 @@ interface Props<T> {
   find?: (text: string) => Promise<Option<T>[]>;
   /** Words that aren't in the list are kept as they are. */
   free?: boolean;
+  /** With `free`: Enter on words that aren't picked from the list. */
+  enter?: (text: string) => void;
   placeholder?: string;
   /** Said when nothing matches. */
   none?: string;
@@ -221,9 +223,13 @@ export function combo<T = unknown>(p: Props<T>) {
         if (lit < 0) light(d > 0 ? 0 : shown.length - 1);
       } else if (shown.length)
         light(lit < 0 ? (d > 0 ? 0 : shown.length - 1) : (lit + d + shown.length) % shown.length);
-    } else if (k.key === 'Enter' && open) {
-      if (lit >= 0) choose(shown[lit]);
-      else if (p.free) close();
+    } else if (k.key === 'Enter' && (open || (p.enter && input.value.trim()))) {
+      if (open && lit >= 0) choose(shown[lit]);
+      else if (p.enter) {
+        typed = false;
+        close();
+        p.enter(input.value);
+      } else if (p.free) close();
     } else if (k.key === 'Escape' && open) {
       if (typed && !p.free) input.value = wordsFor(last);
       if (!p.free) typed = false;

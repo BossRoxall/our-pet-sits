@@ -6,10 +6,12 @@ import { h, reason } from '../core/dom.ts';
 import { ask } from '../core/overlay.ts';
 import { type About, app } from '../core/state.ts';
 import { changePhotos } from './change.ts';
+import { labels } from './labels.ts';
 import { api } from './owner.ts';
 
-export function aboutPhoto(next: () => boolean, changed: (m: MediaItem) => void): About {
-  let e: Entry;
+let open = false; // whether tags and pets are showing; stays for the next photo
+
+export function aboutPhoto(e: Entry, next: () => boolean, changed: (m: MediaItem) => void): About {
   let m: MediaItem;
   const caption = h('input', {
     type: 'text',
@@ -30,12 +32,37 @@ export function aboutPhoto(next: () => boolean, changed: (m: MediaItem) => void)
     },
   });
   const button = h('button', { type: 'button', class: 'btn main', onclick: () => save(false) }, 'Save');
+  const extra = labels(
+    e,
+    () => (m ? [m] : []),
+    () => {
+      count();
+      changed(m);
+    },
+  );
+  const more = h('button', {
+    type: 'button',
+    class: 'btn',
+    onclick: () => {
+      open = !open;
+      count();
+      if (open) extra.box.querySelector('button')?.focus();
+    },
+  });
+  /** Says how many there are, so they are not forgotten while they are folded away. */
+  function count() {
+    const n = (m?.tags?.length || 0) + (m?.pets?.length || 0);
+    more.textContent = `Tags and pets${n ? ` (${n})` : ''}`;
+    more.setAttribute('aria-expanded', String(open));
+    extra.box.hidden = !open;
+  }
   const usual = 'Enter saves and goes to the next photo';
   const said = h('span', { class: 'hint', role: 'status' }, usual);
   const box = h(
     'div',
     { class: 'about' },
-    h('div', { class: 'about-line' }, h('label', { for: 'caption' }, 'Caption'), caption, button, said),
+    h('div', { class: 'about-line' }, h('label', { for: 'caption' }, 'Caption'), caption, button, said, more),
+    extra.box,
   );
   const dirty = () => !!m && cleanCaption(caption.value) !== (m.caption || '');
   function draw() {
@@ -53,9 +80,9 @@ export function aboutPhoto(next: () => boolean, changed: (m: MediaItem) => void)
       caption.value = m.caption || '';
       draw();
       if (was) changed(m);
-      const more = on && next();
-      if (more) caption.select();
-      if (was) said.textContent = more ? 'Saved. This is the next one' : 'Saved';
+      const another = on && next();
+      if (another) caption.select();
+      if (was) said.textContent = another ? 'Saved. This is the next one' : 'Saved';
     } catch (err) {
       said.textContent = reason(err);
     } finally {
@@ -64,13 +91,15 @@ export function aboutPhoto(next: () => boolean, changed: (m: MediaItem) => void)
   }
   return {
     box,
-    show(entry, item) {
-      e = entry;
+    show(item) {
       m = item;
+      extra.draw();
+      count();
       caption.value = m.caption || '';
       draw();
     },
     async mayLeave() {
+      if (!(await extra.mayLeave())) return false;
       if (!dirty()) return true;
       const pick = await ask(
         'Save this caption first?',

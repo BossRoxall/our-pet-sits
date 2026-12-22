@@ -5,6 +5,7 @@ import { app, go, indexOf } from '../core/state.ts';
 import { aboutPhoto } from './about-photo.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
+import { labels } from './labels.ts';
 import { shareDialog } from './share-dialog.ts';
 import { makeThumb } from './thumbs.ts';
 import { welcome } from './welcome.ts';
@@ -103,6 +104,7 @@ export function startOwner() {
         : [],
     selectButton,
     aboutPhoto,
+    labels,
     form: formPage,
     makeThumb,
   };

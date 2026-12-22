@@ -1450,6 +1450,11 @@ dialog.viewer-dialog {
   padding-bottom: var(--s4);
   font-size: 1.15rem;
 }
+.viewer > .caption small {
+  display: block;
+  font: 1rem / 1.5 var(--ui);
+  color: #c4cfca;
+}
 .viewer .player {
   grid-column: 1 / -1;
   background: transparent;

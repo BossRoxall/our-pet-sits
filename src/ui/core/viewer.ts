@@ -3,6 +3,7 @@ import type { Entry, MediaItem } from '../../shared/types.ts';
 import { h, iconButton } from './dom.ts';
 import { helpButton } from './help.ts';
 import { dialog } from './overlay.ts';
+import { petNames } from './pets.ts';
 import { altText } from './photos.ts';
 import { player } from './player.ts';
 import { app, onPrefs } from './state.ts';
@@ -25,7 +26,7 @@ export function viewer(
   const label = h('p', { 'aria-live': 'polite' });
   const select = h('span', {});
   const words = h('p', { class: 'caption', role: 'status' });
-  const about = app.owner && !slides ? app.owner.aboutPhoto(() => step(1), changed) : null;
+  const about = app.owner && !slides ? app.owner.aboutPhoto(e, () => step(1), changed) : null;
   const prev = iconButton('left', 'Previous photo', () => turn(-1), { class: 'arrow' });
   const next = iconButton('right', 'Next photo', () => turn(1), { class: 'arrow' });
   const controls = slides
@@ -97,9 +98,10 @@ export function viewer(
         });
     }
     label.textContent = `${m.day ? `${longDay(m.day)}, ` : ''}${at + 1} of ${list.length}`;
-    words.textContent = m.caption || '';
-    words.hidden = !m.caption;
-    about?.show(e, m);
+    const marks = slides ? '' : [petNames(m).join(', '), (m.tags || []).join(', ')].filter(Boolean).join('. ');
+    words.replaceChildren(m.caption || '', marks ? h('small', {}, marks) : '');
+    words.hidden = !m.caption && !marks;
+    about?.show(m);
     if (app.owner && !slides) select.replaceChildren(app.owner.selectButton(e, m, () => changed(m)));
     prev.disabled = !slides && at === 0;
     next.disabled = !slides && at === list.length - 1;

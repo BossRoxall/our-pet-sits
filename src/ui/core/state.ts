@@ -14,8 +14,13 @@ export interface View {
 /** What goes under a photo that fills the window. */
 export interface About {
   box: HTMLElement;
-  show(e: Entry, m: MediaItem): void;
+  show(m: MediaItem): void;
   /** Asks about anything typed and not saved. Answers false to stay. */
+  mayLeave(): Promise<boolean>;
+}
+export interface Labels {
+  box: HTMLElement;
+  draw(): void;
   mayLeave(): Promise<boolean>;
 }
 /** Extra parts that only the family's own app has. A shared copy leaves this empty. */
@@ -24,9 +29,11 @@ export interface Owner {
   /** Beside the entry's name, and beside the word Photos. */
   storyTools(e: Entry): Node[];
   photoTools(e: Entry): Node[];
+  /** Pets and tags for the photos in `list`, which may change. */
+  labels(e: Entry, list: () => MediaItem[], changed: (list: MediaItem[]) => void, everywhere?: boolean): Labels;
   selectButton(e: Entry, m: MediaItem, changed: () => void): HTMLButtonElement;
   /** `next` goes to the next photo, and says whether there was one. */
-  aboutPhoto(next: () => boolean, changed: (m: MediaItem) => void): About;
+  aboutPhoto(e: Entry, next: () => boolean, changed: (m: MediaItem) => void): About;
   form(main: HTMLElement, e: Entry | null): () => void;
   /** Makes a missing small picture. */
   makeThumb(img: HTMLImageElement, e: Entry, m: MediaItem): void;

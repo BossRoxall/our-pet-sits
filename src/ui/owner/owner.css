@@ -60,6 +60,102 @@
   flex: 1 1 20rem;
   max-width: 60rem;
 }
+/* Pets and tags, under one photo or above many. */
+.labels {
+  display: grid;
+  gap: var(--s2);
+  width: 100%;
+}
+.about-name {
+  font-weight: 600;
+  min-width: 2.6rem;
+}
+.chip small {
+  font-size: 1rem;
+  font-weight: 400;
+}
+.chip.toggle {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+}
+.chip.toggle:hover {
+  background: var(--wash);
+}
+.chip.toggle[aria-pressed="true"] {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--on-accent);
+}
+.chip.toggle[aria-pressed="mixed"] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.combo.add {
+  flex: 0 0 13rem;
+}
+.combo.add input {
+  width: 100%;
+}
+.about .chip {
+  background: #2b3633;
+  color: #fff;
+}
+.about .chip.toggle {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.7);
+}
+.about .chip.toggle:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+.about .chip.toggle[aria-pressed="true"] {
+  background: #fff;
+  color: #0c1110;
+}
+.mark-box {
+  position: absolute;
+  right: 0.5rem;
+  top: 0.5rem;
+  width: 1.9rem;
+  height: 1.9rem;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--sheet);
+  border: 1.5px solid var(--edge);
+  pointer-events: none;
+}
+.mark-box .icon {
+  visibility: hidden;
+}
+.tile.marked .mark-box {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+.tile.marked .mark-box .icon {
+  visibility: visible;
+}
+.tile.marked .ph {
+  box-shadow: 0 0 0 4px var(--accent);
+}
+.tag-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 55vh;
+  overflow: auto;
+}
+.tag-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) 0.8rem;
+  padding: var(--s2) 4px;
+  border-top: 1px solid var(--line);
+}
+.tag-list .hint {
+  margin-right: auto;
+}
+
 .caption-box {
   width: 100%;
   margin-top: var(--s1);

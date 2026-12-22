@@ -7,7 +7,7 @@ import { STORY_VIEWS } from './settings.ts';
 import { app, go, indexOf, setPrefs } from './state.ts';
 import { spoken, storyNodes } from './story-view.ts';
 import { viewer } from './viewer.ts';
-import { chosen, dates, kindText, longDay } from './words.ts';
+import { chosen, dates, kindText, longDay, plural } from './words.ts';
 
 export const canOpen = (e: Entry) => !!app.owner || !!e.story || e.media.length > 0;
 const showAll = new Map<string, boolean>(); // entry id -> showing "All" rather than "Selected"
@@ -142,6 +142,9 @@ export function storyPage(main: HTMLElement): () => void {
   else main.append(scroller(h('article', { class: 'chapter' }, heading, story, photos)));
 
   // ---------- photos ----------
+  const marked = new Set<MediaItem>();
+  let marking = false; // choosing photos to give a tag or a pet to, all at once
+  let lastMarked: MediaItem | null = null;
   const listed = () => (!app.owner || showAll.get(e.id) === false ? chosen(e) : e.media);
   function drawPhotos() {
     if (!e.media.length)
@@ -176,6 +179,7 @@ export function storyPage(main: HTMLElement): () => void {
       tile?.querySelector('.caption')?.replaceWith(words(m));
       tile?.querySelector('.open')?.setAttribute('aria-label', nameOf(m));
       tile?.querySelector('img')?.setAttribute('alt', altText(e, m));
+      if (marking) return;
       tile?.classList.toggle('on', m.selected);
       tile?.querySelector('.tick')?.replaceWith(app.owner!.selectButton(e, m, () => refresh(m)));
       // In the Selected list a photo fades rather than vanishing, so nothing jumps
@@ -183,29 +187,103 @@ export function storyPage(main: HTMLElement): () => void {
       tile?.classList.toggle('gone', !all && !m.selected);
     };
     const nameOf = (m: MediaItem) =>
-      `Open ${m.kind}${m.time ? ` taken at ${m.time}` : ''}${m.caption ? `: ${m.caption}` : ''}`;
+      `${marking ? 'Mark' : 'Open'} ${m.kind}${m.time ? ` taken at ${m.time}` : ''}${m.caption ? `: ${m.caption}` : ''}`;
     // The button above it says the same.
     const words = (m: MediaItem) => h('p', { class: 'caption', 'aria-hidden': 'true', hidden: !m.caption }, m.caption);
     const tileFor = (m: MediaItem) => {
       const tile = h(
         'div',
-        { class: `tile${app.owner && m.selected ? ' on' : ''}` },
+        { class: `tile${app.owner && m.selected && !marking ? ' on' : ''}` },
         h(
           'button',
           {
             class: 'open',
             'aria-label': nameOf(m),
-            onclick: () => viewer(e, listed().includes(m) ? listed() : [m], m, { changed: refresh }),
+            onclick: (k: MouseEvent) =>
+              marking ? mark(m, k.shiftKey) : viewer(e, listed().includes(m) ? listed() : [m], m, { changed: refresh }),
           },
           photo(e, m),
         ),
-        app.owner && app.owner.selectButton(e, m, () => refresh(m)),
+        marking
+          ? h('span', { class: 'mark-box', 'aria-hidden': 'true' }, icon('check'))
+          : app.owner && app.owner.selectButton(e, m, () => refresh(m)),
         words(m),
       );
       tiles.set(m, tile);
       return tile;
     };
-    photos.replaceChildren(
+    const together = marking
+      ? app.owner!.labels(
+          e,
+          () => [...marked],
+          (list) => {
+            for (const m of list) refresh(m);
+          },
+          true,
+        )
+      : null;
+    app.mayLeave = together?.mayLeave || (async () => true);
+    const count = h('strong', { role: 'status' });
+    const showMarks = () => {
+      count.textContent = marked.size
+        ? `${plural(marked.size, 'photo')} marked`
+        : 'Click photos to mark them. Hold Shift for a whole run.';
+      for (const [m, tile] of tiles) {
+        tile.classList.toggle('marked', marked.has(m));
+        tile.querySelector('.open')?.setAttribute('aria-pressed', String(marked.has(m)));
+      }
+      together?.draw();
+    };
+    function mark(m: MediaItem, run: boolean) {
+      const list = listed();
+      const on = !marked.has(m);
+      const from = lastMarked ? list.indexOf(lastMarked) : -1;
+      const to = list.indexOf(m);
+      for (const x of run && from >= 0 ? list.slice(Math.min(from, to), Math.max(from, to) + 1) : [m])
+        on ? marked.add(x) : marked.delete(x);
+      lastMarked = m;
+      showMarks();
+    }
+    const setMarking = (on: boolean) => {
+      marking = on;
+      marked.clear();
+      lastMarked = null;
+      const page = photos.closest('.scroller');
+      const at = page?.scrollTop || 0;
+      drawPhotos();
+      if (page) page.scrollTop = at;
+      photos.querySelector<HTMLElement>('.marks')?.focus({ preventScroll: true });
+    };
+    const markHead = () =>
+      h(
+        'div',
+        { class: 'photos-head marking' },
+        h('h2', {}, 'Tags and pets'),
+        count,
+        h(
+          'div',
+          { class: 'row-tools' },
+          h(
+            'button',
+            {
+              class: 'btn small',
+              onclick: () => {
+                const all = marked.size < listed().length;
+                for (const m of listed()) all ? marked.add(m) : marked.delete(m);
+                showMarks();
+              },
+            },
+            'All or none',
+          ),
+          h(
+            'button',
+            { class: 'btn small main marks', onclick: async () => (await app.mayLeave()) && setMarking(false) },
+            'Done',
+          ),
+        ),
+        together!.box,
+      );
+    const usualHead = () =>
       h(
         'div',
         { class: 'photos-head' },
@@ -233,8 +311,16 @@ export function storyPage(main: HTMLElement): () => void {
             { class: 'hint' },
             all ? 'Select the ones you want people to see.' : 'These go in the copy you share.',
           ),
-        app.owner && h('div', { class: 'row-tools' }, app.owner.photoTools(e)),
-      ),
+        app.owner &&
+          h(
+            'div',
+            { class: 'row-tools' },
+            h('button', { class: 'btn small marks', onclick: () => setMarking(true) }, 'Tags and pets'),
+            app.owner.photoTools(e),
+          ),
+      );
+    photos.replaceChildren(
+      marking ? markHead() : usualHead(),
       ...(listed().length
         ? [...days].map(([day, items]) =>
             h(
@@ -246,6 +332,7 @@ export function storyPage(main: HTMLElement): () => void {
           )
         : [h('p', { class: 'hint pad' }, 'None selected yet. Go to All and press Select on the ones you like.')]),
     );
+    if (marking) showMarks();
   }
   if (view !== 'reader') drawPhotos();
 
