@@ -138,6 +138,14 @@ test('with the password: the page, its files, and parts of them', async (t) => {
   const { at } = await site(t);
   assert.equal((await enter(at, 'copper lantern window badger')).r.status, 401);
   assert.equal((await enter(at, PHRASE, '192.0.2.1', { origin: 'https://example.com' })).r.status, 403);
+  assert.equal(
+    (await enter(at, PHRASE, '192.0.2.1', { origin: 'null', 'sec-fetch-site': 'cross-site' })).r.status,
+    403,
+  );
+  assert.equal(
+    (await enter(at, PHRASE, '192.0.2.1', { origin: 'null', 'sec-fetch-site': 'same-origin' })).r.status,
+    303,
+  );
   const { r, cookie } = await enter(at, 'Copper Lantern-window  OTTER');
   assert.equal(r.status, 303);
   assert.match(
@@ -250,7 +258,8 @@ test('friends see the old site until the new one is whole; then undo and unpubli
     return r.status === 200 ? /<title>(\w+)/.exec(gunzipSync(r.body).toString())![1] : r.status;
   };
   const one = (await publish(at, 'one', ['pip', 'moss'], null)).id;
-  assert.equal((await publish(at, 'one', ['pip', 'moss'], null)).r.status, 409, 'someone else published first');
+  // The same again is an answer that got lost. A different one that knows of none before it isn't.
+  assert.equal((await publish(at, 'other', ['pip'], null)).r.status, 409, 'someone else published first');
 
   await put(at, PAGE('two'), '<!doctype html><title>two</title>');
   await put(at, PHOTO('juniper'), 'picture of juniper');

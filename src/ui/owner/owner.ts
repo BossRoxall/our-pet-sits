@@ -7,8 +7,9 @@ import { bookDialog } from './book/dialog.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
 import { labels } from './labels.ts';
+import { publishDialog, startPublishing } from './publish/dialog.ts';
+import { publishButton, recount } from './publish/since.ts';
 import { notThisPet, petTools, pictureButton, sameQuestion } from './same-pets.ts';
-import { shareDialog } from './share-dialog.ts';
 import { makeThumb } from './thumbs.ts';
 import { welcome } from './welcome.ts';
 
@@ -20,6 +21,7 @@ let told = ''; // about files that couldn't be read
 /** The screen's own copy has just been brought up to date with the folder. */
 export const remember = () => {
   snapshot = JSON.stringify([app.entries, app.pets]);
+  recount();
 };
 /** Takes in what is in the folder now, and redraws only if something changed. */
 export function accept(r: LoadResult | null) {
@@ -35,6 +37,7 @@ export function accept(r: LoadResult | null) {
   snapshot = now;
   app.entries = r.entries;
   app.pets = r.pets;
+  recount();
   if (app.view.id && indexOf(app.view.id) < 0)
     app.view = { ...app.view, id: null, page: app.view.page === 'story' ? app.view.from : app.view.page };
   app.render();
@@ -103,8 +106,8 @@ export function startOwner() {
         icon('plus'),
         'Add new',
       ),
-      barButton('Make a copy to share', 'Share', shareDialog),
       barButton('Make a book', 'Book', bookDialog),
+      publishButton(publishDialog),
     ],
     storyTools: (e) => [
       ...(own(e).ours ? [h('span', { class: 'ours-badge' }, icon('lock'), 'Just for us')] : []),
@@ -124,6 +127,15 @@ export function startOwner() {
     petTools,
     notThisPet,
     pictureButton,
+    settings: () => [
+      h(
+        'section',
+        {},
+        h('h3', {}, 'Your web site'),
+        h('button', { class: 'btn', onclick: () => publishDialog(true) }, 'Connection to the site'),
+        h('p', { class: 'hint' }, 'The address and publish key that the Publish button uses.'),
+      ),
+    ],
     form: formPage,
     makeThumb,
   };
@@ -133,4 +145,5 @@ export function startOwner() {
     if (!document.querySelector('dialog[open], .panel') && app.view.page !== 'form') reload().catch(problem);
   });
   api.onProblem((text) => note(text));
+  startPublishing();
 }

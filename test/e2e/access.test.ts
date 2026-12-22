@@ -70,7 +70,9 @@ for (const [theme, spacing] of [
     await page.keyboard.press('?');
     await check('shortcuts');
     await shut();
-    await button('Make a copy to share').click();
+    await button('Publish').click();
+    await check('connecting to the site');
+    await button('Save an offline copy instead').click();
     await check('sharing');
     await shut();
     await page.getByRole('navigation').getByRole('button', { name: 'Timeline' }).click();

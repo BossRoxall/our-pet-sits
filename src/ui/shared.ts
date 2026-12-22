@@ -3,8 +3,9 @@ import './core/frame.ts';
 import { app, startPrefs } from './core/state.ts';
 
 const KEY = 'our-pet-sits';
-app.mediaUrl = (_e, m) => `files/photos/${m.file}`;
-app.thumbUrl = (_e, m) => `files/photos/${m.thumb}`;
+const PHOTOS = ON_THE_WEB ? '/photos' : 'files/photos';
+app.mediaUrl = (_e, m) => `${PHOTOS}/${m.file}`;
+app.thumbUrl = (_e, m) => `${PHOTOS}/${m.thumb}`;
 let saved: unknown = null;
 try {
   saved = JSON.parse(localStorage.getItem(KEY) || 'null');

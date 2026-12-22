@@ -1,15 +1,15 @@
-import { shareData } from '../../shared/share-data.ts';
-import { localDay, outgoing } from '../../shared/sharing.ts';
-import type { Entry, MediaItem } from '../../shared/types.ts';
-import { h, problem } from '../core/dom.ts';
-import { ask, buttons, dialog } from '../core/overlay.ts';
-import { app } from '../core/state.ts';
-import { chosen, plural } from '../core/words.ts';
-import { stopIfBroken } from './broken.ts';
-import { api, own } from './owner.ts';
-import { shrink } from './thumbs.ts';
+import { shareData } from '../../../shared/share-data.ts';
+import { localDay, outgoing } from '../../../shared/sharing.ts';
+import type { Entry, MediaItem } from '../../../shared/types.ts';
+import { h, problem } from '../../core/dom.ts';
+import { ask, buttons, dialog } from '../../core/overlay.ts';
+import { app } from '../../core/state.ts';
+import { chosen, plural } from '../../core/words.ts';
+import { stopIfBroken } from '../broken.ts';
+import { api, own } from '../owner.ts';
+import { shrink } from '../thumbs.ts';
 
-export async function shareDialog() {
+export async function copyDialog() {
   if (!(await app.mayLeave())) return;
   const all = app.entries.map(own);
   const picksFrom = (entries: Entry[]) => entries.flatMap((e, i) => chosen(e).map((m, n) => ({ e, i, m, n })));
@@ -18,10 +18,15 @@ export async function shareDialog() {
   const only = h('input', { type: 'checkbox', checked: places > 0, disabled: !places });
   const stories = h('input', { type: 'checkbox', checked: true });
   const over = h('input', { type: 'checkbox', checked: true });
+  const nothing = h(
+    'p',
+    { class: 'warn', role: 'alert', hidden: true },
+    'With these choices nothing is left to copy. Untick one, or select some photos first.',
+  );
   let making = false;
   let stop = false;
   const d = dialog(
-    'Make a copy to share',
+    'Save an offline copy',
     [
       h(
         'p',
@@ -53,6 +58,7 @@ export async function shareDialog() {
         {},
         'Anything marked Just for us is left out. Owners’ names from the list and the exact spots where photos were taken are left out too. Captions, tags and pets’ names go with the photos, and names written in the stories stay.',
       ),
+      nothing,
       buttons(
         h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
         h('button', { class: 'btn main', onclick: run }, 'Make the copy'),
@@ -81,6 +87,10 @@ export async function shareDialog() {
     const opts = { only: only.checked, stories: stories.checked };
     const out = outgoing(all, { stories: opts.stories, today: over.checked ? localDay() : '' });
     if (await stopIfBroken(out)) return;
+    if (!out.entries.some((e) => !opts.only || chosen(e).length)) {
+      nothing.hidden = false;
+      return;
+    }
     const picks = picksFrom(out.entries);
     try {
       if (!(await api.shareStart())) return;

@@ -16,6 +16,7 @@ import {
   shell,
 } from 'electron';
 import { readPrefs } from '../shared/prefs.ts';
+import type { Source } from '../shared/site.ts';
 import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
 import type { LoadResult, PhotoChange, SaveRequest, ShareData, Was } from '../shared/types.ts';
@@ -23,6 +24,7 @@ import * as book from './book.ts';
 import * as details from './change-details.ts';
 import { heicToJpeg } from './heic.ts';
 import * as L from './library.ts';
+import { previewFile, startOnline } from './online.ts';
 import { findPlaces } from './places.ts';
 import { writeSafely } from './safely.ts';
 import * as save from './save.ts';
@@ -195,7 +197,9 @@ async function serveFile(file: string, request: Request) {
 
 async function handle(request: Request) {
   try {
-    const parts = new URL(request.url).pathname.split('/').slice(1).map(decodeURIComponent);
+    const url = new URL(request.url);
+    if (url.host === 'preview') return await previewFile(url, request, online);
+    const parts = url.pathname.split('/').slice(1).map(decodeURIComponent);
     if ((parts[0] === 'media' || parts[0] === 'thumb') && parts.length === 4 && library) {
       const file = L.mediaPath(library, parts[1], parts[2], parts[3]);
       return await serveFile(parts[0] === 'media' ? await viewable(file) : await thumb(file), request);
@@ -316,6 +320,16 @@ ipcMain.handle('book-cancel', async () => {
   win?.webContents.setBackgroundThrottling(true);
 });
 
+const online = {
+  viewer: path.join(DIST, 'site'),
+  find: (s: Source) => L.mediaPath(lib(), s.folder, s.from, s.name),
+  serve: serveFile,
+  viewable,
+  thumb,
+  tell: (done: number, of: number) => win?.webContents.send('sending', done, of),
+};
+const stopOnline = startOnline(online);
+
 // ---------- window ----------
 function createWindow() {
   const quiet = !!process.env.PETSITS_BACKGROUND; // tests: don't jump in front of someone's work
@@ -389,6 +403,7 @@ function createWindow() {
     win = null;
     // Its hidden window would keep the app from quitting.
     book.cancel();
+    stopOnline();
   });
   win.loadURL('petsits://app/index.html');
 }

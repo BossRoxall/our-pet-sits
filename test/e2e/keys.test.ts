@@ -54,7 +54,7 @@ test('keys work as soon as something is opened with the mouse', async (t) => {
   await until(async () => (await stop()) === was, 'the left arrow goes back');
 
   // Panels and dialogs that any page has
-  for (const name of ['Settings', 'Make a copy to share', 'Make a book', 'Keyboard shortcuts']) {
+  for (const name of ['Settings', 'Publish', 'Make a book', 'Keyboard shortcuts']) {
     await button(name).click();
     await page.locator('dialog[open]').waitFor();
     await press('Escape', name);

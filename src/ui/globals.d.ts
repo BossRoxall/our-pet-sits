@@ -15,3 +15,4 @@ interface Window {
   petsits?: import('../shared/types.ts').Api;
   PETSITS_SHARE?: import('../shared/types.ts').ShareData;
 }
+declare const ON_THE_WEB: boolean;

@@ -1,3 +1,5 @@
+import type { Online, PublishChoices, Result, SiteInfo, Source } from './site.ts';
+
 export type EntryType = 'Sit' | 'Between' | 'Home';
 export type Vehicle = 'Car' | 'Plane' | 'Train' | 'Ferry';
 /** Latitude, longitude. Town level: two decimal places. */
@@ -203,6 +205,24 @@ export interface Api {
   bookPages(html: string[], size: { w: number; h: number }): Promise<void>;
   bookFinish(title: string, chapters: { title: string; page: number }[]): Promise<void>;
   bookCancel(): Promise<void>;
+  siteInfo(): Promise<SiteInfo>;
+  siteChoices(choices: PublishChoices): Promise<void>;
+  siteConnect(at: string, key: string): Promise<Result<Online>>;
+  siteStatus(): Promise<Result<Online>>;
+  sitePassword(phrase: string): Promise<Result<Online>>;
+  siteNames(list: Source[]): Promise<(string | null)[]>;
+  /** Opens the site as it would be, from this computer. `phone` makes the window as narrow as one. */
+  sitePreview(data: ShareData, photos: [string, Source][], phone: boolean): Promise<void>;
+  /** Of these files, which the site doesn't have yet. */
+  publishStart(files: string[]): Promise<Result<{ need: string[]; stored: number; nearlyFull: number }>>;
+  publishPhoto(name: string, bytes: Uint8Array): Promise<Result<void>>;
+  publishVideo(name: string, from: Source): Promise<Result<void>>;
+  publishFinish(data: ShareData): Promise<Result<Online>>;
+  publishStop(): Promise<void>;
+  siteUndo(): Promise<Result<Online>>;
+  siteOffline(): Promise<Result<Online>>;
+  /** How far a large file, or the clearing up, has come. */
+  onSending(fn: (done: number, of: number) => void): void;
   onFocus(fn: () => void): void;
   /** Something that finished later didn't work. */
   onProblem(fn: (text: string) => void): void;

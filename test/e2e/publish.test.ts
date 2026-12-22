@@ -1,0 +1,231 @@
+// The Publish button from beginning to end, against the site running on this computer.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
+import { chromium } from 'playwright-core';
+import { ask, KEY, order, standIn, stored } from '../site/stand-in.ts';
+import { fakeKeychain, openStory, type Running, start } from './app.ts';
+
+const CANARY = 'zebraquartz';
+async function connected(t: TestContext) {
+  const site = await standIn();
+  t.after(site.stop);
+  const r = await start(t);
+  await fakeKeychain(r);
+  const { page } = r;
+  const bar = page.locator('.bar .publish');
+  const dialog = page.locator('dialog.publish-dialog');
+  const inside = (name: string | RegExp) => dialog.getByRole('button', { name });
+  const title = (name: string) =>
+    dialog.getByRole('heading', { name, exact: true, level: 2 }).waitFor({ timeout: 40_000 });
+  const connect = async (key = KEY) => {
+    await dialog.getByLabel('Address of the site').fill(site.at);
+    await dialog.getByLabel('Publish key').fill(key);
+    await inside(/^(Rec|C)onnect$/).click();
+  };
+  return { site, r, page, bar, dialog, inside, title, connect };
+}
+/** Leaves room for the site to notice, which it does within two seconds. */
+const settle = (r: Running) => r.page.waitForTimeout(2100);
+
+test('publishing, changing, going back and taking it offline', async (t) => {
+  const { site, r, page, bar, dialog, inside, title, connect } = await connected(t);
+  await openStory(r);
+  for (const n of [5, 4, 3]) await page.locator('.tile .tick').nth(n).click(); // the video, the HEIC and one JPEG
+  await page.getByText('Selected (3)').waitFor();
+
+  await bar.click();
+  await connect('not-the-key-but-long-enough');
+  await dialog.getByText('The site doesn’t know that key').waitFor();
+  assert.ok(!fs.existsSync(path.join(r.userData, 'site.json')), 'a key that doesn’t work isn’t kept');
+  await connect();
+  await title('A password for your friends');
+  const phrase = dialog.getByLabel('Password', { exact: true });
+  assert.match(await phrase.inputValue(), /^[a-z]+( [a-z]+){3}$/);
+  await phrase.fill('Pip and Little Marrow please');
+  await inside('Use this password').click();
+  await dialog.getByText('names of pets or places').waitFor();
+  await phrase.fill('copper lantern window otter');
+  await inside('Use this password').click();
+
+  // The invented family lives in the future, so everything is held back.
+  await dialog.getByText('There is nothing to publish.').waitFor();
+  assert.ok(await dialog.locator('.main').isDisabled());
+  await dialog.getByText(/not over yet: .*Little Marrow/).waitFor();
+  await dialog.getByLabel(/isn’t over yet/).uncheck();
+  await dialog.getByText('This will publish 1 entry with 2 photos and 1 video.').waitFor();
+
+  // The preview is the very same pages.
+  const [preview] = await Promise.all([r.app.waitForEvent('window'), inside('Preview').click()]);
+  await preview.waitForSelector('main.globe-page .maplibregl-canvas');
+  assert.equal(await preview.evaluate(() => 'petsits' in window), false, 'the preview can’t ask the app for anything');
+  await preview.getByRole('button', { name: 'Timeline', exact: true }).click();
+  await preview.locator('button.row').click();
+  await preview.waitForFunction(() => document.querySelector<HTMLImageElement>('.tile img')?.naturalWidth);
+  assert.equal(await preview.getByRole('button', { name: /Edit|Publish/ }).count(), 0);
+  await preview.close();
+
+  await inside('Publish now').click();
+  await title('Published');
+  await dialog.getByText('copper lantern window otter').waitFor();
+  const first = await stored(site.at);
+  assert.deepEqual(
+    [
+      first.filter((f) => /^photos\/.*-small\.jpg$/.test(f)).length,
+      first.filter((f) => /^photos\/.*\.mp4$/.test(f)).length,
+    ],
+    [3, 1],
+  );
+  await inside('Done').click();
+  await page.locator('.bar .since', { hasText: 'Published today, no changes since' }).waitFor({ state: 'attached' });
+
+  // As a friend, on a telephone.
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+  const friend = await phone.newPage();
+  friend.setDefaultTimeout(8000);
+  const errors: string[] = [];
+  friend.on('pageerror', (e) => errors.push(String(e)));
+  friend.on('console', (m) => m.type() === 'error' && !/401/.test(m.text()) && errors.push(m.text()));
+  await settle(r);
+  await friend.goto(site.at);
+  await friend.getByLabel('Password').fill('wrong wrong wrong');
+  await friend.keyboard.press('Enter');
+  await friend.getByText(/isn’t (right|the password)|didn’t match|not right/i).waitFor();
+  await friend.getByLabel('Password').fill('Copper lantern WINDOW otter');
+  await friend.keyboard.press('Enter');
+  await friend.waitForSelector('main.globe-page .maplibregl-canvas');
+  await friend.getByRole('button', { name: 'Timeline', exact: true }).click();
+  await friend.locator('button.row').click();
+  assert.match(await friend.locator('main').innerText(), /Pip dug a hole/);
+  await friend.waitForFunction(() => document.querySelector<HTMLImageElement>('.tile img')?.naturalWidth);
+  await friend.locator('.tile .open').nth(2).click();
+  await friend.waitForFunction(() => (document.querySelector('.viewer video') as HTMLVideoElement)?.readyState > 1);
+  assert.deepEqual(errors, []);
+
+  // Private words, a new photo and a whole private entry.
+  await openStory(r);
+  await page.locator('.tile .tick').nth(3).click();
+  await r.button('Edit').click();
+  await page.locator('.ProseMirror').click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Pip dug a hole and slept.');
+  await page.keyboard.press('Enter');
+  await r.button('Just for us').click();
+  await page.keyboard.type(`${CANARY} was candid`);
+  await r.button('Save').click();
+  await page.locator('main.story-page mark.ours').first().waitFor();
+  await page.locator('.bar .since', { hasText: '1 change since' }).waitFor({ state: 'attached' });
+  await bar.click();
+  await dialog.getByText(': story, 1 photo taken out').waitFor();
+  await inside('Publish 1 change').click();
+  await title('Published');
+  await inside('Done').click();
+  await settle(r);
+  await friend.goto(site.at);
+  await friend.getByRole('button', { name: 'Timeline', exact: true }).click();
+  await friend.locator('button.row').click();
+  assert.match(await friend.locator('main').innerText(), /dug a hole and slept/);
+  assert.equal(await friend.locator('.tile').count(), 2);
+
+  // Every byte on the site, unpacked: nothing private, and nothing about where a photo was taken.
+  const { env } = site;
+  const list = await env.FILES.list({ limit: 1000 });
+  assert.ok(list.objects.length > 20);
+  for (const { key } of list.objects) {
+    const o = await env.FILES.get(key);
+    let bytes = Buffer.from(await o!.arrayBuffer());
+    if (o!.httpMetadata?.contentEncoding === 'gzip') bytes = gunzipSync(bytes);
+    for (const word of [CANARY, 'Quillfeather', r.family.root, 'All images', 'Just for us:', KEY, 'lantern window'])
+      assert.ok(!bytes.includes(word), `${word} in ${key}`);
+    if (/\.(jpg|mp4)$/.test(key)) assert.ok(!bytes.includes('Exif') && !bytes.includes('ISO6709'), key);
+  }
+
+  // Back to the version before, and forward again.
+  await bar.click();
+  await dialog.locator('summary', { hasText: 'More' }).click();
+  await inside('Go back to the version before').click();
+  await page.locator('dialog[open]').last().getByRole('button', { name: 'Go back', exact: true }).click();
+  await dialog.getByText('The site is back to the version before.').waitFor();
+  await dialog.getByText(': story, 1 photo taken out').waitFor();
+  await settle(r);
+  await friend.goto(site.at);
+  await friend.getByRole('button', { name: 'Timeline', exact: true }).click();
+  await friend.locator('button.row').click();
+  assert.equal(await friend.locator('.tile').count(), 3);
+
+  // Changing the password signs the friend out.
+  await dialog.locator('summary', { hasText: 'More' }).click();
+  await inside('Change the password').click();
+  await inside('Use this password').click();
+  await dialog.getByText('The password has been changed.').waitFor();
+  await settle(r);
+  await friend.goto(site.at);
+  await friend.getByLabel('Password').waitFor();
+
+  await dialog.locator('summary', { hasText: 'More' }).click();
+  await inside('Take the site offline').click();
+  await page.locator('dialog[open]').last().getByRole('button', { name: 'Take it offline' }).click();
+  await title('The site is offline');
+  assert.deepEqual(await stored(site.at), []);
+  assert.equal((await ask(site.at, '/')).status, 503);
+  await inside('Done').click();
+
+  // What is kept about the site on this computer.
+  const kept = fs.readFileSync(path.join(r.userData, 'site.json'), 'utf8');
+  for (const word of [KEY, 'otter', Buffer.from(KEY).toString('base64')]) assert.ok(!kept.includes(word));
+});
+
+test('when publishing goes wrong, it says so, loses nothing and picks up again', async (t) => {
+  const { site, r, page, bar, dialog, inside, title, connect } = await connected(t);
+  await openStory(r);
+  for (const n of [5, 4, 3]) await page.locator('.tile .tick').nth(n).click();
+  await bar.click();
+  await connect();
+  await inside('Use this password').click();
+  await dialog.getByLabel(/isn’t over yet/).uncheck();
+
+  // Stopped halfway: the first photo gets through, and the rest wait.
+  await r.app.evaluate(({ net }) => {
+    const real = net.fetch;
+    const g = globalThis as unknown as { mode: string; sent: number; waiting: (() => void)[] };
+    Object.assign(g, { mode: 'hold', sent: 0, waiting: [] });
+    net.fetch = (async (to: string, o: RequestInit) => {
+      if (g.mode === 'offline') throw new Error('net::ERR_INTERNET_DISCONNECTED');
+      if (g.mode === 'key') return new Response('{"error":"key"}', { status: 401 });
+      if (o.method === 'PUT' && String(to).includes('/file') && g.mode === 'hold' && ++g.sent > 2)
+        await new Promise<void>((_ok, no) => o.signal!.addEventListener('abort', () => no(new Error('aborted'))));
+      return real(to, o);
+    }) as typeof net.fetch;
+  });
+  const mode = (m: string) =>
+    r.app.evaluate((_e, to) => {
+      (globalThis as unknown as { mode: string }).mode = to;
+    }, m);
+  await inside('Publish now').click();
+  await title('Publishing');
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Escape');
+  await page.getByRole('heading', { name: 'Stop publishing?' }).waitFor();
+  await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
+  await title('Stopped');
+  const kept = (await stored(site.at)).length;
+  assert.equal(kept, 2);
+  assert.equal(JSON.parse((await order(site.at, 'GET /status')).text).online, false);
+
+  await mode('offline');
+  await inside('Look again').click();
+  await title('The site can’t be reached');
+  await mode('key');
+  await inside('Try again').click();
+  await title('The app needs to be connected again');
+  assert.equal(await dialog.getByLabel('Address of the site').inputValue(), site.at);
+  await mode('');
+  await connect();
+  await inside('Publish now').click();
+  await title('Published');
+  assert.ok((await stored(site.at)).length > kept);
+});

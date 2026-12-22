@@ -1,5 +1,7 @@
 // What the app and the web site have to agree on. The site is in site/.
 
+import type { ShareData } from './types.ts';
+
 /** Goes up when an older site could no longer do what the app asks of it. */
 export const SITE_API = 1;
 /** Under this address the site takes orders from the app, and nowhere else. */
@@ -42,6 +44,54 @@ export interface SiteStatus {
   current: Version | null;
   previous: Version | null;
 }
+/** What can go wrong with the site. The window has the words for each. */
+export type SiteProblem =
+  | 'offline'
+  | 'slow'
+  | 'key'
+  | 'address'
+  | 'busy'
+  | 'full'
+  | 'limit'
+  | 'weak'
+  | 'password'
+  | 'missing'
+  | 'nothing'
+  | 'damaged'
+  | 'server'
+  | 'old'
+  | 'newer'
+  | 'stopped'
+  | 'keychain'
+  | 'none';
+export type Result<T> = { ok: true; value: T } | { ok: false; problem: SiteProblem };
+export interface PublishChoices {
+  /** Only entries with selected photos. */
+  only: boolean;
+  stories: boolean;
+  /** Leave out what isn't over yet. */
+  over: boolean;
+}
+/** What the app knows without asking the site. */
+export interface SiteInfo {
+  at: string;
+  choices: PublishChoices | null;
+  last: { made: string; data: ShareData } | null;
+}
+export interface Online {
+  at: string;
+  status: SiteStatus;
+  /** What friends see now. */
+  data: ShareData | null;
+  /** '' if it was set on another Mac. */
+  phrase: string;
+}
+/** Where a photo or video is, as the window knows it. */
+export interface Source {
+  folder: string;
+  from: string;
+  name: string;
+}
 export interface Stored {
   path: string;
   size: number;
@@ -71,3 +121,19 @@ const EASY = new Set(
     ' ',
   ),
 );
+
+const MAPS = 'https://tiles.openfreemap.org https://tiles.maps.eox.at';
+/** What a page of the site may load, and from where. */
+export const CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
+  `img-src 'self' blob: data: ${MAPS}`,
+  "media-src 'self'",
+  `connect-src 'self' blob: ${MAPS}`,
+  'worker-src blob:',
+  "form-action 'self'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+].join('; ');

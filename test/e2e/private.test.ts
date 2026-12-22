@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
-import { openStory, start } from './app.ts';
+import { offlineCopy, openStory, start } from './app.ts';
 
 const CANARY = 'zebraquartz';
 /** Every byte of every file, and whatever a PDF has squeezed inside it. */
@@ -94,7 +94,7 @@ test('words and entries that are just for us stay in the app', async (t) => {
   assert.match(family.csv(), /Dusty Creek, Nevada.*,Yes\r/);
 
   const makeCopy = async () => {
-    await button('Make a copy to share').click();
+    await offlineCopy(r);
     if (await page.getByLabel('Only include entries').isEnabled())
       await page.getByLabel('Only include entries').uncheck();
     await page.getByLabel(/isn’t over yet/).uncheck();

@@ -141,6 +141,7 @@ export function settingsDialog() {
       ),
       'Such as ? for the list of shortcuts. Turn them off if keys get pressed by accident, or if you use voice control.',
     ),
+    ...(app.owner?.settings() || []),
     h(
       'p',
       { class: 'hint' },

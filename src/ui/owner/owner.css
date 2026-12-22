@@ -602,3 +602,124 @@ dialog.duplicates:not([open]) {
   color: var(--warn);
   margin-top: var(--s2);
 }
+
+/* ---------- Publish ---------- */
+.bar .publish .two {
+  display: grid;
+  text-align: left;
+  line-height: 1.15;
+}
+.bar .since {
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+@container (max-width: 74em) {
+  .bar .since {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+.publish-dialog {
+  width: min(44rem, 94vw);
+}
+.publish-dialog h3 {
+  font-size: 1.1rem;
+  margin: var(--s3) 0 0.3rem;
+}
+.publish-dialog h4 {
+  font-size: 1rem;
+  margin: 0.6rem 0 0.2rem;
+}
+.publish-dialog ul.names {
+  margin: 0 0 var(--s2);
+}
+.publish-dialog .stack {
+  display: grid;
+  gap: 0.4rem;
+}
+.publish-dialog label:not(.check) {
+  font-weight: 600;
+}
+.publish-dialog input:is([type="text"], [type="password"]) {
+  width: 100%;
+}
+.publish-dialog .phrase-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0.3rem 0 0.5rem;
+}
+.publish-dialog .phrase-row .phrase {
+  flex: 1 1 18rem;
+  font-size: 1.25rem;
+}
+.link-box {
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  padding: 0.7rem 1rem;
+  margin-bottom: var(--s3);
+}
+.link-box p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  margin: 0;
+}
+.link-box p + p {
+  margin-top: 0.4rem;
+}
+.link-box span {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.link-box .btn {
+  margin-left: auto;
+}
+.changes {
+  max-height: 15rem;
+  overflow: auto;
+}
+.goes {
+  margin: var(--s3) 0 0;
+}
+.goes summary {
+  font-weight: 600;
+  min-height: var(--control);
+  display: list-item;
+  align-content: center;
+  cursor: pointer;
+}
+.publish-dialog .good {
+  font-weight: 600;
+}
+.publish-dialog .spread {
+  margin-right: auto;
+}
+.more {
+  position: relative;
+}
+.more > summary {
+  list-style: none;
+}
+.more > summary::-webkit-details-marker {
+  display: none;
+}
+.more .menu {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+.more .menu .btn {
+  justify-content: flex-start;
+}
+.publish-dialog .warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+.publish-dialog .actions {
+  align-items: flex-start;
+}

@@ -15,6 +15,10 @@ import { h } from './dom.ts';
 const globe = { type: 'globe' } as const;
 const wait = () => AbortSignal.timeout(9000);
 
+/** On the web site the shapes are files beside this script, and what is imported is only their name. */
+const script = document.currentScript as HTMLScriptElement | null;
+export const besideThis = (name: string) => new URL(name, script?.src).href;
+
 const urls = new Map<string, string>();
 /**
  * In the app the map's worker gets the text by address, so the page itself never holds the parsed
@@ -22,6 +26,7 @@ const urls = new Map<string, string>();
  * browsers refuse the worker that address, so there the shapes are handed over whole.
  */
 function shape(text: string): GeoJSON | string {
+  if (ON_THE_WEB) return besideThis(text);
   if (location.protocol === 'file:') return JSON.parse(text);
   if (!urls.has(text)) urls.set(text, URL.createObjectURL(new Blob([text], { type: 'application/json' })));
   return urls.get(text)!;

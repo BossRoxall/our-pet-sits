@@ -35,6 +35,8 @@ export interface Labels {
 /** Extra parts that only the family's own app has. A shared copy leaves this empty. */
 export interface Owner {
   bar(): Node[];
+  /** More for the Settings window. */
+  settings(): Node[];
   /** Beside the entry's name, and beside the word Photos. */
   storyTools(e: Entry): Node[];
   photoTools(e: Entry): Node[];

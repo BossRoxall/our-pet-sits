@@ -100,3 +100,20 @@ export async function openStory(r: Running, place = 'Little Marrow') {
   await r.page.waitForSelector('main.story-page');
 }
 export { F1 };
+
+/** The keychain of whoever runs the tests is left alone: this one only turns the letters round. */
+export const fakeKeychain = ({ app }: Running) =>
+  app.evaluate(({ safeStorage }) => {
+    const turn = (b: Uint8Array) => Buffer.from(b.map((x) => x ^ 90));
+    Object.assign(safeStorage, {
+      isAsyncEncryptionAvailable: async () => true,
+      encryptStringAsync: async (s: string) => turn(Buffer.from(s)),
+      decryptStringAsync: async (b: Buffer) => ({ result: turn(b).toString(), shouldReEncrypt: false }),
+    });
+  });
+/** To the window that makes a folder for friends without the internet. */
+export async function offlineCopy({ page, button }: Running) {
+  await button('Publish').click();
+  await button('Save an offline copy instead').click();
+  await page.getByRole('heading', { name: 'Save an offline copy' }).waitFor();
+}

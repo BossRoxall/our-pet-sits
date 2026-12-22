@@ -2,6 +2,7 @@
 //   dist/main.mjs, preload.cjs, heic-worker.cjs   the Electron side
 //   dist/ui       the family's app
 //   dist/shared   the viewer that goes in a shared copy: no editing code
+//   dist/site     the same viewer for the web site, with the map's shapes in files of their own
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -74,11 +75,24 @@ const workerAsText = {
   },
 };
 
+/** On the web site the shapes are fetched when they are needed, so the first page comes quickly. */
+const shapesApart = {
+  name: 'shapes-apart',
+  setup(b) {
+    b.onLoad({ filter: /\.geojson$|generated.labels\.json$/ }, (a) => {
+      const name = `map/${path.basename(a.path).replace(/\.geojson$/, '')}`.replace(/(\.json)?$/, '.json');
+      fs.mkdirSync(path.join(dist, 'site', 'map'), { recursive: true });
+      fs.copyFileSync(a.path, path.join(dist, 'site', name));
+      return { contents: name, loader: 'text' };
+    });
+  },
+};
+
 makeTowns();
 makeShapes(path.join(generated, 'shapes'));
 fs.rmSync(dist, { recursive: true, force: true });
 const { version } = require('../package.json');
-const define = { APP_VERSION: JSON.stringify(version) };
+const define = { APP_VERSION: JSON.stringify(version), ON_THE_WEB: 'false' };
 const node = {
   bundle: true,
   platform: 'node',
@@ -102,7 +116,7 @@ const ui = {
   metafile: true,
   legalComments: 'none',
 };
-const [, , , , shared] = await Promise.all([
+const [, , , , shared, site] = await Promise.all([
   esbuild.build({ ...node, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.mjs', format: 'esm' }),
   esbuild.build({ ...node, entryPoints: ['src/main/heic-worker.ts'], outfile: 'dist/heic-worker.cjs', format: 'cjs' }),
   esbuild.build({ ...node, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/preload.cjs', format: 'cjs' }),
@@ -112,8 +126,15 @@ const [, , , , shared] = await Promise.all([
     outdir: 'dist/ui',
   }),
   esbuild.build({ ...ui, entryPoints: { app: 'src/ui/shared.ts', style: 'src/ui/shared.css' }, outdir: 'dist/shared' }),
+  esbuild.build({
+    ...ui,
+    define: { ...define, ON_THE_WEB: 'true' },
+    plugins: [workerAsText, shapesApart],
+    entryPoints: { app: 'src/ui/shared.ts', style: 'src/ui/shared.css' },
+    outdir: 'dist/site',
+  }),
 ]);
-const leaked = Object.keys(shared.metafile.inputs).filter((f) => f.includes('src/ui/owner/'));
+const leaked = [shared, site].flatMap((b) => Object.keys(b.metafile.inputs)).filter((f) => f.includes('src/ui/owner/'));
 if (leaked.length) throw new Error(`Editing code reached the shared copy: ${leaked.join(', ')}`);
 
 const page = fs.readFileSync(path.join(root, 'src/ui/index.html'), 'utf8');
@@ -125,6 +146,14 @@ fs.writeFileSync(
     .replace(/ *<meta http-equiv[^>]*>\n/, '')
     .replace('href="style.css"', 'href="files/style.css"')
     .replace('<script src="app.js">', '<script src="files/data.js"></script>\n  <script src="files/app.js">'),
+);
+// {app} and {data} are filled in when it is published. The site sends the rules about content itself.
+fs.writeFileSync(
+  path.join(dist, 'site/index.html'),
+  page
+    .replace(/ *<meta http-equiv[^>]*>\n/, '')
+    .replace('href="style.css"', 'href="/{app}/style.css"')
+    .replace('<script src="app.js">', '<script defer src="/{data}"></script>\n  <script defer src="/{app}/app.js">'),
 );
 fs.copyFileSync(path.join(generated, 'towns.tsv'), path.join(dist, 'towns.tsv'));
 fs.mkdirSync(path.join(dist, 'libheif'));
@@ -147,7 +176,7 @@ const both = [
   ['us-atlas, from the US Census Bureau (public domain)', 'us-atlas/LICENSE'],
 ];
 const places = `Place names and positions: GeoNames (https://www.geonames.org), CC BY 4.0.\n\n${'-'.repeat(70)}\n\n`;
-fs.writeFileSync(path.join(dist, 'shared', 'licences.txt'), places + licence(both));
+for (const to of ['shared', 'site']) fs.writeFileSync(path.join(dist, to, 'licences.txt'), places + licence(both));
 fs.writeFileSync(
   path.join(dist, 'licences.txt'),
   `${places}libheif: see libheif/LICENSE (LGPL 3.0)\n\n${licence([...both, ['ProseMirror', 'prosemirror-view/LICENSE']])}`,

@@ -283,6 +283,7 @@ a {
   outline-offset: -4px;
 }
 input[type="text"],
+input[type="password"],
 input[type="search"],
 input[type="date"],
 textarea {

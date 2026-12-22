@@ -81,7 +81,7 @@ test('every dialog and panel closes with Escape, a click outside and its button,
     }
   };
   await check('Settings', 'dialog[open]');
-  await check('Make a copy to share', 'dialog[open]');
+  await check('Publish', 'dialog[open]');
   await check('Choose dates', '.panel');
   await toTimeline(r);
   await check('Filters', '.panel');

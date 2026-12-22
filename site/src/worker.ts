@@ -1,6 +1,6 @@
 // The web site for friends. Every request comes through here, and nothing in the
 // bucket behind it has an address of its own.
-import { ORDERS, squeezed } from '../../src/shared/site.ts';
+import { CSP, ORDERS, squeezed } from '../../src/shared/site.ts';
 import { cookieFor, cookieOf, knock, known, noCookie } from './door.ts';
 import type { Env } from './env.ts';
 import { orders, typeOf } from './orders.ts';
@@ -9,21 +9,6 @@ import { fileKey, filesOf, stateNow } from './state.ts';
 
 export { Guesses } from './guesses.ts';
 
-const MAPS = 'https://tiles.openfreemap.org https://tiles.maps.eox.at';
-/** The same as in the app, except that this one can't be part of another page. */
-const CSP = [
-  "default-src 'none'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "font-src 'self'",
-  `img-src 'self' blob: data: ${MAPS}`,
-  "media-src 'self'",
-  `connect-src 'self' blob: ${MAPS}`,
-  'worker-src blob:',
-  "form-action 'self'",
-  "base-uri 'none'",
-  "frame-ancestors 'none'",
-].join('; ');
 const ALWAYS = {
   'x-robots-tag': 'noindex, nofollow, noarchive',
   'referrer-policy': 'no-referrer',
@@ -69,8 +54,11 @@ async function answer(r: Request, env: Env): Promise<Response> {
   const state = await stateNow(env);
   if (url.pathname === '/enter') {
     if (r.method !== 'POST') return new Response(null, { status: 303, headers: { location: '/' } });
+    // Only from the page here. Browsers say Origin: null, because this site never says where someone came from.
     const from = r.headers.get('origin');
-    if (from && from !== url.origin) return new Response('No', { status: 403 });
+    const site = r.headers.get('sec-fetch-site');
+    if ((site && site !== 'same-origin') || (from && from !== 'null' && from !== url.origin))
+      return new Response('No', { status: 403 });
     if (!state.online) return pages.closed();
     const answer = await knock(r, env, state);
     if (answer === 'late') return pages.tooMany();

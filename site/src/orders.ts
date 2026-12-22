@@ -82,6 +82,21 @@ async function obey(r: Request, order: string, q: URLSearchParams, env: Env): Pr
       const files: Stored[] = l.objects.map((o) => ({ path: o.key.slice('files/'.length), size: o.size }));
       return say({ files, cursor: l.truncated ? l.cursor : null });
     }
+    // The list of files of a version, and one of those files: how another Mac finds out what friends see now.
+    case 'GET /version': {
+      const o = await env.FILES.get(versionFile((q.get('id') || '').replace(/[^0-9a-f]/g, '')));
+      if (!o) throw new No(404, 'missing');
+      return new Response(o.body, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
+    case 'GET /file': {
+      const p = path(q.get('path'));
+      const o = await env.FILES.get(fileKey(p));
+      if (!o) throw new No(404, 'missing');
+      // As it is stored: words are squeezed, and the app knows.
+      return new Response(o.body, {
+        headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' },
+      });
+    }
     case 'PUT /file': {
       const p = path(q.get('path'));
       const sum = r.headers.get('x-sha256') || '';
@@ -143,9 +158,10 @@ async function obey(r: Request, order: string, q: URLSearchParams, env: Env): Pr
       let old: string | undefined;
       const next = await changeState(env, (s) => {
         if (!s.password) throw new No(409, 'password');
+        // Asked again because the first answer got lost on its way.
+        if (s.current?.id === id) return { ...s, online: true };
         // Another computer has published since this one looked.
         if ((s.current?.id ?? null) !== was) throw new Busy();
-        if (s.current?.id === id) return { ...s, online: true };
         old = s.previous?.id;
         return { ...s, online: true, current: now, previous: s.current };
       });

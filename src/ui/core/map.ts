@@ -6,7 +6,7 @@ import workerText from 'maplibre-worker';
 import labels from '../../generated/labels.json';
 import { vehicle } from '../../shared/journey.ts';
 import type { Entry, MapType, Point, Vehicle } from '../../shared/types.ts';
-import { closer, credits, styleFor, ZOOM } from './basemaps.ts';
+import { besideThis, closer, credits, styleFor, ZOOM } from './basemaps.ts';
 import { calm, h } from './dom.ts';
 import { app, onPrefs, theme } from './state.ts';
 import { drawVehicle } from './vehicles.ts';
@@ -14,7 +14,20 @@ import { drawVehicle } from './vehicles.ts';
 setWorkerUrl(URL.createObjectURL(new Blob([workerText], { type: 'text/javascript' })));
 
 type LngLat = [number, number];
-const towns = labels as unknown as [name: string, lng: number, lat: number, thousands: number][];
+type Town = [name: string, lng: number, lat: number, thousands: number];
+let towns = labels as unknown as Town[];
+if (ON_THE_WEB) {
+  const file = besideThis(labels as unknown as string);
+  towns = [];
+  // Without the names of towns the map still works.
+  fetch(file)
+    .then((r) => r.json())
+    .then((list: Town[]) => {
+      towns = list;
+      dispatchEvent(new Event('towns'));
+    })
+    .catch(() => {});
+}
 interface Stop {
   i: number;
   e: Entry;
@@ -111,7 +124,8 @@ export function makeMap(
   }
   map.on('zoom', () => type === 'simple' && closer(map));
   // Better in a quiet moment than in the middle of the first flight, where it would show.
-  map.on('idle', () => type === 'simple' && closer(map, true));
+  // On the web site it is a large file, so it waits until someone goes close.
+  if (!ON_THE_WEB) map.on('idle', () => type === 'simple' && closer(map, true));
   map.on('data', (e) => {
     if ('tile' in e && e.tile) failures = 0;
   });
@@ -217,11 +231,14 @@ class SitMap {
       this.touch();
     });
     document.fonts.ready.then(() => this.touch());
+    window.addEventListener('towns', this.named);
   }
+  private named = () => this.touch();
   destroy() {
     this.run++;
     cancelAnimationFrame(this.frame);
     this.unwatch();
+    window.removeEventListener('towns', this.named);
     this.made.remove();
   }
 

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Page } from 'playwright-core';
-import { FIXTURES, openStory, start } from './app.ts';
+import { FIXTURES, offlineCopy, openStory, start } from './app.ts';
 
 const walk = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
@@ -75,7 +75,7 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   };
   await say(3, 'Pip on the lawn', 'garden');
   await say(0, 'Kept to ourselves', 'ourowntag');
-  await button('Make a copy to share').click();
+  await offlineCopy(r);
   await page.getByLabel(/isn’t over yet/).uncheck(); // the invented family lives in the future
   await button('Make the copy').click();
   await page.getByText('Your copy is ready').waitFor({ timeout: 20000 });
@@ -140,7 +140,7 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   await friend.waitForSelector('main.globe-page .maplibregl-canvas');
   await covers(friend, '--land', 0.05, 'land on the globe');
   assert.match((await friend.locator('.card').textContent()) || '', /1 pet sit in 1 country/);
-  for (const name of [/Add new/, /Make a copy/, /Edit/, /Finder|Explorer/])
+  for (const name of [/Add new/, /Publish/, /Edit/, /Finder|Explorer/])
     assert.equal(await friend.getByRole('button', { name }).count(), 0);
   await friend.getByRole('button', { name: 'Street' }).click();
   await friend.getByText('The street map can’t be reached').waitFor();
