@@ -8,7 +8,10 @@ const near = new IntersectionObserver(
   (seen) => {
     for (const s of seen) {
       const img = s.target.firstElementChild as HTMLImageElement | null;
-      if (!img) continue;
+      // Its page has gone. Taking src off an image outside the page makes Chromium keep that image
+      // for good, along with everything that was around it, so leave it alone.
+      if (!s.target.isConnected) near.unobserve(s.target);
+      if (!img || !s.target.isConnected) continue;
       if (s.isIntersecting) {
         if (!img.getAttribute('src')) img.src = img.dataset.src!;
       } else if (img.getAttribute('src')) img.removeAttribute('src');

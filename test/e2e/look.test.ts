@@ -139,3 +139,23 @@ test('settings: themes and text size apply and are remembered', async (t) => {
     look.dark,
   );
 });
+
+test('pages that were left are let go', async (t) => {
+  const { page, button } = await start(t);
+  const cdp = await page.context().newCDPSession(page);
+  const nodes = async () => {
+    await cdp.send('HeapProfiler.collectGarbage');
+    return (await cdp.send('Memory.getDOMCounters')).nodes;
+  };
+  const visit = async () => {
+    await button('Timeline').click();
+    await page.waitForFunction(() => [...document.querySelectorAll('img')].some((i) => i.naturalWidth));
+    await button('Globe').click();
+    await page.waitForTimeout(300);
+  };
+  await visit();
+  const before = await nodes();
+  for (let i = 0; i < 5; i++) await visit();
+  const more = (await nodes()) - before;
+  assert.ok(more < 100, `${more} elements were kept`);
+});
