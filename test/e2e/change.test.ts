@@ -14,7 +14,7 @@ test('adding a sit, with photos, makes its folder, its row and its point', async
   await page.getByLabel('Last day').fill('2030-05-09');
   await page.getByLabel('Town or village').fill('Ludlow');
   // Two countries have a Ludlow.
-  await page.locator('.suggestions > div', { hasText: 'England' }).first().click();
+  await page.locator('.choices [role="option"]', { hasText: 'England' }).first().click();
   assert.equal(await page.locator('#country').inputValue(), 'England');
   await button('Add a pet').click();
   await page.getByLabel(/^Name/).fill('Mabel');

@@ -15,6 +15,7 @@ import type {
   SaveRequest,
 } from '../../shared/types.ts';
 import { ZOOM } from '../core/basemaps.ts';
+import { combo } from '../core/combo.ts';
 import { choice, h, icon, note, problem, reason } from '../core/dom.ts';
 import { useKeys } from '../core/keys.ts';
 import { makeMap, NO_MAP } from '../core/map.ts';
@@ -57,20 +58,23 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   const input = (props: Record<string, unknown>) => h('input', { ...props, oninput: () => touched() });
   const start = input({ type: 'date', id: 'start', value: basis.start, max: '2100-01-01' });
   const end = input({ type: 'date', id: 'end', value: basis.end, max: '2100-01-01' });
-  const place = input({
-    type: 'text',
+  const placeBox = combo<Place & { before?: string }>({
     id: 'place',
     value: basis.place,
-    autocomplete: 'off',
-    role: 'combobox',
-    'aria-expanded': 'false',
-    'aria-controls': 'places',
+    free: true,
+    find: suggest,
+    none: 'Not in the list of towns. That’s fine: keep the name, and put the pin on the map yourself.',
+    changed: (_v, o) => {
+      if (o?.data) choose(o.data);
+      touched();
+    },
   });
-  const country = input({ type: 'text', id: 'country', value: basis.country, list: 'countries', autocomplete: 'off' });
-  const countries = h(
-    'datalist',
-    { id: 'countries' },
-    [
+  const place = placeBox.input;
+  const countryBox = combo({
+    id: 'country',
+    value: basis.country,
+    free: true,
+    options: [
       ...new Set([
         ...app.entries.map((x) => x.country),
         'England',
@@ -83,8 +87,10 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     ]
       .filter(Boolean)
       .sort()
-      .map((c) => h('option', { value: c })),
-  );
+      .map((c) => ({ value: c, text: c })),
+    changed: () => touched(),
+  });
+  const country = countryBox.input;
   const story = storyEditor(basisStory, 'The story', () => touched());
   const kinds = choice<EntryType>(
     'Kind of entry',
@@ -125,7 +131,6 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   const mapBox = h('div', { class: 'pin-map' });
   const mapNote = h('p', { class: 'hint', role: 'status' });
   const pinNote = h('p', { class: 'hint' });
-  const list = h('div', { class: 'suggestions', id: 'places', role: 'listbox', hidden: true });
   let made: ReturnType<typeof makeMap> | null = null;
   function setPoint(p: Point | null, move = true) {
     point = p && (p.map((n) => Math.round(n * 100) / 100) as Point);
@@ -165,36 +170,12 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     'Put the pin in the middle',
   );
 
-  let asked = 0;
-  let wait = 0;
-  let options: (Place & { before?: string })[] = [];
-  let lit = -1;
-  const hideList = () => {
-    list.hidden = true;
-    place.setAttribute('aria-expanded', 'false');
-    lit = -1;
-  };
-  function light(n: number) {
-    lit = n;
-    [...list.children].forEach((x, i) => {
-      x.setAttribute('aria-selected', String(i === n));
-      if (i === n) x.scrollIntoView({ block: 'nearest' });
-    });
-    place.setAttribute('aria-activedescendant', n >= 0 ? `place-${n}` : '');
-  }
   function choose(p: Place & { before?: string }) {
-    place.value = p.before || (p.country === 'USA' ? `${p.name}, ${p.region}` : p.name);
     if (type === 'Sit' || country.value) country.value = p.country || country.value;
     setPoint(p.at);
-    hideList();
-    touched();
   }
-  async function suggest() {
-    const mine = ++asked;
-    const text = place.value.trim();
-    if (text.length < 2) return hideList();
-    const found = await api.findPlaces(text).catch(() => []);
-    if (mine !== asked || document.activeElement !== place) return;
+  async function suggest(text: string) {
+    const found = await api.findPlaces(text);
     const seen = new Set<string>();
     const before = app.entries
       .filter(
@@ -210,56 +191,14 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     // Of several towns with one name, offer those in countries they know first.
     const known = (p: Place) => app.entries.filter((x) => x.country === p.country).length;
     const same = found.filter((p) => p.name === found[0].name).sort((a, b) => known(b) - known(a));
-    options = [...before, ...same, ...found.filter((p) => !same.includes(p))];
-    list.replaceChildren(
-      ...options.map((p, n) =>
-        h(
-          'div',
-          {
-            role: 'option',
-            id: `place-${n}`,
-            onpointerdown: (ev: Event) => {
-              ev.preventDefault();
-              choose(p);
-            },
-          },
-          h('strong', {}, p.name),
-          h(
-            'span',
-            {},
-            p.before
-              ? [p.country, 'used before'].filter(Boolean).join(', ')
-              : [p.region, p.country].filter(Boolean).join(', '),
-          ),
-        ),
-      ),
-    );
-    if (!options.length)
-      list.replaceChildren(
-        h(
-          'p',
-          { class: 'hint' },
-          'Not in the list of towns. That’s fine: keep the name, and put the pin on the map yourself.',
-        ),
-      );
-    list.hidden = false;
-    place.setAttribute('aria-expanded', 'true');
-    lit = -1;
+    const all: (Place & { before?: string })[] = [...before, ...same, ...found.filter((p) => !same.includes(p))];
+    return all.map((p) => ({
+      value: p.before || (p.country === 'USA' ? `${p.name}, ${p.region}` : p.name),
+      text: p.name,
+      detail: (p.before ? [p.country, 'used before'] : [p.region, p.country]).filter(Boolean).join(', '),
+      data: p,
+    }));
   }
-  place.addEventListener('input', () => {
-    clearTimeout(wait);
-    wait = window.setTimeout(suggest, 160);
-  });
-  place.addEventListener('blur', hideList);
-  place.addEventListener('keydown', (k) => {
-    if (list.hidden || !options.length) return;
-    if (k.key === 'ArrowDown') light((lit + 1) % options.length);
-    else if (k.key === 'ArrowUp') light((lit - 1 + options.length) % options.length);
-    else if (k.key === 'Enter' && lit >= 0) choose(options[lit]);
-    else if (k.key === 'Escape') hideList();
-    else return;
-    k.preventDefault();
-  });
 
   // ---------- pets ----------
   let pets = readPets(basis.pets);
@@ -318,31 +257,17 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
           ),
           remove,
         );
-      const known = PET_TYPES.some((t) => t.toLowerCase() === r.type.toLowerCase());
-      const other = h('input', {
-        type: 'text',
-        value: known ? '' : r.type,
+      const kind = combo({
+        id: `pet-kind-${i}`,
+        value: r.type,
+        free: true,
         placeholder: 'What kind?',
-        'aria-label': 'Kind of animal',
-        oninput: (ev: Event) => {
-          r.type = (ev.target as HTMLInputElement).value;
+        options: PET_TYPES.map((t) => ({ value: t, text: t })),
+        changed: (v) => {
+          r.type = v.replace(/[(),]/g, '');
           petChange();
         },
       });
-      other.hidden = known;
-      const kind = h(
-        'select',
-        {
-          onchange: () => {
-            other.hidden = kind.value !== 'other';
-            r.type = kind.value === 'other' ? other.value : kind.value;
-            petChange();
-            if (!other.hidden) other.focus();
-          },
-        },
-        PET_TYPES.map((t) => h('option', { value: t, selected: t.toLowerCase() === r.type.toLowerCase() }, t)),
-        h('option', { value: 'other', selected: !known }, 'Something else'),
-      );
       const text = (label: string, key: 'name' | 'breed') =>
         h(
           'label',
@@ -360,7 +285,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       return h(
         'div',
         { class: 'pet-row' },
-        h('label', {}, h('span', {}, 'Kind'), kind, other),
+        h('div', { class: 'pet-kind' }, h('label', { for: `pet-kind-${i}` }, 'Kind'), kind.box),
         text('Name', 'name'),
         text('Breed, if you like', 'breed'),
         remove,
@@ -392,7 +317,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
             ),
           ]),
     );
-    if (focusLast) petBox.querySelector<HTMLElement>('.pet-row:last-of-type select')?.focus();
+    if (focusLast) petBox.querySelector<HTMLElement>('.pet-row:last-of-type .pet-kind input')?.focus();
   }
   const petSection = h('section', {}, h('h2', {}, 'Pets'), petBox);
 
@@ -877,13 +802,8 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
         h(
           'div',
           { class: 'fields' },
-          h(
-            'div',
-            { class: 'field wide-field' },
-            h('label', { for: 'place' }, 'Town or village'),
-            h('div', { class: 'combo' }, place, list),
-          ),
-          h('div', { class: 'field' }, countryLabel, country, countries),
+          h('div', { class: 'field wide-field' }, h('label', { for: 'place' }, 'Town or village'), placeBox.box),
+          h('div', { class: 'field' }, countryLabel, countryBox.box),
         ),
         mapBox,
         mapNote,
@@ -947,7 +867,6 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   if (!e) kinds.querySelector('button')?.focus();
   const release = useKeys(e ? 'Editing' : 'Adding', [{ keys: ['Mod+s'], says: 'Save', run: save }, ...story.keys]);
   return () => {
-    clearTimeout(wait);
     release();
     story.destroy();
     made?.remove();

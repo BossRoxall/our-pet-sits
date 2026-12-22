@@ -60,6 +60,7 @@ function apply() {
   const el = document.documentElement;
   el.style.cssText = `${themeStyle(t)};color-scheme:${t.dark ? 'dark' : 'light'}`;
   el.dataset.text = app.prefs.textSize;
+  el.dataset.spacing = app.prefs.spacing;
   for (const fn of watchers) fn(app.prefs);
 }
 export function setPrefs(part: Partial<Prefs>) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openStory, start } from './app.ts';
+import { openStory, pick, start } from './app.ts';
 
 test('globe: pick, step, filter by dates and play', async (t) => {
   const r = await start(t);
@@ -14,10 +14,10 @@ test('globe: pick, step, filter by dates and play', async (t) => {
   assert.ok(await button('Next sit').isDisabled());
 
   await button('Choose dates').click();
-  await page.getByLabel('From, month').selectOption('February');
-  await page.getByLabel('From, year').selectOption('2030');
-  await page.getByLabel('To, month').selectOption('March');
-  await page.getByLabel('To, year').selectOption('2030');
+  await pick(page, 'From, month', 'feb');
+  await pick(page, 'From, year', '30');
+  await pick(page, 'To, month', 'mar');
+  await pick(page, 'To, year', '30');
   await page.keyboard.press('Escape');
   assert.match((await card.textContent()) || '', /February to March 2030|February 2030 to March 2030/);
   assert.match((await card.textContent()) || '', /1 pet sit in 1 country/);
@@ -27,15 +27,15 @@ test('globe: pick, step, filter by dates and play', async (t) => {
   await button('Play the journey').click();
   const journey = page.getByRole('group', { name: 'Journey controls' });
   await journey.getByRole('button', { name: 'Pause' }).click();
-  const width = () => page.locator('.countdown i').evaluate((el) => (el as HTMLElement).style.transform);
+  const width = () => page.locator('.progress i').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
   const before = await width();
   await page.waitForTimeout(900);
-  assert.equal(await width(), before, 'the countdown stays still while paused');
+  assert.equal(await width(), before, 'the line stays still while paused');
   await journey.getByRole('button', { name: 'Carry on' }).click();
   await page.waitForTimeout(900);
-  assert.notEqual(await width(), before);
+  assert.ok((await width()) > before, 'it goes up');
   await page.locator('.card').hover();
-  await page.locator('.countdown.waiting').waitFor();
+  await page.locator('.progress.waiting').waitFor();
   await page.locator('.bar .title').hover();
   await journey.getByRole('button', { name: '5s' }).click();
   await journey.getByRole('button', { name: 'Next' }).click();

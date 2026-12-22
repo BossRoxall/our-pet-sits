@@ -62,6 +62,9 @@ const presses = (k: KeyboardEvent) =>
 function heard(k: KeyboardEvent, first: boolean) {
   if (k.defaultPrevented || k.isComposing || other(k) || presses(k)) return;
   const name = nameOf(k);
+  // An open list closes before anything else does.
+  if (name === 'Escape' && k.target instanceof Element && k.target.matches('[role="combobox"][aria-expanded="true"]'))
+    return;
   if (!allowed(name) || (typing(k) && !name.startsWith('Mod+') && name !== 'Escape')) return;
   const tables = [...open().filter((l) => l.first() === first), ...(first ? [] : [{ list: everywhere }])];
   for (const { list } of tables)

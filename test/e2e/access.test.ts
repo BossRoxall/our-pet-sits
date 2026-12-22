@@ -9,21 +9,25 @@ import { openStory, start } from './app.ts';
 const source = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 declare const axe: { run(where: Document, options: RunOptions): Promise<AxeResults> };
 
-for (const theme of ['landranger', 'lantern'])
-  test(`every view passes the accessibility checks in ${theme}`, async (t) => {
+for (const [theme, spacing] of [
+  ['landranger', 'comfortable'],
+  ['lantern', 'compact'],
+] as const)
+  test(`every view passes the accessibility checks in ${theme}, ${spacing}`, async (t) => {
     const r = await start(t);
     const { page, button } = r;
     await page.evaluate(
-      (id) =>
+      ([id, room]) =>
         window.petsits!.setPrefs({
           theme: id,
           textSize: 'normal',
+          spacing: room,
           journeySeconds: 5,
           mapType: 'simple',
           storyView: 'above',
           singleKeys: true,
         }),
-      theme,
+      [theme, spacing] as const,
     );
     await page.reload();
     await page.waitForSelector('main.globe-page');
@@ -50,6 +54,11 @@ for (const theme of ['landranger', 'lantern'])
     await check('a stop');
     await button('Choose dates').click();
     await check('dates');
+    await page.getByRole('combobox', { name: 'From, month' }).click();
+    await check('a list');
+    await page.keyboard.type('zz');
+    await check('a list with no match');
+    await shut();
     await shut();
     await button('Play the journey').click();
     await check('journey');
@@ -91,6 +100,9 @@ for (const theme of ['landranger', 'lantern'])
     await shut();
     await button('Edit').click();
     await check('form');
+    await page.getByRole('combobox', { name: 'Kind' }).first().click();
+    await check('kinds of pet');
+    await shut();
     await button('Delete this entry').click();
     await check('deleting');
     assert.deepEqual(wrong, []);

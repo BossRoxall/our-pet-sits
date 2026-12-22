@@ -140,7 +140,7 @@ export function ask(title: string, body: Kid[], choices: Choice[], wide = false)
 }
 
 /** Turns a button into one that opens and closes a panel. `where` is the element the panel hangs in. */
-export function panel(button: HTMLButtonElement, where: HTMLElement, title: string, content: () => Node[]) {
+export function panel(button: HTMLButtonElement, where: HTMLElement, title: string, content: () => (Node | false)[]) {
   let box: HTMLElement | null = null;
   let release = () => {};
   const away = (e: Event) => {
@@ -149,6 +149,8 @@ export function panel(button: HTMLButtonElement, where: HTMLElement, title: stri
   };
   function close(back = true) {
     if (!box) return;
+    // Leaving a field is what settles it, and one that is taken away never says it was left.
+    if (box.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     box.remove();
     box = null;
     release();
@@ -164,7 +166,7 @@ export function panel(button: HTMLButtonElement, where: HTMLElement, title: stri
         h('h2', {}, title),
         iconButton('close', 'Close', () => close()),
       ),
-      ...content(),
+      ...content().filter((x) => !!x),
     );
   }
   function open() {

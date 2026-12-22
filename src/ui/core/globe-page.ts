@@ -65,8 +65,6 @@ export function globePage(main: HTMLElement): () => void {
   let playing = false;
   let paused = false;
   let hovering = false;
-  let left = 0;
-  let timer = 0;
   const controls = player({
     thing: 'stop',
     start: 'Play the journey',
@@ -78,6 +76,12 @@ export function globePage(main: HTMLElement): () => void {
     },
     step: jump,
     stop,
+    done: () => {
+      const next = step(at, 1);
+      if (next >= 0) return travel(next, at);
+      stop();
+      note('That’s the end of the journey.');
+    },
   });
   const line = strip(
     range,
@@ -126,14 +130,13 @@ export function globePage(main: HTMLElement): () => void {
     if (!playing) return;
     paused = false;
     playing = false;
-    clearInterval(timer);
+    controls.empty();
     map.stopTrip();
     drawJourney();
   }
-  /** Goes to a stop and counts down there. `from` is where the vehicle sets off. */
+  /** Goes to a stop and starts the time there. `from` is where the vehicle sets off. */
   async function travel(i: number, from: number) {
-    clearInterval(timer);
-    left = app.prefs.journeySeconds;
+    controls.empty();
     at = i;
     app.view.id = entries[i].id;
     line.mark(i);
@@ -145,18 +148,8 @@ export function globePage(main: HTMLElement): () => void {
     const there = from < 0 ? true : await map.travel(from, i);
     if (!there || !playing || at !== i) return;
     phase = 'stay';
+    controls.begin();
     drawJourney();
-    timer = window.setInterval(() => {
-      const waiting = paused || hovering || document.hidden;
-      if (!waiting) left -= 0.1;
-      drawJourney();
-      if (left > 0) return;
-      const next = step(i, 1);
-      if (next < 0) {
-        stop();
-        note('That’s the end of the journey.');
-      } else travel(next, i);
-    }, 100);
   }
   let phase: 'travel' | 'stay' = 'stay';
   function jump(d: 1 | -1) {
@@ -170,29 +163,25 @@ export function globePage(main: HTMLElement): () => void {
     show(-1);
   }
   function drawJourney() {
-    left = Math.min(left, app.prefs.journeySeconds);
-    controls.draw(playing ? (paused ? 'paused' : 'on') : 'off', {
-      left,
-      waiting: phase === 'travel' || hovering,
-    });
+    const waiting = playing && (phase === 'travel' || hovering || document.hidden);
+    controls.draw(playing ? (paused ? 'paused' : 'on') : 'off', waiting);
     controls.reach(-1, step(at, -1) >= 0);
     controls.reach(1, step(at, 1) >= 0);
   }
   // Someone reading or using the card shouldn't have it change under them.
-  card.addEventListener('pointerenter', () => {
-    hovering = true;
-  });
-  card.addEventListener('pointerleave', () => {
-    hovering = false;
-  });
+  const hold = (yes: boolean) => {
+    if (yes === hovering) return;
+    hovering = yes;
+    drawJourney();
+  };
+  card.addEventListener('pointerenter', () => hold(true));
+  card.addEventListener('pointerleave', () => hold(false));
   card.addEventListener('focusin', (e) => {
-    if ((e.target as Element).matches(':focus-visible')) hovering = true;
+    if ((e.target as Element).matches(':focus-visible')) hold(true);
   });
-  card.addEventListener('focusout', () => {
-    hovering = card.matches(':hover');
-  });
+  card.addEventListener('focusout', () => hold(card.matches(':hover')));
+  document.addEventListener('visibilitychange', drawJourney);
   const unwatch = onPrefs(() => {
-    left = app.prefs.journeySeconds;
     drawJourney();
     types
       .querySelectorAll('button')
@@ -367,7 +356,8 @@ export function globePage(main: HTMLElement): () => void {
   else intro();
   return () => {
     playing = false;
-    clearInterval(timer);
+    controls.end();
+    document.removeEventListener('visibilitychange', drawJourney);
     unwatch();
     release();
     line.close();

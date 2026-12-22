@@ -1,7 +1,8 @@
 import { type Filters, type Hit, matches, NO_FILTERS, petKinds, readQuery, snippet } from '../../shared/search.ts';
 import { plainStory } from '../../shared/story.ts';
 import type { Entry } from '../../shared/types.ts';
-import { h, icon } from './dom.ts';
+import { combo } from './combo.ts';
+import { choice, h, icon } from './dom.ts';
 import { useKeys } from './keys.ts';
 import { monthRange } from './months.ts';
 import { panel } from './overlay.ts';
@@ -35,17 +36,14 @@ export function timelinePage(main: HTMLElement): () => void {
   const hung = h('div', { class: 'hang' }, toggle);
   const more = panel(toggle, hung, 'Filters', () => [
     monthRange(filters, (r) => set(r)),
-    h(
-      'label',
-      { class: 'month' },
-      h('span', {}, 'Country'),
+    countries.length > 0 &&
       h(
-        'select',
-        { onchange: (e: Event) => set({ country: (e.target as HTMLSelectElement).value }) },
-        h('option', { value: '' }, 'Any'),
-        countries.map((c) => h('option', { selected: c === filters.country }, c)),
+        'div',
+        { class: 'month' },
+        // Buttons say it in their own name.
+        countries.length > 3 ? h('label', { for: 'in-country' }, 'Country') : h('span', {}, 'Country'),
+        countryPicker(),
       ),
-    ),
     h(
       'label',
       { class: 'check' },
@@ -57,6 +55,24 @@ export function timelinePage(main: HTMLElement): () => void {
       'Has photos',
     ),
   ]);
+  /** A few are quicker to see all at once; more than that are a list to type in. */
+  function countryPicker() {
+    const changed = (country: string) => set({ country });
+    if (countries.length <= 3)
+      return choice(
+        'Country',
+        [['', 'Any'], ...countries.map((c): [string, string] => [c, c])],
+        filters.country,
+        changed,
+      );
+    return combo({
+      id: 'in-country',
+      value: filters.country,
+      placeholder: 'Any country',
+      options: [{ value: '', text: 'Any country' }, ...countries.map((c) => ({ value: c, text: c }))],
+      changed,
+    }).box;
+  }
   function set(part: Partial<Filters>, redraw = false) {
     filters = { ...filters, ...part };
     if ('text' in part && input.value !== filters.text) input.value = filters.text;

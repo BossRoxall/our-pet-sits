@@ -93,6 +93,7 @@ export type StoryView = 'above' | 'side' | 'gallery' | 'reader';
 export interface Prefs {
   theme: string;
   textSize: 'normal' | 'large' | 'larger';
+  spacing: 'comfortable' | 'compact';
   journeySeconds: 5 | 10 | 30;
   mapType: MapType;
   storyView: StoryView;

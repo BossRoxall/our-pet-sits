@@ -68,6 +68,19 @@ export function settingsDialog() {
       ),
     ),
     row(
+      'Spacing',
+      choice(
+        'Spacing',
+        [
+          ['comfortable', 'Comfortable'],
+          ['compact', 'Compact'],
+        ],
+        p.spacing,
+        (spacing) => setPrefs({ spacing }),
+      ),
+      'Compact has thinner buttons and less room between things, so more fits on the screen. The words stay the same size.',
+    ),
+    row(
       'Time at each stop',
       choice(
         'Time at each stop',

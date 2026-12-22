@@ -1,7 +1,8 @@
 // The years and months beside the timeline. Each month in the list has a mark as
 // wide as the number of sits in it. Click or drag to go there; the month being
 // looked at stays lit while the list scrolls.
-import { h } from './dom.ts';
+import { calm, h } from './dom.ts';
+import { bend, widen } from './lens.ts';
 import { longMonth, plural } from './words.ts';
 
 export interface RailItem {
@@ -50,13 +51,97 @@ export function rail(list: HTMLElement) {
     box.setAttribute('aria-valuenow', String(stops.indexOf(i)));
     const n = sits(i);
     box.setAttribute('aria-valuetext', `${label(months[i])}${n ? `, ${plural(n, 'sit')}` : ''}`);
+    if (byKeys) aim(middle(i));
   }
+
+  // ---------- the lens ----------
+  let rest: { top: number; height: number }[] = []; // where each mark is with no lens
+  let yearTops: number[] = [];
+  let height = 0;
+  let over = -1; // the one lit under the pointer
+  let byKeys = false;
+  let goal = 0;
+  let at = 0;
+  let want = 0;
+  let strength = 0;
+  let moving = 0;
+  const reach = () => Math.min(90, height / 4);
+  const middle = (i: number) => rest[i].top + rest[i].height / 2;
+  const seen = (y: number) => bend(y, at, height, reach(), strength);
+  function measure() {
+    const r = track.getBoundingClientRect();
+    height = r.height;
+    for (const el of [...marks, ...years.values()]) el.style.transform = '';
+    rest = marks.map((m) => {
+      const b = m.getBoundingClientRect();
+      return { top: b.top - r.top, height: b.height };
+    });
+    yearTops = [...years.values()].map((y) => y.getBoundingClientRect().top - r.top);
+    bendAll();
+  }
+  function bendAll() {
+    const off = strength < 0.004;
+    marks.forEach((m, i) => {
+      const { top, height: tall } = rest[i];
+      if (off || !tall) {
+        m.style.transform = '';
+        return;
+      }
+      const a = seen(top);
+      const wide = widen(top + tall / 2, at, reach(), strength);
+      m.style.transform = `translateY(${(a - top).toFixed(2)}px) scale(${wide.toFixed(3)},${((seen(top + tall) - a) / tall).toFixed(3)})`;
+    });
+    let n = 0;
+    for (const y of years.values()) {
+      y.style.transform = off ? '' : `translateY(${(seen(yearTops[n]) - yearTops[n]).toFixed(2)}px)`;
+      n++;
+    }
+    if (!tip.hidden && told >= 0) tip.style.top = `${track.offsetTop + seen(middle(told))}px`;
+  }
+  let before = 0;
+  function glide(t: number) {
+    const part = 1 - Math.exp(-Math.min(50, t - before || 8) / 45);
+    before = t;
+    strength += (want - strength) * part;
+    // A pointer is followed exactly. The keys move in jumps, so there the lens slides.
+    at = byKeys ? at + (goal - at) * part : goal;
+    const still = Math.abs(want - strength) < 0.004 && Math.abs(goal - at) < 0.2;
+    if (still) {
+      strength = want;
+      at = goal;
+    }
+    bendAll();
+    moving = still ? 0 : requestAnimationFrame(glide);
+  }
+  /** Puts the lens over a height in the rail, or takes it away. */
+  function aim(y: number | null) {
+    if (y !== null) {
+      goal = Math.max(0, Math.min(height, y));
+      if (strength < 0.004) at = goal;
+    }
+    want = y === null || calm.matches ? 0 : 1;
+    if (!moving && (want || strength)) {
+      before = performance.now();
+      moving = requestAnimationFrame(glide);
+    }
+  }
+  function point(i: number) {
+    if (i === over) return;
+    marks[over]?.classList.remove('over');
+    over = i;
+    marks[i]?.classList.add('over');
+  }
+  const sized = new ResizeObserver(() => marks.length && measure());
+  sized.observe(track);
+
   let fade = 0;
+  let told = -1;
   function say(i: number, stay = false) {
     clearTimeout(fade);
     tip.textContent = label(months[i]);
     tip.hidden = false;
-    tip.style.top = `${((i + 0.5) / months.length) * 100}%`;
+    told = i;
+    tip.style.top = `${track.offsetTop + seen(middle(i))}px`;
     if (!stay)
       fade = window.setTimeout(() => {
         tip.hidden = true;
@@ -103,34 +188,61 @@ export function rail(list: HTMLElement) {
     };
     settle(4);
   }
-  /** The month under the pointer, or the nearest one that has something in it. */
+  /** The month under the pointer, or the nearest one that has something in it, as they are drawn now. */
   const under = (e: PointerEvent) => {
-    const r = track.getBoundingClientRect();
-    const i = Math.floor(((e.clientY - r.top) / r.height) * months.length);
-    return stops.reduce((a, b) => (Math.abs(b - i) < Math.abs(a - i) ? b : a), stops[0]);
+    const y = e.clientY - track.getBoundingClientRect().top;
+    const off = (i: number) => {
+      const { top, height: tall } = rest[i];
+      return Math.max(seen(top) - y, y - seen(top + tall), 0);
+    };
+    return stops.reduce((a, b) => (off(b) < off(a) ? b : a), stops[0]);
+  };
+  const follow = (e: PointerEvent) => {
+    byKeys = false;
+    aim(e.clientY - track.getBoundingClientRect().top);
+    // Where the lens is headed, not where it still is.
+    at = goal;
+    const i = under(e);
+    point(i);
+    return i;
   };
   let dragging = false;
   box.addEventListener('pointerdown', (e) => {
     if (e.button || !stops.length) return;
     dragging = true;
     box.setPointerCapture(e.pointerId);
-    const i = under(e);
+    const i = follow(e);
     go(i);
     say(i, true);
   });
   box.addEventListener('pointermove', (e) => {
     if (!stops.length) return;
-    const i = under(e);
+    const i = follow(e);
     if (dragging && i !== asked) go(i);
     say(i, true);
   });
+  const leave = () => {
+    point(-1);
+    tip.hidden = true;
+    byKeys = box.matches(':focus-visible');
+    aim(byKeys && now >= 0 ? middle(now) : null);
+  };
   const drop = () => {
     dragging = false;
+    if (!box.matches(':hover')) leave();
   };
   box.addEventListener('pointerup', drop);
   box.addEventListener('pointercancel', drop);
   box.addEventListener('pointerleave', () => {
-    if (!dragging) tip.hidden = true;
+    if (!dragging) leave();
+  });
+  box.addEventListener('focus', () => {
+    byKeys = box.matches(':focus-visible') && over < 0;
+    if (byKeys && now >= 0) aim(middle(now));
+  });
+  box.addEventListener('blur', () => {
+    if (byKeys) aim(null);
+    byKeys = false;
   });
   box.addEventListener('keydown', (k) => {
     if (k.metaKey || k.ctrlKey || k.altKey) return;
@@ -156,7 +268,10 @@ export function rail(list: HTMLElement) {
     k.preventDefault();
     k.stopPropagation();
     const i = to();
+    byKeys = true;
+    point(-1);
     go(i);
+    aim(middle(i));
     say(i);
   });
 
@@ -194,10 +309,16 @@ export function rail(list: HTMLElement) {
       box.hidden = stops.length < 2;
       box.setAttribute('aria-valuemin', '0');
       box.setAttribute('aria-valuemax', String(Math.max(0, stops.length - 1)));
+      over = told = -1;
+      strength = want = 0;
+      // Before it is on the page there is nothing to measure; the observer does it then.
+      measure();
       look();
     },
     stop() {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(moving);
+      sized.disconnect();
       clearTimeout(fade);
     },
   };

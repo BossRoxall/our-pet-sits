@@ -2,7 +2,28 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
-## 0.3.0 - Unreleased
+## 0.4.0 - Unreleased
+
+### Added
+
+- Spacing in Settings: Comfortable or Compact. Compact has thinner buttons and less room between things. The words stay the same size.
+- Lists that can be typed in to find a year, a month, a country or a kind of pet.
+- The date rail magnifies around the pointer, like the Dock.
+
+### Changed
+
+- The line that shows the time at each stop moves smoothly and fills from left to right. Changing the speed keeps its place.
+- Comfortable spacing is a little tighter than before.
+- The vehicle moves at the full speed of the screen.
+
+### Fixed
+
+- The Simple map had no land in a shared copy. Copies made before this version need to be made again.
+- Only the month under the pointer lights up in the date rail.
+- With few years showing, a click in the date rail could go to a different month from the one drawn there.
+- A pause during the first flight to a place, and dropped frames when a slideshow changed photo.
+
+## 0.3.0 - 2026-12-21
 
 ### Added
 

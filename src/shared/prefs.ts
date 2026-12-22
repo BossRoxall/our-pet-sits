@@ -4,6 +4,7 @@ import type { Prefs } from './types.ts';
 const ALLOWED = {
   theme: [MATCH, ...THEMES.map((t) => t.id)],
   textSize: ['normal', 'large', 'larger'],
+  spacing: ['comfortable', 'compact'],
   journeySeconds: [10, 5, 30],
   mapType: ['simple', 'street', 'satellite'],
   singleKeys: [true, false],

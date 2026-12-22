@@ -89,6 +89,11 @@ export async function start(t: TestContext, env: Record<string, string> = {}, fl
   await page.waitForSelector('main.globe-page');
   return { app, page, family, userData, problems, button: (name) => page.getByRole('button', { name }) };
 }
+/** Types in one of the app's lists and takes the first match. */
+export async function pick(page: Page, name: string, text: string) {
+  await page.getByRole('combobox', { name }).fill(text);
+  await page.keyboard.press('Enter');
+}
 export async function openStory(r: Running, place = 'Little Marrow') {
   await r.page.getByRole('navigation').getByRole('button', { name: 'Timeline' }).click();
   await r.page.locator('button.row', { hasText: place }).click();

@@ -95,6 +95,8 @@ export function makeMap(
     }
   }
   map.on('zoom', () => type === 'simple' && closer(map));
+  // Better in a quiet moment than in the middle of the first flight, where it would show.
+  map.on('idle', () => type === 'simple' && closer(map, true));
   map.on('data', (e) => {
     if ('tile' in e && e.tile) failures = 0;
   });
@@ -285,7 +287,7 @@ class SitMap {
       let last = performance.now();
       const tick = (now: number) => {
         if (mine !== this.run) return ok();
-        if (now - last < 12) return requestAnimationFrame(tick); // 60 a second is plenty on faster screens
+        if (now - last < 6) return requestAnimationFrame(tick); // as smooth as the map, up to 120 a second
         // A long gap means the window was hidden; carry on from where it was.
         if (!this.held) spent += Math.min(100, now - last);
         last = now;

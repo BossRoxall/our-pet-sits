@@ -11,6 +11,28 @@
   font-size: 17px;
   --ui: Cabin, "Gill Sans", "Segoe UI", sans-serif;
   --read: Literata, Georgia, serif;
+
+  /* Heights and the space above and below things. "Compact" in Settings changes only these. */
+  --s1: 0.25rem;
+  --s2: 0.5rem;
+  --s3: 0.7rem;
+  --s4: 1rem;
+  --s5: 1.4rem;
+  --s6: 2rem;
+  --control: 2.6rem;
+  --control-small: 2.35rem;
+  --control-side: 1rem;
+}
+:root[data-spacing="compact"] {
+  --s1: 0.1rem;
+  --s2: 0.25rem;
+  --s3: 0.4rem;
+  --s4: 0.55rem;
+  --s5: 0.8rem;
+  --s6: 1.1rem;
+  --control: 2rem;
+  --control-small: 1.75rem;
+  --control-side: 0.8rem;
 }
 :root[data-text="large"] {
   font-size: 19.5px;
@@ -110,7 +132,7 @@ a {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.6rem 1.4rem;
+  padding: var(--s2) 1.4rem;
 }
 .bar .title,
 .bar nav button {
@@ -133,10 +155,10 @@ a {
   margin-right: auto;
 }
 .bar nav button {
-  padding: 0.45rem 1rem;
+  padding: 0 1rem;
   border-radius: 6px;
   font-weight: 600;
-  min-height: 2.6rem;
+  min-height: var(--control);
 }
 .bar nav button:hover,
 .bar .btn:hover {
@@ -155,8 +177,8 @@ a {
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  min-height: 2.75rem;
-  padding: 0.4rem 1.05rem;
+  min-height: var(--control);
+  padding: 0.1rem var(--control-side);
   border-radius: 6px;
   font-weight: 600;
   background: var(--sheet);
@@ -178,11 +200,11 @@ a {
   border-color: var(--accent-deep);
 }
 .btn.small {
-  min-height: 2.35rem;
-  padding: 0.25rem 0.75rem;
+  min-height: var(--control-small);
+  padding: 0 0.75rem;
 }
 .btn.square {
-  width: 2.75rem;
+  width: var(--control);
   padding: 0;
   flex: none;
 }
@@ -203,11 +225,7 @@ a {
   cursor: default;
   pointer-events: none;
 }
-.bar .btn.square {
-  width: 2.6rem;
-}
 .bar .btn {
-  min-height: 2.6rem;
   background: transparent;
   color: inherit;
   border-color: color-mix(in srgb, var(--on-bar) 65%, transparent);
@@ -231,7 +249,7 @@ a {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
-  margin-top: 1.3rem;
+  margin-top: var(--s5);
 }
 .seg-ctl {
   display: inline-flex;
@@ -242,8 +260,8 @@ a {
   background: var(--sheet);
 }
 .seg-ctl button {
-  padding: 0.4rem 0.9rem;
-  min-height: 2.5rem;
+  padding: 0 0.9rem;
+  min-height: calc(var(--control) - 3px);
   font-weight: 600;
 }
 .seg-ctl button + button {
@@ -267,15 +285,14 @@ a {
 input[type="text"],
 input[type="search"],
 input[type="date"],
-select,
 textarea {
   font: inherit;
   color: var(--ink);
   background: var(--sheet);
   border: 1.5px solid var(--edge);
   border-radius: 6px;
-  min-height: 2.75rem;
-  padding: 0.35rem 0.7rem;
+  min-height: var(--control);
+  padding: 0.1rem 0.7rem;
   max-width: 100%;
 }
 input::placeholder {
@@ -294,7 +311,7 @@ input[type="radio"] {
   display: flex;
   gap: 0.7rem;
   align-items: center;
-  padding: 0.4rem 0;
+  padding: var(--s1) 0;
 }
 
 main {
@@ -372,8 +389,8 @@ main.globe-page {
 .zoom button {
   display: grid;
   place-items: center;
-  width: 2.8rem;
-  height: 2.8rem;
+  width: var(--control);
+  height: var(--control);
   font-size: 1.5rem;
   text-align: center;
 }
@@ -394,7 +411,7 @@ main.globe-page {
 }
 .map-note {
   position: absolute;
-  top: 4.6rem;
+  top: calc(1.9rem + var(--control));
   right: 1.1rem;
   max-width: 22rem;
   background: var(--ink);
@@ -462,7 +479,7 @@ main.globe-page {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  padding: 0.75rem 1rem 0.6rem;
+  padding: calc(var(--s2) + 0.35rem) 1rem var(--s2);
 }
 .player .play {
   min-width: 11.4rem;
@@ -474,19 +491,21 @@ main.globe-page {
 .player .seg-ctl button {
   padding-inline: 0.7rem;
 }
-.countdown {
+.progress {
   position: absolute;
   inset: 0 0 auto;
   height: 0.35rem;
   background: var(--well);
 }
-.countdown i {
-  transform-origin: left;
+.progress i {
   display: block;
+  transform: scaleX(0);
+  transform-origin: left;
+  will-change: transform; /* a layer of its own, so the browser moves it without drawing it again */
   height: 100%;
   background: var(--accent);
 }
-.countdown.waiting i {
+.progress.waiting i {
   opacity: 0.55;
 }
 @container (max-width: 37em) {
@@ -524,9 +543,9 @@ main.globe-page {
   overflow: auto;
 }
 .card .body {
-  padding: 1.2rem 1.4rem;
+  padding: var(--s4) 1.4rem;
   display: grid;
-  gap: 0.7rem;
+  gap: var(--s3);
   align-content: start;
   flex: 1 0 auto;
 }
@@ -536,8 +555,8 @@ main.globe-page {
 .card .steps {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.55rem;
-  padding: 0.8rem 1.4rem 1rem;
+  gap: var(--s2);
+  padding: var(--s3) 1.4rem;
   position: sticky;
   bottom: 0;
   background: var(--sheet);
@@ -572,7 +591,7 @@ main.globe-page {
   border-top: 1px solid var(--line);
 }
 .pick button {
-  padding: 0.7rem 0;
+  padding: var(--s3) 0;
   border-bottom: 1px solid var(--line);
 }
 .pick button:hover strong {
@@ -638,7 +657,7 @@ main.globe-page {
   align-items: center;
   background: var(--paper);
   border-top: 1px solid var(--line);
-  padding: 0.6rem 1.4rem 0.5rem;
+  padding: var(--s2) 1.4rem;
 }
 .track {
   position: relative;
@@ -734,7 +753,7 @@ main.globe-page {
 .dates-side {
   position: relative;
   display: grid;
-  gap: 0.3rem;
+  gap: var(--s1);
   justify-items: end;
 }
 .months {
@@ -747,8 +766,80 @@ main.globe-page {
   align-items: center;
   gap: 0.4rem;
 }
-.month > span {
+.month > :is(span, label) {
   min-width: 2.4rem;
+}
+
+/* ---------- a list to choose from or type in ---------- */
+.combo {
+  position: relative;
+}
+.combo input {
+  width: 100%;
+}
+.combo:has(.combo-arrow) input {
+  padding-right: 2.1rem;
+}
+.combo-arrow {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 2.1rem;
+  display: grid;
+  place-items: center;
+  color: var(--soft);
+}
+.combo-arrow .icon {
+  width: 1em;
+  height: 1em;
+}
+.pick-month {
+  width: 9.2rem;
+}
+.pick-year {
+  width: 7.4rem;
+}
+.choices {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: var(--ink);
+  background: var(--sheet);
+  border: 1.5px solid var(--edge);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+}
+.choices [role="listbox"] {
+  max-height: inherit;
+  padding: 0.25rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.choices [role="listbox"]:empty {
+  display: none;
+}
+.choices [role="option"] {
+  padding: var(--s2) 0.6rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.choices [aria-selected="true"] {
+  background: var(--wash);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.choices .now {
+  font-weight: 700;
+}
+.choices small {
+  display: block;
+  font-size: 1rem;
+  color: var(--soft);
+}
+.choices p {
+  max-width: 22rem;
+  margin: 0;
+  padding: var(--s2) 0.6rem;
 }
 
 /* ---------- timeline ---------- */
@@ -768,8 +859,8 @@ main.timeline-page {
 .finder {
   grid-column: 1 / -1;
   display: grid;
-  gap: 0.6rem;
-  padding: 0.9rem 6.5rem 0.7rem 0;
+  gap: var(--s2);
+  padding: var(--s3) 6.5rem var(--s2) 0;
   background: var(--sheet);
   border-bottom: 1px solid var(--line);
 }
@@ -783,7 +874,7 @@ main.timeline-page {
 .find-box {
   flex: 1;
 }
-.find-row .btn {
+.find-row > .hang > .btn {
   min-height: 100%;
 }
 .found-row {
@@ -823,13 +914,20 @@ main.timeline-page {
   display: grid;
   grid-template-columns: 3rem 1fr;
   gap: 0.4rem;
-  border-top: 1px solid var(--line);
 }
 .rail-year > span {
+  position: relative;
   color: var(--soft);
   line-height: 1.2;
   padding-top: 0.15rem;
   text-align: right;
+}
+/* Drawn with the year, so that it moves with it under the lens. */
+.rail-year > span::before {
+  content: "";
+  position: absolute;
+  inset: 0 -2.5rem auto 0;
+  border-top: 1px solid var(--line);
 }
 .rail-year > .now {
   color: var(--link);
@@ -846,6 +944,7 @@ main.timeline-page {
   border-block: 1px solid transparent;
   background-clip: padding-box;
   max-height: 0.9rem;
+  transform-origin: left top;
 }
 .rail-months .sits {
   background-color: color-mix(in srgb, var(--sit) 55%, var(--paper));
@@ -854,12 +953,16 @@ main.timeline-page {
   width: 0.35rem;
   background-color: var(--edge);
 }
+.rail-months :is(.now, .over) {
+  background-clip: border-box;
+}
 .rail-months .now {
   background-color: var(--ink);
   box-shadow: 0 0 0 1.5px var(--ink);
 }
-.rail:hover .rail-months .sits:not(.now) {
+.rail-months .over:not(.now) {
   background-color: var(--sit);
+  box-shadow: 0 0 0 1.5px var(--sit);
 }
 .rail-tip {
   position: absolute;
@@ -887,7 +990,7 @@ main.timeline-page {
 }
 .find-box input {
   width: 100%;
-  min-height: 3.2rem;
+  min-height: calc(var(--control) + 0.3rem);
   font-size: 1.15rem;
   padding-left: 2.8rem;
 }
@@ -903,8 +1006,8 @@ main.timeline-page {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.4rem;
-  padding: 0.2rem 0.8rem;
+  min-height: var(--control-small);
+  padding: 0 0.8rem;
   border-radius: 1.2rem;
   background: var(--wash);
   font-weight: 600;
@@ -928,7 +1031,7 @@ main.timeline-page {
   z-index: 2;
   background: var(--paper);
   font-size: 2rem;
-  padding: 1rem 0 0.6rem;
+  padding: var(--s4) 0 var(--s2);
   border-bottom: 2px solid var(--ink);
 }
 .row {
@@ -936,7 +1039,7 @@ main.timeline-page {
   grid-template-columns: 10rem minmax(0, 1fr);
   gap: 1.6rem;
   width: 100%;
-  padding: 1.3rem 0;
+  padding: var(--s4) 0;
   border-bottom: 1px solid var(--line);
   content-visibility: auto;
   contain-intrinsic-size: auto 9rem;
@@ -961,7 +1064,7 @@ button.row:focus-visible {
   -webkit-line-clamp: 2;
   line-clamp: 2;
   display: -webkit-box;
-  margin-top: 0.5rem;
+  margin-top: var(--s1);
   max-width: 68ch;
 }
 .row .excerpt.found {
@@ -978,20 +1081,20 @@ mark {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 6px;
-  margin-top: 0.8rem;
+  margin-top: var(--s3);
 }
 .row .strip .ph {
   height: 6.8rem;
 }
 .row.Between {
-  padding: 0.9rem 0;
+  padding: var(--s3) 0;
 }
 .row.Between .place {
   font-size: 1.12rem;
   color: var(--trip);
 }
 .row.Home {
-  padding: 0.7rem 0;
+  padding: var(--s2) 0;
 }
 .row.Home .place {
   font-size: 1rem;
@@ -999,7 +1102,7 @@ mark {
   color: var(--soft);
 }
 .nothing {
-  padding: 3rem 0;
+  padding: var(--s6) 0;
   display: grid;
   gap: 1rem;
   justify-items: start;
@@ -1025,8 +1128,8 @@ main.story-page.side {
   display: grid;
   grid-template: "back turns" auto "views views" auto / 1fr auto;
   align-items: center;
-  gap: 0.5rem 1rem;
-  padding: 0.6rem 1.4rem;
+  gap: var(--s2) 1rem;
+  padding: var(--s2) 1.4rem;
 }
 .story-bar .back {
   grid-area: back;
@@ -1054,8 +1157,8 @@ main.story-page.side {
 .turn {
   width: 11rem;
   justify-content: flex-start;
-  line-height: 1.15;
-  padding-block: 0.25rem;
+  line-height: 1.1;
+  padding-block: 0;
 }
 .turn.right {
   justify-content: flex-end;
@@ -1078,15 +1181,15 @@ main.story-page.side {
 .chapter {
   max-width: 70rem;
   margin: 0 auto;
-  padding: 1.6rem 2rem 5rem;
+  padding: var(--s5) 2rem 5rem;
 }
 .story-page header {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.9rem 1.5rem;
-  padding-bottom: 1.5rem;
+  gap: var(--s3) 1.5rem;
+  padding-bottom: var(--s5);
 }
 .story-page header > div:first-child {
   display: grid;
@@ -1134,7 +1237,7 @@ main.story-page.side {
   color: var(--soft);
 }
 .words {
-  padding: 1.6rem 2rem 4rem;
+  padding: var(--s5) 2rem 4rem;
   border-right: 1px solid var(--line);
 }
 .side .photos {
@@ -1171,9 +1274,9 @@ main.story-page.side {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem 1.4rem;
-  margin: 2.4rem 0 0.4rem;
-  padding: 0.7rem 0;
+  gap: var(--s2) 1.4rem;
+  margin: var(--s6) 0 var(--s1);
+  padding: var(--s2) 0;
   position: sticky;
   top: 0;
   background: var(--paper);
@@ -1196,7 +1299,7 @@ main.story-page.side {
 .day h3 {
   font-size: 1.08rem;
   margin: 0;
-  padding: 1.3rem 0 0.6rem;
+  padding: var(--s4) 0 var(--s2);
 }
 .grid {
   display: grid;
@@ -1208,7 +1311,7 @@ main.story-page.side {
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
 }
 .pad {
-  padding: 1.4rem 0;
+  padding: var(--s5) 0;
 }
 .tile {
   position: relative;
@@ -1283,7 +1386,7 @@ dialog.viewer-dialog {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.8rem;
-  padding: 0.7rem 1.2rem;
+  padding: var(--s2) 1.2rem;
 }
 .viewer .top p {
   margin-right: auto;
@@ -1318,10 +1421,10 @@ dialog.viewer-dialog {
   background: transparent;
   border: 0;
 }
-.viewer .countdown {
+.viewer .progress {
   background: #2b3330;
 }
-.viewer .countdown i {
+.viewer .progress i {
   background: #fff;
 }
 .viewer .btn,
@@ -1358,7 +1461,7 @@ dialog.viewer-dialog {
 dialog {
   border: 1.5px solid var(--edge);
   border-radius: 10px;
-  padding: 1.6rem 1.8rem;
+  padding: var(--s5) 1.8rem;
   width: min(35rem, 92vw);
   max-height: 90vh;
   overflow: auto;
@@ -1374,12 +1477,12 @@ dialog::backdrop {
 .dialog-head {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 1rem;
-  margin-bottom: 0.7rem;
+  margin-bottom: var(--s2);
 }
 .dialog-head .btn {
-  margin: -0.5rem -0.7rem 0 0;
+  margin: 0 -0.7rem 0 0;
   border-color: transparent;
   background: transparent;
 }
@@ -1392,7 +1495,7 @@ dialog::backdrop {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.6rem;
-  margin-top: 1.3rem;
+  margin-top: var(--s5);
 }
 /* Hangs from the button that opened it. */
 .hang {
@@ -1407,9 +1510,9 @@ dialog::backdrop {
   background: var(--sheet);
   border: 1.5px solid var(--edge);
   border-radius: 10px;
-  padding: 1rem 1.2rem 1.2rem;
+  padding: var(--s3) 1.2rem var(--s4);
   display: grid;
-  gap: 0.8rem;
+  gap: var(--s3);
   justify-items: start;
   box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
 }
@@ -1423,7 +1526,7 @@ dialog::backdrop {
 .panel .months {
   flex-direction: column;
 }
-.panel .month > span {
+.panel .month > :is(span, label) {
   min-width: 4.2rem;
 }
 .dates-side .panel {
@@ -1432,16 +1535,16 @@ dialog::backdrop {
 }
 .help h3 {
   font-size: 1.1rem;
-  padding-top: 0.6rem;
+  padding-top: var(--s2);
 }
 .help dl {
-  margin: 0.3rem 0 0.9rem;
+  margin: var(--s1) 0 var(--s3);
 }
 .help dl > div {
   display: grid;
   grid-template-columns: 13rem 1fr;
   gap: 1rem;
-  padding: 0.45rem 0;
+  padding: var(--s2) 0;
   border-top: 1px solid var(--line);
 }
 .help dd {
@@ -1475,7 +1578,7 @@ dialog h2 {
   font-size: 1.6rem;
 }
 dialog p {
-  margin-bottom: 0.8rem;
+  margin-bottom: var(--s3);
 }
 dialog .check {
   align-items: flex-start;
@@ -1489,10 +1592,10 @@ dialog progress {
   accent-color: var(--accent);
 }
 .settings section {
-  padding: 0.9rem 0;
+  padding: var(--s3) 0;
   border-top: 1px solid var(--line);
   display: grid;
-  gap: 0.6rem;
+  gap: var(--s2);
   justify-items: start;
 }
 .settings section p {
@@ -1622,20 +1725,20 @@ dialog progress {
   gap: 0.8rem;
   background: var(--ink);
   color: var(--paper);
-  padding: 0.35rem 0.5rem 0.35rem 1.2rem;
+  padding: var(--s1) 0.5rem var(--s1) 1.2rem;
   border-radius: 10px;
 }
 .note .btn {
   background: transparent;
   color: inherit;
-  min-height: 2.4rem;
+  min-height: var(--control-small);
 }
 .note .btn:hover {
   background: color-mix(in srgb, var(--paper) 18%, transparent);
   border-color: var(--paper);
 }
 .note .btn.square {
-  width: 2.4rem;
+  width: var(--control-small);
   border-color: transparent;
 }
 .note :focus-visible {
@@ -1660,7 +1763,7 @@ dialog progress {
 }
 @media (max-width: 820px) {
   .bar-row {
-    padding: 0.6rem 0.9rem;
+    padding: var(--s2) 0.9rem;
   }
   main.globe-page {
     grid-template: minmax(12rem, 1fr) auto minmax(0, 38%) auto / 1fr;
@@ -1690,8 +1793,8 @@ dialog progress {
   }
   .ribbon {
     flex-wrap: wrap;
-    padding: 0.5rem 0.9rem;
-    gap: 0.6rem;
+    padding: var(--s2) 0.9rem;
+    gap: var(--s2);
   }
   .ribbon .track {
     order: -1;
@@ -1704,7 +1807,7 @@ dialog progress {
     padding: 0 0.9rem 3rem;
   }
   .chapter {
-    padding: 1rem 0.9rem 3rem;
+    padding: var(--s4) 0.9rem 3rem;
   }
   .row {
     grid-template-columns: 1fr;

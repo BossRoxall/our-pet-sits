@@ -35,7 +35,7 @@ test('the journey bar is under the map, never on it, and starting moves nothing'
     await button('Play the journey').waitFor();
     assert.deepEqual(await boxes(), before);
   }
-  assert.equal(await page.getByRole('progressbar', { name: /Time left/ }).count(), 1);
+  assert.equal(await page.getByRole('progressbar', { name: /Time at this stop/ }).count(), 1);
 });
 
 test('keys on the globe: arrows step, space plays and pauses, Escape stops', async (t) => {
@@ -290,9 +290,10 @@ test('timeline: the filters are in a panel, with a count and chips outside it', 
   const r = await start(t);
   const { page, button } = r;
   await toTimeline(r);
-  assert.equal(await page.locator('.timeline-page select').count(), 0, 'only the search box at first');
+  assert.equal(await page.locator('.timeline-page input').count(), 1, 'only the search box at first');
   await button('Filters').click();
-  await page.locator('.panel').getByLabel('Country').selectOption('USA');
+  // With so few countries they are buttons.
+  await page.getByRole('group', { name: 'Country' }).getByRole('button', { name: 'USA' }).click();
   await page.getByLabel('Has photos').check();
   await page.keyboard.press('Escape');
   await button('Filters 2 on').waitFor();
@@ -328,13 +329,49 @@ test('timeline: the date rail follows the list, and moves it', async (t) => {
   await page.keyboard.press('End');
   await at(/June 2030/);
   const box = (await rail.boundingBox())!;
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.13);
+  // What is pressed is what is drawn there.
+  const feb = (await page.locator('.rail-months i').nth(1).boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, feb.y + feb.height / 2);
   await at(/February 2030/);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.5, { steps: 6 });
   assert.equal(await page.locator('.rail-tip').textContent(), 'June 2030');
   await page.mouse.up();
   await at(/June 2030/);
+  // One month is lit, the one under the pointer. It and its neighbours grow, and nothing leaves the rail.
+  const marks = () =>
+    page.evaluate(() => {
+      const all = [...document.querySelectorAll('.rail-months i')];
+      const rail = document.querySelector('.rail')!.getBoundingClientRect();
+      const boxes = all.map((m) => m.getBoundingClientRect());
+      return {
+        lit: all.flatMap((m, i) => (m.classList.contains('over') ? [i] : [])),
+        tall: boxes.map((b) => b.height),
+        inside: boxes.every((b) => b.top >= rail.top && b.bottom <= rail.bottom && b.right <= innerWidth),
+        apart: boxes.every((b, i) => !i || b.top >= boxes[i - 1].bottom - 1),
+      };
+    });
+  // With the keyboard on the rail, the month it is at stays magnified.
+  await page.locator('#find').focus();
+  await page.mouse.move(300, 300);
+  await page.waitForTimeout(500);
+  const flat = await marks();
+  assert.deepEqual(flat.lit, []);
+  const spot = await page.locator('.rail-months i').nth(5).boundingBox();
+  await page.mouse.move(box.x + box.width / 2, spot!.y + spot!.height / 2);
+  await page.waitForTimeout(500);
+  const big = await marks();
+  assert.deepEqual(big.lit, [5]);
+  assert.ok(big.inside && big.apart, 'nothing is cut off and nothing overlaps');
+  assert.ok(big.tall[5] > flat.tall[5] * 1.5, `the one under the pointer grows: ${flat.tall[5]} to ${big.tall[5]}`);
+  assert.ok(big.tall[5] > big.tall[4] && big.tall[4] > big.tall[2], 'less further away');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.mouse.move(300, 300);
+  await page.mouse.move(box.x + box.width / 2, spot!.y + spot!.height / 2);
+  await page.waitForTimeout(400);
+  const calm = await marks();
+  assert.deepEqual([calm.lit, calm.tall], [[5], flat.tall], 'only lit when less motion is asked for');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   const list = (await page.locator('.scroller').boundingBox())!;
   assert.ok(list.x + list.width <= box.x, 'beside the list, and not on it');
   await page.locator('#find').fill('marrow');
@@ -400,4 +437,151 @@ test('without a map the rest of the app still works', async (t) => {
   await page.getByText('The map can’t be drawn on this computer').waitFor();
   await button('Save').click();
   await page.waitForSelector('main.story-page');
+});
+
+test('the journey line fills up, and its end is what moves the journey on', async (t) => {
+  const { page, button } = await start(t);
+  await button('5s').click();
+  await button('Play the journey').click();
+  const line = () =>
+    page.evaluate(() => {
+      const bar = document.querySelector('.progress i')!;
+      const a = bar.getAnimations()[0];
+      return {
+        full: new DOMMatrix(getComputedStyle(bar).transform).a,
+        state: a?.playState,
+        length: a?.effect?.getComputedTiming().duration,
+        name: document.querySelector('.card h2')!.textContent,
+      };
+    });
+  await page.waitForFunction(() => document.querySelector('.progress i')!.getAnimations()[0]?.playState === 'running');
+  const a = await line();
+  await page.waitForTimeout(400);
+  const b = await line();
+  assert.ok(b.full > a.full, 'from left to right');
+  // Changing the speed keeps the line where it is.
+  await button('30s').click();
+  const c = await line();
+  assert.equal(c.length, 30000);
+  assert.ok(Math.abs(c.full - b.full) < 0.06, `${b.full} then ${c.full}`);
+  await button('5s').click();
+  await page.locator('.card h2').hover();
+  assert.equal((await line()).state, 'paused', 'waits while the card is being read');
+  const held = await line();
+  await page.waitForTimeout(500);
+  assert.equal((await line()).full, held.full);
+  await page.locator('.bar .title').hover();
+  // The stop never changes before the line is full.
+  const end = await page.evaluate(
+    () =>
+      new Promise<{ full: number; name: string | null }>((ok) => {
+        const name = document.querySelector('.card h2')!.textContent;
+        let full = 0;
+        const look = () => {
+          const now = document.querySelector('.card h2')!.textContent;
+          if (now !== name) return ok({ full, name: now });
+          full = new DOMMatrix(getComputedStyle(document.querySelector('.progress i')!).transform).a;
+          requestAnimationFrame(look);
+        };
+        look();
+      }),
+  );
+  assert.equal(end.name, 'North Coast, Denbury');
+  assert.ok(end.full > 0.98, `full when it moved on: ${end.full}`);
+});
+
+test('lists can be typed in, and a wrong word puts the last choice back', async (t) => {
+  const r = await start(t);
+  const { page, button } = r;
+  await button('Choose dates').click();
+  const month = page.getByRole('combobox', { name: 'From, month' });
+  const year = page.getByRole('combobox', { name: 'From, year' });
+  const options = () => page.locator('.choices:popover-open [role="option"]').allTextContents();
+  await month.click();
+  assert.equal((await options()).length, 13, 'a click shows everything');
+  await page.keyboard.type('UA');
+  assert.deepEqual(await options(), ['January', 'February'], 'anywhere in the word, in any case');
+  await page.keyboard.press('ArrowDown');
+  const active = await month.getAttribute('aria-activedescendant');
+  assert.equal(await page.locator(`#${active}`).textContent(), 'February');
+  await page.keyboard.press('Enter');
+  assert.equal(await month.inputValue(), 'February');
+  assert.equal(await month.getAttribute('aria-expanded'), 'false');
+  await month.fill('xyz');
+  await page.locator('.choices p', { hasText: 'Nothing matches' }).waitFor();
+  await year.click();
+  assert.equal(await month.inputValue(), 'February', 'the last choice comes back');
+  await page.keyboard.type('30');
+  assert.deepEqual(await options(), ['2030']);
+  // Only one thing it can mean, so leaving takes it.
+  await page.keyboard.press('Tab');
+  assert.equal(await year.inputValue(), '2030');
+  await page.getByText('From February 2030').first().waitFor();
+  // Escape closes the list, and only then the panel.
+  await year.click();
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await options(), []);
+  assert.equal(await page.locator('.panel').count(), 1);
+  await year.fill('');
+  await month.click();
+  assert.equal(await year.inputValue(), '', 'clearing it means any');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.panel').count(), 0);
+
+  // In the form, a word that isn't in the list is kept.
+  await openStory(r);
+  await button('Edit').click();
+  const country = page.getByRole('combobox', { name: 'Country' });
+  await country.fill('Narnia');
+  await page.locator('.choices p', { hasText: 'kept as you typed it' }).waitFor();
+  await page.keyboard.press('Tab');
+  assert.equal(await country.inputValue(), 'Narnia');
+  await country.fill('scotland');
+  await page.keyboard.press('Tab');
+  assert.equal(await country.inputValue(), 'Scotland');
+  const kind = page.getByRole('combobox', { name: 'Kind' }).first();
+  await kind.fill('Axolotl');
+  await page.keyboard.press('Tab');
+  await button('Save').click();
+  await page.waitForSelector('main.story-page');
+  assert.match(r.family.csv(), /Scotland,"?Axolotl/);
+});
+
+test('compact spacing applies at once, is remembered, and keeps everything big enough to press', async (t) => {
+  const r = await start(t);
+  const { page, button } = r;
+  const height = (name: string) =>
+    button(name)
+      .first()
+      .evaluate((e) => e.getBoundingClientRect().height);
+  const words = () => page.evaluate(() => getComputedStyle(document.body).fontSize);
+  const small = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('button, [role="combobox"], [role="option"]')]
+        .filter((e) => e.checkVisibility())
+        .map((e) => ({ e, r: e.getBoundingClientRect() }))
+        .filter(({ r }) => r.width && (r.width < 24 || r.height < 24))
+        .map(({ e, r }) => `${e.className} ${e.textContent} ${r.width}x${r.height}`),
+    );
+  const [tall, text] = [await height('Play the journey'), await words()];
+  assert.ok(tall >= 44, `${tall} high`);
+  await button('Settings').click();
+  await page.getByRole('group', { name: 'Spacing' }).getByRole('button', { name: 'Compact' }).click();
+  await page.keyboard.press('Escape');
+  assert.ok((await height('Play the journey')) < tall - 8);
+  assert.equal(await words(), text);
+  await page.reload();
+  await page.waitForSelector('main.globe-page');
+  assert.ok((await height('Play the journey')) < tall - 8, 'remembered');
+  assert.deepEqual(await small(), []);
+  await button('Choose dates').click();
+  await page.getByRole('combobox', { name: 'From, month' }).click();
+  assert.deepEqual(await small(), []);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await openStory(r);
+  assert.deepEqual(await small(), []);
+  await button('Edit').click();
+  assert.deepEqual(await small(), []);
 });

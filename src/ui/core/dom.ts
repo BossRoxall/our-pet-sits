@@ -25,6 +25,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 const PATHS = {
   left: 'M15 5l-7 7 7 7',
   right: 'M9 5l7 7-7 7',
+  down: 'M6 9l6 6 6-6',
   pause: 'M8 5v14M16 5v14',
   play: 'M7 4.5v15l12-7.5z',
   close: 'M6 6l12 12M18 6L6 18',

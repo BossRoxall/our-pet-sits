@@ -2,7 +2,7 @@
   position: absolute;
   right: 0.5rem;
   top: 0.5rem;
-  min-height: 2.3rem;
+  min-height: var(--control-small);
   padding: 0 0.85rem;
   border-radius: 1.2rem;
   font-weight: 600;
@@ -26,7 +26,7 @@
 }
 .viewer .tick {
   position: static;
-  min-height: 2.75rem;
+  min-height: var(--control);
   border-radius: 6px;
 }
 .viewer .tick[aria-pressed="true"] {
@@ -37,17 +37,17 @@
 .entry-form {
   max-width: 56rem;
   margin: 0 auto;
-  padding: 1.6rem 2rem 0;
+  padding: var(--s5) 2rem 0;
 }
 .entry-form h1 {
   font-size: 2.3rem;
-  padding-bottom: 0.6rem;
+  padding-bottom: var(--s2);
 }
 .entry-form section {
-  padding: 1.4rem 0;
+  padding: var(--s4) 0;
   border-top: 1px solid var(--line);
   display: grid;
-  gap: 0.9rem;
+  gap: var(--s3);
   justify-items: start;
 }
 .entry-form h2 {
@@ -62,12 +62,12 @@
 .fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: 1rem;
+  gap: var(--s3) 1rem;
   width: 100%;
 }
 .field {
   display: grid;
-  gap: 0.3rem;
+  gap: var(--s1);
   align-content: start;
 }
 .field label {
@@ -78,37 +78,6 @@
 }
 .wide-field {
   grid-column: span 2;
-}
-.combo {
-  position: relative;
-}
-.suggestions {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 5;
-  background: var(--sheet);
-  border: 1.5px solid var(--edge);
-  border-radius: 6px;
-  max-height: 22rem;
-  overflow: auto;
-}
-.suggestions > div {
-  padding: 0.55rem 0.8rem;
-  cursor: pointer;
-  border-bottom: 1px solid var(--line);
-}
-.suggestions > div:hover,
-.suggestions [aria-selected="true"] {
-  background: var(--wash);
-}
-.suggestions span {
-  display: block;
-  color: var(--soft);
-}
-.suggestions p {
-  padding: 0.8rem;
 }
 .pin-map {
   width: 100%;
@@ -135,32 +104,32 @@
 }
 .pets-box {
   display: grid;
-  gap: 0.8rem;
+  gap: var(--s3);
   width: 100%;
 }
 .pet-row {
   display: grid;
   grid-template-columns: 12rem 1fr 1fr auto;
-  gap: 0.8rem;
+  gap: var(--s2) 0.8rem;
   align-items: end;
 }
 .pet-row.whole {
   grid-template-columns: 1fr auto;
 }
-.pet-row label {
+.pet-row > :is(label, .pet-kind) {
   display: grid;
   gap: 0.25rem;
   min-width: 0;
 }
-.pet-row label > span {
+.pet-row label > span,
+.pet-kind label {
   color: var(--soft);
 }
-.pet-row input,
-.pet-row select {
+.pet-row input {
   width: 100%;
 }
 .pet-row .btn {
-  min-height: 2.75rem;
+  min-height: var(--control);
 }
 .story-editor {
   width: 100%;
@@ -179,14 +148,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.2rem;
-  padding: 0.35rem;
+  padding: var(--s1);
   background: var(--sheet);
   border-bottom: 1px solid var(--line);
   border-radius: 6px 6px 0 0;
 }
 .story-tools > i {
   width: 1px;
-  height: 1.8rem;
+  height: 1.5rem;
   margin: 0 0.4rem;
   background: var(--line);
 }
@@ -201,7 +170,7 @@
   min-height: 18rem;
   max-width: none;
   align-content: start;
-  padding: 1rem 1.2rem;
+  padding: var(--s4) 1.2rem;
   white-space: pre-wrap;
   outline: none;
 }
@@ -218,7 +187,7 @@
   justify-content: center;
   gap: 0.5rem 1rem;
   width: 100%;
-  padding: 1.6rem;
+  padding: var(--s4);
   border: 2px dashed var(--edge);
   border-radius: 8px;
 }
@@ -275,7 +244,7 @@ label.bin {
   align-items: center;
   justify-content: flex-end;
   gap: 0.7rem;
-  padding: 1rem 0 1.2rem;
+  padding: var(--s3) 0;
   background: var(--paper);
   border-top: 2px solid var(--ink);
   z-index: 4;
@@ -337,7 +306,7 @@ dialog.duplicates:not([open]) {
   min-height: 0;
 }
 .dupe-set {
-  padding: 0.9rem 0 1.2rem;
+  padding: var(--s3) 0 var(--s4);
   border-top: 1px solid var(--line);
 }
 .dupes {

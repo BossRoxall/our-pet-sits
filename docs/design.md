@@ -19,7 +19,7 @@ This page has the rules the app follows and the review they came from. When a sc
 - In a dialog or a form, actions are at the bottom right. The filled one is last and Cancel is on its left.
 - A button that removes something says what it removes ("Move 3 photos to the Trash"), uses the warning colour, and is never next to Save.
 - A button that can't be used now is dimmed in place, so that the others don't move.
-- Every target is at least 40 pixels tall. The exceptions are the date handles, which are 25 wide and also work from the keyboard and from the Dates panel.
+- With Comfortable spacing the main buttons are at least 44 pixels tall and the small ones 40. With Compact, nothing is under 24, the least that WCAG 2.2 AA allows. The date handles are 25 wide and also work from the keyboard and from the Dates panel.
 
 ### Icons and words
 
@@ -37,6 +37,14 @@ There are two kinds, both made in `src/ui/core/overlay.ts`. Nothing else may ope
 - Choices in Settings and in panels apply as they are made, so there is no Done or Apply.
 - If closing would lose work, ask first, and make keeping the work the filled button.
 
+### Choosing from a list
+
+- Three choices or fewer are a row of buttons, so that all of them can be seen. Dates are the exception, because the list of years grows.
+- More than three are a list that can be typed in, made in `src/ui/core/combo.ts`. It follows the ARIA combobox pattern. There are no `<select>` elements.
+- A click shows the whole list. Typing keeps what has those letters anywhere in it, so "25" leaves 2025. The first match is ready for Enter.
+- On leaving, what was typed is taken if it can only mean one thing. Otherwise the last choice comes back.
+- Where any words will do (country, kind of pet, town), new ones are kept as typed.
+
 ### Keys
 
 - Every shortcut is a line in a table handled by `src/ui/core/keys.ts`. The `?` panel is drawn from the same table.
@@ -50,10 +58,13 @@ Everything is in `rem`, so the text size in Settings scales all of it. The root 
 
 | Scale | Steps |
 | --- | --- |
-| Space | 0.25, 0.5, 0.75, 1, 1.5, 2, 3 for anything new. Older rules sit between some of these |
+| Space above and below | `--s1` to `--s6`: 0.25, 0.5, 0.7, 1, 1.4, 2. Compact: 0.1, 0.25, 0.4, 0.55, 0.8, 1.1 |
+| Controls | `--control` 2.6 and `--control-small` 2.35 high. Compact: 2 and 1.75 |
 | Text | 1 for everything read, 1.15 lead, 1.45 section, 1.8 card and dialog, 2.6 page |
 | Corners | 6px controls, 10px dialogs and panels, round for chips and dots |
 | Lines | 1px divides, 1.5px outlines a control |
+
+Spacing in Settings changes those variables and nothing else, so a height or a space above or below something has to use one of them.
 
 Cabin is for the interface and Literata for the family's own words. Nothing is smaller than 1rem except map credits and the place under Previous and Next.
 
@@ -72,7 +83,9 @@ Colours come from the theme (`src/shared/themes.ts`), never from a page. Text is
 
 - Only the journey moves by itself, and only after Play. It can always be paused.
 - Opening something never moves what was already on the page.
-- With "Reduce motion" on, the map jumps and nothing slides.
+- With "Reduce motion" on, the map jumps and nothing slides. The journey's line goes up once a second, and the date rail lights a month without magnifying it.
+- Anything that shows time passing is one browser animation of `transform`, and its end is what starts the next thing. A timer that moves it in steps looks rough and can drift from what it is counting.
+- The date rail magnifies like the Dock (`src/ui/core/lens.ts`). The point under the pointer never moves, so what is pressed is what is seen there.
 
 ## Review, December 2026
 
@@ -132,6 +145,24 @@ Three things were behind it:
 - The window opened every full-size photo to make its small version. macOS makes them now.
 
 About 400 MB comes and goes while the map is moving. It appears with an empty map too, so it belongs to Chromium's animation buffers, and most of it is given back a few seconds after each move. That is why the journey has hardly changed. Sharpness, the number of map tiles kept, the detail of the coastline and the canvas with the pins made little or no difference.
+
+### Smoothness
+
+Gaps between frames in milliseconds, on a 120 Hz screen, where 8.3 is every frame. Version 0.3 is on the left.
+
+| | 0.3 | 0.4 |
+| --- | --- | --- |
+| The journey's line moves every | 100 | 8.3 |
+| First flight to a place, longest gap | 92 to 131 | 21 |
+| Later flights, longest gap | 9 | 10 |
+| Slideshow, longest gap | 66 | 11 |
+| Vehicle moves every | 16.7 | 8.3 |
+
+The first flight waited for the finer coastline, which is now fetched in the first quiet moment. That uses about 80 MB earlier than before. The slideshow waited for each photo to be decoded after it was put on the page, and now it is decoded before.
+
+### Shared copies
+
+A page opened from the disk has no origin, so browsers treat it and its own worker as strangers. In 0.2 and 0.3 the worker was given the coastline as a `blob:` address, which Chrome and Safari both refuse, so the Simple map had no land in a shared copy. The shapes are now handed over whole. Electron allows such things for files, which is how it was missed: anything about a shared copy has to be tested in a real browser.
 
 ### Left for later
 

@@ -28,7 +28,7 @@ PETSITS_DIR=/tmp/PetSits npx electron . --user-data-dir=/tmp/petsits-settings
 | --- | --- |
 | `npm start` | builds and opens the app |
 | `npm test` | unit tests, on invented families in temporary folders |
-| `npm run test:e2e` | builds, then drives the real app, also on invented data |
+| `npm run test:e2e` | builds, then drives the real app, also on invented data. Needs Google Chrome, to open a shared copy the way a friend would |
 | `npm run lint`, `npm run format` | Biome |
 | `npm run typecheck` | TypeScript |
 | `npm run check` | all of the above |
