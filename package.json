@@ -15,14 +15,17 @@
     "start": "npm run build && electron .",
     "lint": "biome check",
     "format": "biome check --write",
-    "typecheck": "tsc",
+    "typecheck": "tsc && tsc -p site",
     "test": "node --test \"test/unit/*.test.ts\"",
+    "test:site": "node --test \"test/site/*.test.ts\"",
     "test:e2e": "npm run build && node --test \"test/e2e/*.test.ts\"",
-    "check": "npm run lint && npm run typecheck && npm test && npm run test:e2e",
+    "site:setup": "node scripts/site-setup.mjs",
+    "check": "npm run lint && npm run typecheck && npm test && npm run test:site && npm run test:e2e",
     "package": "node scripts/package.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@electron/packager": "^20.3.1",
     "@fontsource/cabin": "^5.3.1",
     "@fontsource/literata": "^5.3.1",
@@ -49,6 +52,7 @@
     "topojson-client": "^3.1.0",
     "typescript": "^7.1.2",
     "us-atlas": "^3.0.1",
-    "world-atlas": "^2.0.2"
+    "world-atlas": "^2.0.2",
+    "wrangler": "^4.177.0"
   }
 }

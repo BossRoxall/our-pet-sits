@@ -18,3 +18,7 @@ places.json
 
 .DS_Store
 *.log
+
+# the web site running on this computer
+.wrangler/
+.dev.vars*

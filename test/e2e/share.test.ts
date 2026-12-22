@@ -76,6 +76,7 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   await say(3, 'Pip on the lawn', 'garden');
   await say(0, 'Kept to ourselves', 'ourowntag');
   await button('Make a copy to share').click();
+  await page.getByLabel(/isn’t over yet/).uncheck(); // the invented family lives in the future
   await button('Make the copy').click();
   await page.getByText('Your copy is ready').waitFor({ timeout: 20000 });
   await button('Done').click();
