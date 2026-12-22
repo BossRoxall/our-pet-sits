@@ -4,15 +4,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { parse, serialize } from '../../src/main/csv.ts';
 import { readLibrary } from '../../src/main/library.ts';
-import {
-  addPhotos,
-  compareFiles,
-  removeEntry,
-  saveEntry,
-  takenAt,
-  trashPhotos,
-  writeSafely,
-} from '../../src/main/save.ts';
+import { writeSafely } from '../../src/main/safely.ts';
+import { addPhotos, compareFiles, removeEntry, saveEntry, takenAt, trashPhotos } from '../../src/main/save.ts';
 import type { OwnedEntry, SaveResult } from '../../src/shared/types.ts';
 import { CSV, F1, F2, makeFamily } from './family.ts';
 

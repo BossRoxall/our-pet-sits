@@ -4,7 +4,28 @@ export type Vehicle = 'Car' | 'Plane' | 'Train' | 'Ferry';
 export type Point = [number, number];
 export type MediaFolder = 'All images' | 'Selected images';
 
-export interface MediaItem {
+/** What someone has said about a photo. */
+export interface PhotoDetails {
+  caption?: string;
+  tags?: string[];
+  /** Ids of the pets in it. */
+  pets?: string[];
+  /** Ids of the pets it was chosen to stand for on the Pets page. */
+  cardFor?: string[];
+}
+/** Only what is to change. Lists are added to and taken from, so two changes can't undo each other. */
+export interface PhotoChange {
+  caption?: string;
+  /** The caption as it was when someone started to change it. */
+  captionWas?: string;
+  addTags?: string[];
+  removeTags?: string[];
+  addPets?: string[];
+  removePets?: string[];
+  addCard?: string[];
+  removeCard?: string[];
+}
+export interface MediaItem extends PhotoDetails {
   name: string;
   kind: 'photo' | 'video';
   day: string | null;
@@ -15,6 +36,31 @@ export interface MediaItem {
   file?: string;
   thumb?: string;
 }
+
+/** A pet at one sit. */
+export interface Here {
+  id: string;
+  type: string;
+  name: string;
+  breed: string;
+  /** More than one where they have no names. 0 is "some". */
+  count: number;
+}
+/** A line of Pets.json. */
+export interface PetRecord {
+  id: string;
+  type: string;
+  name: string;
+  breed?: string;
+  /** Someone said these two are one pet. */
+  sameAs?: string;
+  /** Someone said they aren't, so the app doesn't ask again. */
+  notSameAs?: string[];
+}
+/** What a change to photos came to. */
+export type DetailsResult =
+  | { photos: Record<string, PhotoDetails>; ids: Record<string, string>; pets: PetRecord[]; conflict?: undefined }
+  | { conflict: { name: string; caption: string } };
 
 /** Identifies a line of timeline.csv, and shows later whether it has changed. */
 export interface RowKey {
@@ -35,6 +81,8 @@ export interface Entry {
   /** As in the file. See shared/story.ts for reading it. */
   story: string;
   media: MediaItem[];
+  /** The pets column, one pet at a time. */
+  who: Here[];
 }
 
 /** What the family's own app also knows. None of this goes in a shared copy. */
@@ -102,11 +150,13 @@ export interface Prefs {
 }
 
 export type LoadResult =
-  { ok: true; entries: OwnedEntry[] } | { ok: false; reason: 'missing' | 'permission' | 'error'; message?: string };
+  | { ok: true; entries: OwnedEntry[]; pets: PetRecord[]; problems: string[] }
+  | { ok: false; reason: 'missing' | 'permission' | 'error'; message?: string };
 
 export interface ShareData {
   made: string;
   entries: Entry[];
+  pets?: PetRecord[];
 }
 
 /** What the window may ask the app to do. Shared copies have none of this. */
@@ -125,6 +175,13 @@ export interface Api {
   undoDelete(): Promise<boolean>;
   addPhotos(folder: string, files: File[]): Promise<{ added: string[]; failed: Failure[] }>;
   trashPhotos(folder: string, names: string[], keeper?: string): Promise<{ done: string[]; failed: Failure[] }>;
+  changePhotos(folder: string, names: string[], change: PhotoChange): Promise<DetailsResult>;
+  /** Renames a tag everywhere, joining it to one that is already called that. Null takes it off every photo. */
+  changeTag(tag: string, to: string | null): Promise<number>;
+  /** These are one pet, or they aren't. */
+  samePets(ids: string[], same: boolean): Promise<void>;
+  /** The pet at this sit is a different one after all. */
+  splitPet(id: string, entry: string): Promise<void>;
   compareFiles(folder: string): Promise<Comparison>;
   findPlaces(text: string): Promise<Place[]>;
   setUnsaved(unsaved: boolean): void;

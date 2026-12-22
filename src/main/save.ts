@@ -15,9 +15,11 @@ import type {
   SaveResult,
   Was,
 } from '../shared/types.ts';
+import * as D from './change-details.ts';
 import * as C from './csv.ts';
 import type { Library } from './library.ts';
 import * as L from './library.ts';
+import { backup, oneAtATime, read, two, writeSafely } from './safely.ts';
 
 export const COLUMNS = [
   'Order',
@@ -46,51 +48,6 @@ const COLUMN: Record<FieldName, string> = {
   lng: 'Longitude',
 };
 
-let last: Promise<unknown> = Promise.resolve();
-/** One change at a time, so two quick presses can't cross. */
-const oneAtATime =
-  <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
-  (...args: A): Promise<R> => {
-    const run = last.then(() => fn(...args));
-    last = run.catch(() => {});
-    return run;
-  };
-
-let writes = 0;
-export async function writeSafely(file: string, data: string | Uint8Array) {
-  // The count keeps two writes of one file in the same instant apart.
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}-${Date.now()}-${++writes}.tmp`);
-  try {
-    const h = await fsp.open(tmp, 'wx');
-    try {
-      await h.writeFile(data);
-      await h.sync();
-    } finally {
-      await h.close();
-    }
-    await fsp.rename(tmp, file);
-  } catch (e) {
-    await fsp.rm(tmp, { force: true }); // only ever the temporary file made just above
-    throw e;
-  }
-}
-
-const two = (n: number) => String(n).padStart(2, '0');
-async function backup(root: string, files: [string, Uint8Array][]) {
-  const d = new Date();
-  const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
-  let dir = path.join(root, 'Backups', stamp);
-  for (let n = 2; await L.exists(dir); n++) dir = path.join(root, 'Backups', `${stamp} (${n})`);
-  await fsp.mkdir(dir, { recursive: true });
-  for (const [name, data] of files) await fsp.writeFile(path.join(dir, name), data, { flag: 'wx' });
-  return dir;
-}
-
-const read = (p: string): Promise<Buffer | null> =>
-  fsp.readFile(p).catch((e) => {
-    if (e.code === 'ENOENT') return null;
-    throw e;
-  });
 const sameFile = async (a: string, b: string) => {
   const [x, y] = await Promise.all([fsp.stat(a), fsp.stat(b).catch(() => null)]);
   return !!y && x.ino === y.ino && x.dev === y.dev;
@@ -276,6 +233,8 @@ async function saveOne(library: Library, { was, fields, story, needsFolder }: Sa
     throw e;
   }
   if (dir && !oldDir) await fsp.mkdir(path.join(dir, L.ALL), { recursive: true });
+  // The entry is saved by now, so a pet's link that can't be brought up to date isn't a reason to say it isn't.
+  if (folder && fields.pets !== undefined) await D.relink(library, folder, fields.pets).catch(() => {});
   return { folder };
 }
 
@@ -432,6 +391,7 @@ async function trashAll(
       const chosen = L.mediaPath(library, folder, L.SELECTED, name);
       const isChosen = await L.exists(chosen);
       if (keeper && isChosen) await L.setSelected(library, folder, keeper, true);
+      if (keeper) await D.joinPhotos(library, folder, keeper, name);
       if (await L.exists(all)) await trash(all);
       if (isChosen) await trash(chosen);
       done.push(name);

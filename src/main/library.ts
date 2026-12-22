@@ -6,8 +6,10 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { dateReader, parseFolder } from '../shared/names.ts';
-import type { EntryType, MediaFolder, MediaItem, OwnedEntry, Point } from '../shared/types.ts';
+import type { EntryType, MediaFolder, MediaItem, OwnedEntry, PetRecord, Point } from '../shared/types.ts';
+import { follow, identify } from '../shared/who.ts';
 import * as C from './csv.ts';
+import * as D from './details.ts';
 
 export interface Library {
   root: string;
@@ -95,7 +97,7 @@ async function listMedia(dir: string) {
   }
 }
 
-async function readMedia(dir: string): Promise<MediaItem[]> {
+export async function readMedia(dir: string): Promise<MediaItem[]> {
   const [all, selected] = await Promise.all([listMedia(path.join(dir, ALL)), listMedia(path.join(dir, SELECTED))]);
   const chosen = new Set(selected);
   const inAll = new Set(all);
@@ -133,7 +135,14 @@ export async function readPlaces(root: string): Promise<Record<string, Point>> {
   }
 }
 
-export async function readLibrary(root: string): Promise<{ library: Library; entries: OwnedEntry[] } | null> {
+export interface Read {
+  library: Library;
+  entries: OwnedEntry[];
+  pets: PetRecord[];
+  /** Files that couldn't be read. Everything else still is. */
+  problems: string[];
+}
+export async function readLibrary(root: string): Promise<Read | null> {
   const timeline = findTimeline(root);
   if (!timeline) return null;
   const library = { root, timeline };
@@ -147,7 +156,7 @@ export async function readLibrary(root: string): Promise<{ library: Library; ent
   const rows = file ? (await readList(await fsp.readFile(file))).rows : [];
   const places = await readPlaces(root);
   const used = new Set<string>();
-  type Listed = Omit<OwnedEntry, 'id' | 'story' | 'storyHash' | 'media'>;
+  type Listed = Omit<OwnedEntry, 'id' | 'story' | 'storyHash' | 'media' | 'who'>;
   const listed: Listed[] = rows.map(({ i, raw, v, start, end }) => {
     // If someone tidied a folder's name, its dates still identify it.
     const folder = v.Folder ? byName.get(v.Folder.normalize('NFC')) || byDates.get(`${start} to ${end}`) || null : null;
@@ -184,6 +193,17 @@ export async function readLibrary(root: string): Promise<{ library: Library; ent
   }
   listed.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
 
+  const problems: string[] = [];
+  const opened = async (at: string) =>
+    D.open(at).catch((e: Error) => {
+      problems.push(e.message);
+      return null;
+    });
+  const petsFile = await opened(path.join(root, D.PETS));
+  const pets = petsFile ? D.recordsIn(petsFile) : [];
+  const known = new Map(pets.map((p) => [p.id, p]));
+  const same = (ids: string[]) => [...new Set(ids.map((id) => follow(id, known)))];
+
   const entries = await Promise.all(
     listed.map(async (c): Promise<OwnedEntry> => {
       const entry: OwnedEntry = {
@@ -192,10 +212,24 @@ export async function readLibrary(root: string): Promise<{ library: Library; ent
         story: '',
         storyHash: null,
         media: [],
+        who: [],
       };
-      if (!c.folder) return entry;
+      if (!c.folder) {
+        entry.who = identify(c.petsRaw, [], entry.id);
+        return entry;
+      }
       const dir = path.join(timeline, c.folder);
       entry.media = await readMedia(dir);
+      const details = await opened(path.join(dir, D.DETAILS));
+      if (details) await D.apply(details, entry.media, (m) => path.join(dir, m.from, m.name));
+      entry.who = identify(c.petsRaw, details ? D.linksIn(details) : [], entry.id).map((h) => ({
+        ...h,
+        id: follow(h.id, known),
+      }));
+      for (const m of entry.media) {
+        if (m.pets) m.pets = same(m.pets);
+        if (m.cardFor) m.cardFor = same(m.cardFor);
+      }
       try {
         const buf = await fsp.readFile(path.join(dir, STORY));
         entry.story = decodeText(buf);
@@ -206,7 +240,7 @@ export async function readLibrary(root: string): Promise<{ library: Library; ent
       return entry;
     }),
   );
-  return { library, entries };
+  return { library, entries, pets, problems };
 }
 
 /** Resolve a folder in the timeline, refusing anything that would leave it. */

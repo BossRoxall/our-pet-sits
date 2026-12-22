@@ -23,6 +23,7 @@ const entry = (part: Partial<Entry> = {}): Entry => ({
   at: null,
   story: 'We walked to the lighthouse in Whitby. The washing blew away.',
   media: [],
+  who: [],
   ...part,
 });
 const finds = (text: string, part?: Partial<Entry>) => !!matches(entry(part), { ...NO_FILTERS, text });
@@ -131,6 +132,29 @@ test('a shared copy has only what is listed', () => {
   assert.doesNotMatch(JSON.stringify(out), /Private|private|secret|other|raw|lighthouse|storyHash|51\.123/);
   assert.equal(out.entries[0].media.length, 1);
   assert.equal(shareData([e, entry()], files, { only: false, stories: true }).entries.length, 2);
+
+  // Captions, tags and pets go with the photos that are in it, and with no others.
+  const [yes, no] = e.media;
+  Object.assign(yes, {
+    caption: 'At the gate',
+    tags: ['mud'],
+    pets: ['new:Private folder|dog|pip|0', 'pet-1'],
+    cardFor: ['pet-1'],
+  });
+  Object.assign(no, { caption: 'Hidden words', tags: ['hidden'], pets: ['pet-2'] });
+  e.who = [{ id: 'new:Private folder|dog|pip|0', type: 'Dog', name: 'Pip', breed: '', count: 1 }];
+  const records = ['1', '2'].map((n) => ({ id: `pet-${n}`, type: 'Cat', name: `Cat ${n}`, vet: 'secret' }));
+  const copy = shareData([e, entry()], files, { only: true, stories: true }, records);
+  assert.doesNotMatch(JSON.stringify(copy), /Private|[Hh]idden|secret|Cat 2|pet-|new:/);
+  assert.deepEqual(copy.pets, [
+    { id: 'p1', type: 'Dog', name: 'Pip', breed: '' },
+    { id: 'p2', type: 'Cat', name: 'Cat 1', breed: '' },
+  ]);
+  const [shown] = copy.entries[0].media;
+  assert.deepEqual(
+    [shown.caption, shown.tags, shown.pets, shown.cardFor],
+    ['At the gate', ['mud'], ['p1', 'p2'], ['p2']],
+  );
 });
 
 test('settings that make no sense fall back to the usual ones', () => {

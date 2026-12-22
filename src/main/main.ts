@@ -18,10 +18,12 @@ import {
 import { readPrefs } from '../shared/prefs.ts';
 import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
-import type { LoadResult, SaveRequest, ShareData, Was } from '../shared/types.ts';
+import type { LoadResult, PhotoChange, SaveRequest, ShareData, Was } from '../shared/types.ts';
+import * as details from './change-details.ts';
 import { heicToJpeg } from './heic.ts';
 import * as L from './library.ts';
 import { findPlaces } from './places.ts';
+import { writeSafely } from './safely.ts';
 import * as save from './save.ts';
 import * as settings from './settings.ts';
 import * as share from './share.ts';
@@ -58,7 +60,9 @@ async function load(): Promise<LoadResult> {
   try {
     const r = await L.readLibrary(settings.getRoot());
     library = r && r.library;
-    return r ? { ok: true, entries: r.entries.filter((e) => !isGoing(e)) } : { ok: false, reason: 'missing' };
+    return r
+      ? { ok: true, entries: r.entries.filter((e) => !isGoing(e)), pets: r.pets, problems: r.problems }
+      : { ok: false, reason: 'missing' };
   } catch (e) {
     const { code, message } = e as NodeJS.ErrnoException;
     return { ok: false, reason: code === 'EPERM' || code === 'EACCES' ? 'permission' : 'error', message };
@@ -116,7 +120,7 @@ async function viewable(file: string) {
     const work = async () => {
       const jpeg = await heicToJpeg(await fsp.readFile(file));
       await fsp.mkdir(path.dirname(out), { recursive: true });
-      await save.writeSafely(out, jpeg);
+      await writeSafely(out, jpeg);
     };
     converting.set(
       out,
@@ -150,7 +154,7 @@ async function thumb(file: string) {
         const jpeg = picture.toJPEG(82);
         if (!jpeg.length) return;
         await fsp.mkdir(path.dirname(out), { recursive: true });
-        await save.writeSafely(out, jpeg);
+        await writeSafely(out, jpeg);
       } catch {
         // The window will try.
       } finally {
@@ -224,7 +228,7 @@ ipcMain.handle('set-selected', (_e, folder: string, name: string, on: boolean) =
 ipcMain.handle('save-thumb', async (_e, folder: string, sub: string, name: string, bytes: Uint8Array) => {
   const out = await cached('thumbs', L.mediaPath(lib(), folder, sub, name));
   await fsp.mkdir(path.dirname(out), { recursive: true });
-  await save.writeSafely(out, bytes);
+  await writeSafely(out, bytes);
 });
 ipcMain.handle('show-folder', (_e, folder: string) => shell.openPath(L.entryDir(lib(), folder)));
 ipcMain.handle('save-entry', async (_e, request: SaveRequest) => {
@@ -235,6 +239,12 @@ ipcMain.handle('add-photos', (_e, folder: string, files: string[]) => save.addPh
 ipcMain.handle('trash-photos', (_e, folder: string, names: string[], keeper?: string) =>
   save.trashPhotos(lib(), folder, names, (f) => shell.trashItem(f), keeper),
 );
+ipcMain.handle('change-photos', (_e, folder: string, names: string[], change: PhotoChange) =>
+  details.changePhotos(lib(), folder, names, change),
+);
+ipcMain.handle('change-tag', (_e, tag: string, to: string | null) => details.changeTag(lib(), tag, to));
+ipcMain.handle('same-pets', (_e, ids: string[], same: boolean) => details.samePets(lib(), ids, same));
+ipcMain.handle('split-pet', (_e, id: string, entry: string) => details.splitPet(lib(), id, entry));
 ipcMain.handle('compare-files', (_e, folder: string) => save.compareFiles(lib(), folder));
 ipcMain.handle('find-places', (_e, text: string) => findPlaces(String(text)));
 ipcMain.on('unsaved', (_e, value: boolean) => {

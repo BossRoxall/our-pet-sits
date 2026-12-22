@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
 import type { Prefs } from '../shared/types.ts';
-import { writeSafely } from './save.ts';
+import { writeSafely } from './safely.ts';
 
 interface Saved {
   root?: string;

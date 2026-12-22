@@ -23,6 +23,10 @@ const api: Api = {
   addPhotos: (folder, files) =>
     ipcRenderer.invoke('add-photos', folder, files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
   trashPhotos: call('trash-photos'),
+  changePhotos: call('change-photos'),
+  changeTag: call('change-tag'),
+  samePets: call('same-pets'),
+  splitPet: call('split-pet'),
   compareFiles: call('compare-files'),
   findPlaces: call('find-places'),
   setUnsaved: (unsaved) => ipcRenderer.send('unsaved', unsaved),
