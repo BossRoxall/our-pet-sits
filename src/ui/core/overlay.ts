@@ -143,6 +143,13 @@ export function ask(title: string, body: Kid[], choices: Choice[], wide = false)
 export function panel(button: HTMLButtonElement, where: HTMLElement, title: string, content: () => (Node | false)[]) {
   let box: HTMLElement | null = null;
   let release = () => {};
+  /** It hangs from the right edge of its button, and moves over where that would put it outside the window. */
+  const fit = () => {
+    if (!box) return;
+    box.style.right = '';
+    const { left } = box.getBoundingClientRect();
+    if (left < 16) box.style.right = `${left - 16}px`;
+  };
   const away = (e: Event) => {
     const at = e.target as Node;
     if (!box?.contains(at) && !button.contains(at)) close(false);
@@ -155,6 +162,7 @@ export function panel(button: HTMLButtonElement, where: HTMLElement, title: stri
     box = null;
     release();
     document.removeEventListener('pointerdown', away, true);
+    window.removeEventListener('resize', fit);
     button.setAttribute('aria-expanded', 'false');
     if (back) button.focus();
   }
@@ -168,11 +176,13 @@ export function panel(button: HTMLButtonElement, where: HTMLElement, title: stri
       ),
       ...content().filter((x) => !!x),
     );
+    fit();
   }
   function open() {
     box = h('div', { class: 'panel', role: 'dialog', 'aria-label': title });
-    fill();
     where.append(box);
+    fill();
+    window.addEventListener('resize', fit);
     release = useKeys(title, [{ keys: ['Escape'], says: 'Close', run: () => close() }]);
     document.addEventListener('pointerdown', away, true);
     button.setAttribute('aria-expanded', 'true');

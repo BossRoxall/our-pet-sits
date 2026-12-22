@@ -137,6 +137,7 @@ export function labels(
             onclick: () => apply({ removeTags: [t.name] }, `“${t.name}” taken off`, 'add-tag'),
           },
           t.name,
+          some(n) && ' ', // keeps the words apart, as in the name that is read out
           some(n) && h('small', {}, some(n)),
           icon('close'),
         );

@@ -1989,6 +1989,14 @@ dialog progress {
   .card .carousel {
     height: 9rem;
   }
+  /* One line of a caption, and the arrows in the middle of what is left of the photo. */
+  .card .caption {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .card .carousel:has(.caption:not([hidden])) .nudge {
+    top: calc(50% - 2.5rem);
+  }
 }
 @media (max-height: 680px) {
   .card .carousel {

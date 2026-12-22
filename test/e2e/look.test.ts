@@ -190,3 +190,52 @@ test('the map can be flat: the place in the middle stays, and so does the choice
   await page.getByRole('button', { name: 'Next stop' }).click();
   await page.locator('.card').getByText('by car').waitFor();
 });
+
+test('with larger text in a small window everything is still inside it', async (t) => {
+  const { page, button } = await start(t);
+  await page.setViewportSize({ width: 1000, height: 680 });
+  await page.evaluate(() =>
+    window.petsits!.setPrefs({
+      theme: 'landranger',
+      textSize: 'large',
+      spacing: 'comfortable',
+      journeySeconds: 5,
+      mapType: 'simple',
+      mapShape: 'globe',
+      storyView: 'above',
+      singleKeys: true,
+    }),
+  );
+  await page.reload();
+  await page.waitForSelector('main.globe-page');
+  const inside = async (where: string) =>
+    assert.deepEqual(
+      await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('button, input, a, .panel, dialog')]
+          .filter((x) => x.checkVisibility() && !x.closest('.rail, .maplibregl-map'))
+          .filter((x) => {
+            const b = x.getBoundingClientRect();
+            return b.width && (b.left < 0 || b.right > innerWidth);
+          })
+          .map((x) => x.textContent || x.ariaLabel || x.className),
+      ),
+      [],
+      where,
+    );
+  await inside('globe');
+  await button('Choose dates').click();
+  await inside('dates');
+  await page.keyboard.press('Escape');
+  await button('Settings').click();
+  await inside('settings');
+  await page.keyboard.press('Escape');
+  await button('Make a book').click();
+  await inside('book');
+  await page.keyboard.press('Escape');
+  await page.locator('nav').getByRole('button', { name: 'Pets' }).click();
+  await inside('pets');
+  await page.locator('nav').getByRole('button', { name: 'Timeline' }).click();
+  await inside('timeline');
+  await button('Filters').click();
+  await inside('filters');
+});
