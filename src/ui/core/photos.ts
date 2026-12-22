@@ -17,11 +17,11 @@ const near = new IntersectionObserver(
   { rootMargin: '900px', scrollMargin: '900px' } as IntersectionObserverInit,
 );
 
-export function photo(e: Entry, m: MediaItem, alt?: string) {
+export function photo(e: Entry, m: MediaItem, alt?: string, now = false) {
   const img = h('img', {
     alt: alt ?? `${m.kind === 'video' ? 'Video' : 'Photo'} from ${e.place}`,
     'data-src': app.thumbUrl(e, m),
-    decoding: 'async',
+    decoding: now ? 'sync' : 'async',
     draggable: 'false',
   });
   img.onerror = () => {
@@ -33,7 +33,8 @@ export function photo(e: Entry, m: MediaItem, alt?: string) {
     else img.remove();
   };
   const box = h('span', { class: `ph ${m.kind}` }, img);
-  near.observe(box);
+  if (now) img.src = img.dataset.src!;
+  else near.observe(box);
   return box;
 }
 
@@ -59,7 +60,7 @@ export function carousel(e: Entry, list: MediaItem[], open: (m: MediaItem) => vo
       count,
     );
   function draw() {
-    stage.replaceChildren(photo(e, list[at], ''));
+    stage.replaceChildren(photo(e, list[at], '', true)); // at once, or it would blink
     stage.setAttribute('aria-label', `Open photo ${at + 1} of ${list.length}`);
     count.textContent = `${at + 1} of ${list.length}`;
     const next = list[(at + 1) % list.length];

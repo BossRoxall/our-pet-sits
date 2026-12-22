@@ -38,9 +38,9 @@ function gridLines(): GeoJSON {
 const DETAIL = 4; // the zoom where the finer coastline takes over
 const nothing: GeoJSON = { type: 'FeatureCollection', features: [] };
 let near = false;
-/** Fetches the finer coastline the first time someone goes close enough to need it. */
-export function closer(map: LibreMap) {
-  if (near || map.getZoom() < DETAIL - 1.5) return;
+/** Fetches the finer coastline the first time someone goes close enough to need it, or `early`. */
+export function closer(map: LibreMap, early = false) {
+  if (near || (!early && map.getZoom() < DETAIL - 1.5)) return;
   near = true;
   (map.getSource('nearLand') as GeoJSONSource | undefined)?.setData(shape(nearLand));
   (map.getSource('nearBorders') as GeoJSONSource | undefined)?.setData(shape(nearBorders));
