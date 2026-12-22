@@ -32,7 +32,7 @@ PETSITS_DIR=/tmp/PetSits npx electron . --user-data-dir=/tmp/petsits-settings
 | `npm run lint`, `npm run format` | Biome |
 | `npm run typecheck` | TypeScript |
 | `npm run check` | all of the above |
-| `npm run package` | builds the app for this computer into `out/` |
+| `npm run package` | builds the Mac app for this computer into `out/` |
 
 Set `PETSITS_APP` to a packaged app's program file to run the end-to-end tests against that. `PETSITS_BACKGROUND=1` opens the window without taking focus, and `PETSITS_SHARE_TO=<folder>` skips the save dialog when making a shared copy. Tests use both.
 
@@ -118,10 +118,6 @@ MAC_SIGN_IDENTITY="Developer ID Application: <name> (<team ID>)" MAC_NOTARY_PROF
 ```
 
 The script turns on the hardened runtime, sends the app to Apple, attaches the ticket and asks Gatekeeper whether it would open. On a build server, use `APPLE_API_KEY` (path to the `.p8` file), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` in place of the profile. No credential is ever read from, or written to, this folder.
-
-### Windows
-
-`npm run package -- win32-x64` builds from a Mac too. The result is unsigned, so SmartScreen warns about it, and it has not been tried on a Windows computer.
 
 ## Measuring
 

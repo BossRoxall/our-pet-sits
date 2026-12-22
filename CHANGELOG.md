@@ -17,7 +17,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - Street and satellite maps, with the simple map as the offline fallback.
 - Choosing dates on the strip under the globe.
 - Finding duplicate and nearly identical photos.
-- HEIC photos on any computer, and an untested Windows build.
+- iPhone's HEIC photos, converted inside the app.
 
 ### Changed
 
