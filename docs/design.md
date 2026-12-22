@@ -123,7 +123,7 @@ Measured with `scripts/perf.mjs` over all of the app's processes, on an M4 Max w
 | Playing the journey | 470 MB, 24% | 992 MB, 22% | 876 MB, 25% |
 | Scrolling a sit of 250 photos, first time | 1259 MB, 77% | 1597 MB, 76% | 649 MB, 24% |
 | The same sit, left alone | 651 MB, 0% | 888 MB, 0.1% | 589 MB, 0% |
-| Ten minutes of journeys and scrolling | 841 MB, 25% | 1152 MB, 22% | 1134 MB, 26% |
+| Six to ten minutes of journeys and scrolling, highest | 841 MB, 25% | 1152 MB, 22% | 1134 MB, 26% |
 
 Three things were behind it:
 
