@@ -1,0 +1,294 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { parse, serialize } from '../../src/main/csv.ts';
+import { readLibrary } from '../../src/main/library.ts';
+import { addPhotos, compareFiles, saveEntry, takenAt, trashPhotos, writeSafely } from '../../src/main/save.ts';
+import type { OwnedEntry, SaveResult } from '../../src/shared/types.ts';
+import { CSV, F1, F2, makeFamily } from './family.ts';
+
+const entriesOf = async (root: string) => (await readLibrary(root))!.entries;
+const was = (e: OwnedEntry) => ({ folder: e.folder, row: e.row, storyHash: e.storyHash });
+const saved = (r: SaveResult) => {
+  assert.ok(!r.conflict, 'unexpected conflict');
+  return r.folder;
+};
+const backups = (root: string) =>
+  fs.existsSync(path.join(root, 'Backups')) ? fs.readdirSync(path.join(root, 'Backups')) : [];
+const tmpFiles = (dir: string) => fs.readdirSync(dir).filter((n) => n.endsWith('.tmp'));
+
+test('csv: reading and writing changes nothing, whatever the file looks like', () => {
+  for (const s of [
+    CSV,
+    CSV.replace(/\r/g, ''),
+    CSV.replace(/\r\n$/, ''),
+    'a;b\n1;"x;y"\n\n',
+    'a\tb\r1\t2\r',
+    '',
+    '\uFEFFa,b\r\n"un""quoted" ,  spaced \r\n',
+  ])
+    assert.equal(serialize(parse(s)), s);
+});
+
+test('saving with no edits leaves every file as it was', async () => {
+  const f = makeFamily();
+  const [e] = await entriesOf(f.root);
+  assert.equal(saved(await saveEntry(f.library, { was: was(e), fields: {} })), F1);
+  assert.equal(f.csv(), CSV);
+  assert.deepEqual(backups(f.root), []);
+});
+
+test('a new story keeps the old line endings and leaves the list alone', async () => {
+  const f = makeFamily();
+  const [e] = await entriesOf(f.root);
+  await saveEntry(f.library, { was: was(e), fields: {}, story: 'One\nTwo' });
+  assert.equal(f.story(), '\uFEFFOne\r\nTwo\r\n');
+  assert.equal(f.csv(), CSV);
+  const [stamp] = backups(f.root);
+  assert.match(fs.readFileSync(path.join(f.root, 'Backups', stamp, `${F1} - Our story.txt`), 'utf8'), /Pip dug a hole/);
+  assert.equal(fs.readFileSync(path.join(f.root, 'Backups', stamp, 'timeline.csv'), 'utf8'), CSV);
+});
+
+test('changing one value changes only that row, and new columns go at the end', async () => {
+  const f = makeFamily();
+  const [e] = await entriesOf(f.root);
+  await saveEntry(f.library, { was: was(e), fields: { pets: 'Dog (Pip)', arrived: 'Train' } });
+  const lines = f.csv().split('\r\n');
+  const old = CSV.split('\r\n');
+  assert.equal(lines[0], `${old[0]},Latitude,Longitude,Arrived by`);
+  assert.equal(
+    lines[1],
+    `1,Sit,2030-02-01,2030-02-06,Little Marrow,England,Dog (Pip),Quillfeather,1,Yes,,${F1},52.31,-0.62,Train`,
+  );
+  assert.equal(lines[2], `${old[2]},,,`);
+  assert.equal(lines[3], 'something odd,"left, by hand"');
+  assert.equal((await entriesOf(f.root))[0].arrived, 'Train');
+});
+
+test('new dates or places rename the folder and keep what is in it', async () => {
+  const f = makeFamily();
+  const [e] = await entriesOf(f.root);
+  const folder = saved(
+    await saveEntry(f.library, { was: was(e), fields: { end: '2030-02-08', place: 'Great Marrow' } }),
+  );
+  assert.equal(folder, '2030-02-01 to 2030-02-08 - England - Great Marrow');
+  assert.ok(!fs.existsSync(f.dir));
+  const [now] = await entriesOf(f.root);
+  assert.equal(now.folder, folder);
+  assert.equal(now.media.length, 1);
+  assert.match(now.story, /Pip/);
+});
+
+test('a folder that already exists is never replaced', async () => {
+  const f = makeFamily();
+  fs.mkdirSync(path.join(f.timeline, '2030-02-01 to 2030-02-06 - England - Great Marrow'));
+  const [e] = await entriesOf(f.root);
+  await assert.rejects(saveEntry(f.library, { was: was(e), fields: { place: 'Great Marrow' } }), /already an entry/);
+  assert.ok(fs.existsSync(f.dir));
+  assert.equal(f.csv(), CSV);
+});
+
+test('changing only capital letters renames the folder', async () => {
+  const f = makeFamily();
+  const [e] = await entriesOf(f.root);
+  await saveEntry(f.library, { was: was(e), fields: { place: 'Little marrow' } });
+  assert.ok(fs.readdirSync(f.timeline).includes(F1.replace('Marrow', 'marrow')));
+});
+
+test('if the list cannot be saved, the folder and story go back', { skip: process.platform === 'win32' }, async () => {
+  const f = makeFamily();
+  const [e] = await entriesOf(f.root);
+  fs.mkdirSync(path.join(f.root, 'Backups'));
+  fs.chmodSync(f.root, 0o555);
+  try {
+    await assert.rejects(
+      saveEntry(f.library, { was: was(e), fields: { place: 'Great Marrow' }, story: 'New words' }),
+      /Nothing was saved/,
+    );
+  } finally {
+    fs.chmodSync(f.root, 0o755);
+  }
+  assert.ok(fs.existsSync(f.dir));
+  assert.match(f.story(), /Pip dug a hole/);
+  assert.equal(f.csv(), CSV);
+  assert.deepEqual([...tmpFiles(f.root), ...tmpFiles(f.dir)], []);
+});
+
+test('a story edited elsewhere stops the save and offers both versions', async () => {
+  const f = makeFamily();
+  const [e] = await entriesOf(f.root);
+  fs.writeFileSync(path.join(f.dir, 'Our story.txt'), 'From TextEdit');
+  const r = await saveEntry(f.library, { was: was(e), fields: { pets: 'Dog (Pip)' }, story: 'From the form' });
+  assert.equal(r.conflict?.story?.text, 'From TextEdit');
+  assert.equal(f.story(), 'From TextEdit');
+  assert.equal(f.csv(), CSV);
+  // Choosing "mine" sends the version that was just seen.
+  saved(
+    await saveEntry(f.library, {
+      was: { ...was(e), storyHash: r.conflict!.story!.hash },
+      fields: {},
+      story: 'From the form',
+    }),
+  );
+  assert.match(f.story(), /From the form/);
+});
+
+test('a row edited elsewhere stops the save; other rows do not', async () => {
+  const f = makeFamily();
+  const [e] = await entriesOf(f.root);
+  fs.writeFileSync(
+    path.join(f.root, 'timeline.csv'),
+    CSV.replace('Millbrook', 'Oakbrook').replace('1,Sit', '0,Sit,x\r\n1,Sit'),
+  );
+  saved(await saveEntry(f.library, { was: was(e), fields: { pets: 'Dog (Pip)' } }));
+  assert.match(f.csv(), /Oakbrook/);
+  const [again] = await entriesOf(f.root);
+  fs.writeFileSync(path.join(f.root, 'timeline.csv'), f.csv().replace('Dog (Pip)', 'Dog (Moss)'));
+  const before = f.csv();
+  const r = await saveEntry(f.library, { was: was(again), fields: { pets: 'Dog (Tansy)' } });
+  assert.equal(r.conflict?.details?.values.pets, 'Dog (Moss)');
+  assert.equal(f.csv(), before);
+});
+
+test('a new entry gets a row in date order, a folder and a story', async () => {
+  const f = makeFamily();
+  const fields = {
+    type: 'Sit',
+    start: '2030-02-20',
+    end: '2030-02-25',
+    place: 'Sandy Bottom',
+    country: 'Wales',
+    pets: 'Cat (Fig), fish',
+    arrived: 'Car',
+    lat: '51.98765',
+    lng: '-4.01234',
+  };
+  const folder = saved(await saveEntry(f.library, { was: null, fields, story: 'Fig hid.' }))!;
+  assert.ok(fs.existsSync(path.join(f.timeline, folder, 'All images')));
+  assert.match(f.story(folder), /Fig hid/);
+  const list = await entriesOf(f.root);
+  const e = list.find((x) => x.folder === folder)!;
+  assert.deepEqual(
+    [e.place, e.country, e.pets, e.arrived, e.at],
+    ['Sandy Bottom', 'Wales', 'Cat (Fig), fish', 'Car', [51.99, -4.01]],
+  );
+  assert.match(f.csv().split('\r\n')[2], /^4,Sit,2030-02-20/);
+});
+
+test('time at home gets a folder only when it needs one', async () => {
+  const f = makeFamily();
+  const fields = { type: 'Home', start: '2030-06-01', end: '2030-06-05', place: 'Millbrook' };
+  assert.equal(saved(await saveEntry(f.library, { was: null, fields })), null);
+  const e = (await entriesOf(f.root)).at(-1)!;
+  const folder = saved(await saveEntry(f.library, { was: was(e), fields: {}, story: 'Quiet weeks.' }));
+  assert.equal(folder, '2030-06-01 to 2030-06-05 - At home - Millbrook');
+  const now = (await entriesOf(f.root)).at(-1)!;
+  assert.deepEqual([now.type, now.folder, now.story], ['Home', folder, 'Quiet weeks.']);
+});
+
+test('refuses names that would not work as folders on a Mac or on Windows', async () => {
+  const f = makeFamily();
+  const good = { type: 'Sit', start: '2030-06-01', end: '2030-06-05', place: 'Whitby', country: 'England' };
+  for (const bad of [
+    { place: 'a/b' },
+    { place: 'a:b' },
+    { place: 'who?' },
+    { place: 'St.' },
+    { place: '' },
+    { country: '' },
+    { end: '2030-05-01' },
+    { start: '2030-02-30' },
+    { place: 'x'.repeat(90) },
+  ])
+    await assert.rejects(saveEntry(f.library, { was: null, fields: { ...good, ...bad } }), JSON.stringify(bad));
+  assert.equal(f.csv(), CSV);
+});
+
+test('a list re-saved by Excel with other dates and separators still works', async () => {
+  const f = makeFamily();
+  const excel = CSV.slice(1)
+    .replace(/"[^"]*"/g, (q) => q)
+    .replace(/(\d{4})-(\d\d)-(\d\d)(?=,)/g, '$3/$2/$1');
+  fs.writeFileSync(path.join(f.root, 'timeline.csv'), excel);
+  const list = await entriesOf(f.root);
+  assert.deepEqual(
+    list.map((e) => [e.start, e.folder]),
+    [
+      ['2030-02-01', F1],
+      ['2030-03-01', F2],
+      ['2030-04-01', null],
+    ],
+  );
+  saved(await saveEntry(f.library, { was: was(list[2]), fields: { place: 'Oakbrook' } }));
+  assert.match(f.csv(), /3,Home,01\/04\/2030,04\/05\/2030,Oakbrook/);
+});
+
+test('added photos are copied, dated and never replace one another', async () => {
+  const f = makeFamily();
+  const from = path.join(f.root, 'from');
+  fs.mkdirSync(from);
+  fs.writeFileSync(path.join(from, 'a?.jpg'.replace('?', '')), 'one');
+  fs.writeFileSync(path.join(from, 'notes.txt'), 'no');
+  const files = [path.join(from, 'a.jpg'), path.join(from, 'a.jpg'), path.join(from, 'notes.txt')];
+  const r = await addPhotos(f.library, F1, files);
+  assert.deepEqual(r.added, ['a.jpg', 'a (2).jpg']);
+  assert.deepEqual(
+    r.failed.map((x) => x.name),
+    ['notes.txt'],
+  );
+  assert.ok(fs.existsSync(files[0]));
+});
+
+test('reads the date taken, not the date changed', () => {
+  const tiff = Buffer.alloc(120);
+  tiff.write('II', 0, 'latin1');
+  tiff.writeUInt16LE(42, 2);
+  tiff.writeUInt32LE(8, 4);
+  tiff.writeUInt16LE(2, 8);
+  tiff.writeUInt16LE(0x0132, 10);
+  tiff.writeUInt32LE(60, 18);
+  tiff.writeUInt16LE(0x8769, 22);
+  tiff.writeUInt32LE(40, 30);
+  tiff.writeUInt16LE(1, 40);
+  tiff.writeUInt16LE(0x9003, 42);
+  tiff.writeUInt32LE(90, 50);
+  tiff.write('2031:09:09 09:09:09', 60, 'latin1');
+  tiff.write('2030:02:03 10:11:12', 90, 'latin1');
+  assert.equal(takenAt(Buffer.concat([Buffer.from('....Exif\0\0', 'latin1'), tiff]), 'a.jpg'), '2030-02-03 10.11.12');
+  assert.equal(takenAt(Buffer.from('com.apple 2030-02-03T10:11:12+0100'), 'a.mov'), '2030-02-03 10.11.12');
+  assert.equal(takenAt(Buffer.from('nothing'), 'a.jpg'), null);
+});
+
+test('removing a duplicate goes through the Trash and hands its selection to the keeper', async () => {
+  const f = makeFamily();
+  const all = path.join(f.dir, 'All images'),
+    sel = path.join(f.dir, 'Selected images');
+  fs.writeFileSync(path.join(all, 'copy.jpg'), 'a');
+  fs.writeFileSync(path.join(sel, 'copy.jpg'), 'a');
+  const { exact } = await compareFiles(f.library, F1);
+  assert.deepEqual(
+    exact.map((g) => g.sort()),
+    [['2030-02-02 10.58.21 A.JPG', 'copy.jpg']],
+  );
+  const trashed: string[] = [];
+  const trash = async (p: string) => {
+    trashed.push(p);
+    fs.renameSync(p, path.join(f.root, `trash-${trashed.length}`));
+  };
+  const r = await trashPhotos(f.library, F1, ['copy.jpg'], trash, '2030-02-02 10.58.21 A.JPG');
+  assert.deepEqual(r, { done: ['copy.jpg'], failed: [] });
+  assert.deepEqual(trashed, [path.join(all, 'copy.jpg'), path.join(sel, 'copy.jpg')]);
+  assert.deepEqual(fs.readdirSync(sel), ['2030-02-02 10.58.21 A.JPG']);
+});
+
+test('two writes of one file at the same moment both finish', async () => {
+  const { root } = makeFamily();
+  const file = path.join(root, 'x.txt');
+  await Promise.all(Array.from({ length: 20 }, () => writeSafely(file, 'same')));
+  assert.equal(fs.readFileSync(file, 'utf8'), 'same');
+  assert.deepEqual(
+    fs.readdirSync(root).filter((n) => n.endsWith('.tmp')),
+    [],
+  );
+});
