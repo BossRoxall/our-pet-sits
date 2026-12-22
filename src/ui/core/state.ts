@@ -1,0 +1,81 @@
+// What the screens share: the entries, where we are, and the choices from Settings.
+import { readPrefs } from '../../shared/prefs.ts';
+import { MATCH, type Theme, themeFor } from '../../shared/themes.ts';
+import type { Entry, MediaItem, Prefs } from '../../shared/types.ts';
+
+export type Page = 'globe' | 'timeline' | 'story' | 'form';
+export interface View {
+  page: Page;
+  /** Entry being shown, if any. */
+  id: string | null;
+  from: 'globe' | 'timeline';
+}
+
+/** Extra parts that only the family's own app has. A shared copy leaves this empty. */
+export interface Owner {
+  bar(): Node[];
+  storyTools(e: Entry): Node[];
+  selectButton(e: Entry, m: MediaItem, changed: () => void): HTMLButtonElement;
+  form(main: HTMLElement, e: Entry | null): () => void;
+  /** Makes a missing small picture. */
+  makeThumb(img: HTMLImageElement, e: Entry, m: MediaItem): void;
+}
+
+export const app = {
+  root: document.getElementById('app')!,
+  entries: [] as Entry[],
+  view: { page: 'globe', id: null, from: 'globe' } as View,
+  prefs: readPrefs({}),
+  owner: null as Owner | null,
+  mediaUrl: (_e: Entry, _m: MediaItem): string => '',
+  thumbUrl: (_e: Entry, _m: MediaItem): string => '',
+  storePrefs: (_p: Prefs) => {},
+  render: () => {},
+  /** Called before leaving a page; answers false to stay. */
+  mayLeave: async () => true,
+};
+
+export async function go(next: Partial<View>) {
+  if (!(await app.mayLeave())) return;
+  app.mayLeave = async () => true;
+  app.view = { ...app.view, ...next };
+  app.render();
+}
+export const indexOf = (id: string | null) => (id ? app.entries.findIndex((e) => e.id === id) : -1);
+
+// ---------- choices ----------
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const watchers = new Set<(p: Prefs) => void>();
+export const theme = (): Theme => themeFor(app.prefs.theme, dark.matches);
+const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+export const themeStyle = (t: Theme) =>
+  Object.entries(t.c)
+    .map(([k, v]) => `--${kebab(k)}:${v}`)
+    .join(';');
+
+function apply() {
+  const t = theme();
+  const el = document.documentElement;
+  el.style.cssText = `${themeStyle(t)};color-scheme:${t.dark ? 'dark' : 'light'}`;
+  el.dataset.text = app.prefs.textSize;
+  for (const fn of watchers) fn(app.prefs);
+}
+export function setPrefs(part: Partial<Prefs>) {
+  app.prefs = readPrefs({ ...app.prefs, ...part });
+  app.storePrefs(app.prefs);
+  apply();
+}
+export function startPrefs(saved: unknown) {
+  app.prefs = readPrefs(saved);
+  dark.addEventListener('change', () => {
+    if (app.prefs.theme === MATCH) apply();
+  });
+  apply();
+}
+/** Runs when a choice changes; returns a function that stops watching. */
+export function onPrefs(fn: (p: Prefs) => void) {
+  watchers.add(fn);
+  return () => {
+    watchers.delete(fn);
+  };
+}

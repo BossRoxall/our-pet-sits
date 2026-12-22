@@ -1,0 +1,887 @@
+// Adding an entry and changing one: the same page for both.
+import { type Marker as LibreMarker, Marker } from 'maplibre-gl';
+import { VEHICLES } from '../../shared/journey.ts';
+import { check } from '../../shared/names.ts';
+import { type PetRow, readPets, writePets } from '../../shared/pets.ts';
+import type {
+  Conflict,
+  EntryType,
+  Fields,
+  MediaItem,
+  OwnedEntry,
+  Place,
+  Point,
+  SaveRequest,
+} from '../../shared/types.ts';
+import { ZOOM } from '../core/basemaps.ts';
+import { ask, choice, h, icon, note, problem, reason } from '../core/dom.ts';
+import { makeMap } from '../core/map.ts';
+import { photo } from '../core/photos.ts';
+import { app, go } from '../core/state.ts';
+import { viewer } from '../core/viewer.ts';
+import { dates, plural } from '../core/words.ts';
+import { duplicatesDialog } from './duplicates.ts';
+import { accept, api, own, trashWord } from './owner.ts';
+import { shrinkBlob } from './thumbs.ts';
+
+const PET_TYPES = ['Dog', 'Cat', 'Fish', 'Chicken', 'Rabbit', 'Horse', 'Bird', 'Tortoise', 'Guinea pig'];
+const twoPlaces = (n: number) => String(Math.round(n * 100) / 100);
+
+export function formPage(main: HTMLElement, given: unknown): () => void {
+  main.className = 'form-page scroller';
+  const e = given as OwnedEntry | null;
+  // Which version of the files this form is based on.
+  let was: SaveRequest['was'] = e && { folder: e.folder, row: e.row, storyHash: e.storyHash };
+  let basis: Required<Fields> = {
+    type: e?.type || 'Sit',
+    start: e?.start || '',
+    end: e?.end || '',
+    place: e?.place || '',
+    country: e?.country || '',
+    pets: e?.petsRaw || '',
+    arrived: e?.arrived || '',
+    lat: e?.at ? twoPlaces(e.at[0]) : '',
+    lng: e?.at ? twoPlaces(e.at[1]) : '',
+  };
+  let basisStory = e?.story || '';
+  let type = basis.type as EntryType;
+  let saving = false;
+  const adding: { file: File; el: HTMLElement }[] = [];
+
+  // ---------- fields ----------
+  const input = (props: Record<string, unknown>) => h('input', { ...props, oninput: () => touched() });
+  const start = input({ type: 'date', id: 'start', value: basis.start, max: '2100-01-01' });
+  const end = input({ type: 'date', id: 'end', value: basis.end, max: '2100-01-01' });
+  const place = input({
+    type: 'text',
+    id: 'place',
+    value: basis.place,
+    autocomplete: 'off',
+    role: 'combobox',
+    'aria-expanded': 'false',
+    'aria-controls': 'places',
+  });
+  const country = input({ type: 'text', id: 'country', value: basis.country, list: 'countries', autocomplete: 'off' });
+  const countries = h(
+    'datalist',
+    { id: 'countries' },
+    [
+      ...new Set([
+        ...app.entries.map((x) => x.country),
+        'England',
+        'Scotland',
+        'Wales',
+        'Northern Ireland',
+        'Ireland',
+        'USA',
+      ]),
+    ]
+      .filter(Boolean)
+      .sort()
+      .map((c) => h('option', { value: c })),
+  );
+  const story = h('textarea', { id: 'story', rows: 14, oninput: () => touched() });
+  story.value = basisStory;
+  const kinds = choice<EntryType>(
+    'Kind of entry',
+    [
+      ['Sit', 'Pet sit'],
+      ['Between', 'Between sits'],
+      ['Home', 'At home'],
+    ],
+    type,
+    (t) => {
+      type = t;
+      drawType();
+      touched();
+    },
+  );
+  const countryLabel = h('label', { for: 'country' });
+  let arrived = basis.arrived;
+  const arrivals = choice(
+    'How you got there',
+    [['', 'Let the app guess'], ...VEHICLES.map((v): [string, string] => [v, v])],
+    VEHICLES.find((v) => v.toLowerCase() === arrived.toLowerCase()) || '',
+    (v) => {
+      arrived = v;
+      touched();
+    },
+  );
+
+  // When the first day is picked, the last day can't be earlier: start its calendar there.
+  start.addEventListener('change', () => {
+    end.min = start.value;
+    if (!end.value) end.value = start.value;
+  });
+  end.min = start.value;
+
+  // ---------- place ----------
+  let point: Point | null = e?.at || null;
+  let marker: LibreMarker | null = null;
+  const mapBox = h('div', { class: 'pin-map' });
+  const mapNote = h('p', { class: 'hint', role: 'status' });
+  const pinNote = h('p', { class: 'hint' });
+  const list = h('div', { class: 'suggestions', id: 'places', role: 'listbox', hidden: true });
+  let made: ReturnType<typeof makeMap> | null = null;
+  function setPoint(p: Point | null, move = true) {
+    point = p && (p.map((n) => Math.round(n * 100) / 100) as Point);
+    pinNote.textContent = point
+      ? 'Drag the pin, or click the map, to move it. Somewhere in the town is close enough; the exact house isn’t kept.'
+      : 'No pin yet. Pick a place from the suggestions, or click the map where it should go.';
+    if (!made) return;
+    if (!point) {
+      marker?.remove();
+      marker = null;
+      return;
+    }
+    if (!marker) {
+      const el = h('div', { class: 'pin', 'aria-label': 'Pin for this place' });
+      marker = new Marker({ element: el, draggable: true, anchor: 'bottom' })
+        .setLngLat([point[1], point[0]])
+        .addTo(made.map);
+      marker.on('dragend', () => {
+        const at = marker!.getLngLat().wrap();
+        setPoint([at.lat, at.lng], false);
+        touched();
+      });
+    } else marker.setLngLat([point[1], point[0]]);
+    if (move) made.map.jumpTo({ center: [point[1], point[0]], zoom: ZOOM[made.type()].town });
+  }
+  const centre = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn small',
+      onclick: () => {
+        const c = made!.map.getCenter().wrap();
+        setPoint([c.lat, c.lng], false);
+        touched();
+      },
+    },
+    'Put the pin in the middle',
+  );
+
+  let asked = 0;
+  let wait = 0;
+  let options: (Place & { before?: string })[] = [];
+  let lit = -1;
+  const hideList = () => {
+    list.hidden = true;
+    place.setAttribute('aria-expanded', 'false');
+    lit = -1;
+  };
+  function light(n: number) {
+    lit = n;
+    [...list.children].forEach((x, i) => {
+      x.setAttribute('aria-selected', String(i === n));
+      if (i === n) x.scrollIntoView({ block: 'nearest' });
+    });
+    place.setAttribute('aria-activedescendant', n >= 0 ? `place-${n}` : '');
+  }
+  function choose(p: Place & { before?: string }) {
+    place.value = p.before || (p.country === 'USA' ? `${p.name}, ${p.region}` : p.name);
+    if (type === 'Sit' || country.value) country.value = p.country || country.value;
+    setPoint(p.at);
+    hideList();
+    touched();
+  }
+  async function suggest() {
+    const mine = ++asked;
+    const text = place.value.trim();
+    if (text.length < 2) return hideList();
+    const found = await api.findPlaces(text).catch(() => []);
+    if (mine !== asked || document.activeElement !== place) return;
+    const seen = new Set<string>();
+    const before = app.entries
+      .filter(
+        (x) =>
+          x.at &&
+          x !== e &&
+          x.place.toLowerCase().startsWith(text.toLowerCase()) &&
+          !seen.has(x.place) &&
+          seen.add(x.place),
+      )
+      .slice(0, 3)
+      .map((x) => ({ name: x.place, region: '', country: x.country, at: x.at!, before: x.place }));
+    // Of several towns with one name, offer those in countries they know first.
+    const known = (p: Place) => app.entries.filter((x) => x.country === p.country).length;
+    const same = found.filter((p) => p.name === found[0].name).sort((a, b) => known(b) - known(a));
+    options = [...before, ...same, ...found.filter((p) => !same.includes(p))];
+    list.replaceChildren(
+      ...options.map((p, n) =>
+        h(
+          'div',
+          {
+            role: 'option',
+            id: `place-${n}`,
+            onpointerdown: (ev: Event) => {
+              ev.preventDefault();
+              choose(p);
+            },
+          },
+          h('strong', {}, p.name),
+          h(
+            'span',
+            {},
+            p.before
+              ? [p.country, 'used before'].filter(Boolean).join(', ')
+              : [p.region, p.country].filter(Boolean).join(', '),
+          ),
+        ),
+      ),
+    );
+    if (!options.length)
+      list.replaceChildren(
+        h(
+          'p',
+          { class: 'hint' },
+          'Not in the list of towns. That’s fine: keep the name, and put the pin on the map yourself.',
+        ),
+      );
+    list.hidden = false;
+    place.setAttribute('aria-expanded', 'true');
+    lit = -1;
+  }
+  place.addEventListener('input', () => {
+    clearTimeout(wait);
+    wait = window.setTimeout(suggest, 160);
+  });
+  place.addEventListener('blur', hideList);
+  place.addEventListener('keydown', (k) => {
+    if (list.hidden || !options.length) return;
+    if (k.key === 'ArrowDown') light((lit + 1) % options.length);
+    else if (k.key === 'ArrowUp') light((lit - 1 + options.length) % options.length);
+    else if (k.key === 'Enter' && lit >= 0) choose(options[lit]);
+    else if (k.key === 'Escape') hideList();
+    else return;
+    k.preventDefault();
+  });
+
+  // ---------- pets ----------
+  let pets = readPets(basis.pets);
+  let petsTouched = false;
+  const petBox = h('div', { class: 'pets-box' });
+  const petChange = () => {
+    petsTouched = true;
+    touched();
+  };
+  function drawPets(focusLast = false) {
+    const none = h(
+      'label',
+      { class: 'check' },
+      h('input', {
+        type: 'checkbox',
+        checked: pets.none,
+        onchange: (ev: Event) => {
+          pets.none = (ev.target as HTMLInputElement).checked;
+          petChange();
+          drawPets();
+        },
+      }),
+      'House only, no pets',
+    );
+    const row = (r: PetRow, i: number) => {
+      const remove = h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn small',
+          'aria-label': `Remove ${r.name || r.type || 'this pet'}`,
+          onclick: () => {
+            pets.rows.splice(i, 1);
+            petChange();
+            drawPets();
+          },
+        },
+        icon('bin'),
+      );
+      if (r.text != null)
+        return h(
+          'div',
+          { class: 'pet-row whole' },
+          h(
+            'label',
+            {},
+            h('span', {}, 'As written before'),
+            h('input', {
+              type: 'text',
+              value: r.text,
+              oninput: (ev: Event) => {
+                r.text = (ev.target as HTMLInputElement).value;
+                petChange();
+              },
+            }),
+          ),
+          remove,
+        );
+      const known = PET_TYPES.some((t) => t.toLowerCase() === r.type.toLowerCase());
+      const other = h('input', {
+        type: 'text',
+        value: known ? '' : r.type,
+        placeholder: 'What kind?',
+        'aria-label': 'Kind of animal',
+        oninput: (ev: Event) => {
+          r.type = (ev.target as HTMLInputElement).value;
+          petChange();
+        },
+      });
+      other.hidden = known;
+      const kind = h(
+        'select',
+        {
+          onchange: () => {
+            other.hidden = kind.value !== 'other';
+            r.type = kind.value === 'other' ? other.value : kind.value;
+            petChange();
+            if (!other.hidden) other.focus();
+          },
+        },
+        PET_TYPES.map((t) => h('option', { value: t, selected: t.toLowerCase() === r.type.toLowerCase() }, t)),
+        h('option', { value: 'other', selected: !known }, 'Something else'),
+      );
+      const text = (label: string, key: 'name' | 'breed') =>
+        h(
+          'label',
+          {},
+          h('span', {}, label),
+          h('input', {
+            type: 'text',
+            value: r[key],
+            oninput: (ev: Event) => {
+              r[key] = (ev.target as HTMLInputElement).value.replace(/[(),]/g, '');
+              petChange();
+            },
+          }),
+        );
+      return h(
+        'div',
+        { class: 'pet-row' },
+        h('label', {}, h('span', {}, 'Kind'), kind, other),
+        text('Name', 'name'),
+        text('Breed, if you like', 'breed'),
+        remove,
+      );
+    };
+    petBox.replaceChildren(
+      none,
+      ...(pets.none
+        ? []
+        : [
+            ...pets.rows.map(row),
+            h(
+              'div',
+              {},
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn',
+                  onclick: () => {
+                    pets.rows.push({ type: 'Dog', name: '', breed: '' });
+                    petChange();
+                    drawPets(true);
+                  },
+                },
+                icon('plus'),
+                pets.rows.length ? 'Add another pet' : 'Add a pet',
+              ),
+            ),
+          ]),
+    );
+    if (focusLast) petBox.querySelector<HTMLElement>('.pet-row:last-of-type select')?.focus();
+  }
+  const petSection = h('section', {}, h('h2', {}, 'Pets'), petBox);
+
+  // ---------- photos ----------
+  const picker = h('input', {
+    type: 'file',
+    multiple: true,
+    accept: 'image/*,video/*,.heic,.heif,.mov',
+    hidden: true,
+    onchange: () => {
+      take([...(picker.files || [])]);
+      picker.value = '';
+    },
+  });
+  const fresh = h('div', { class: 'grid' });
+  const old = h('div', { class: 'grid' });
+  const marked = new Set<MediaItem>();
+  const trash = h('button', { type: 'button', class: 'btn', onclick: removeMarked });
+  const oldHead = h('div', { class: 'photos-head flat' });
+  const drop = h(
+    'div',
+    { class: 'drop' },
+    h(
+      'button',
+      { type: 'button', class: 'btn', onclick: () => picker.click() },
+      icon('plus'),
+      'Choose photos and videos',
+    ),
+    h('span', { class: 'hint' }, 'or drag them here'),
+  );
+  const previews: (() => Promise<void>)[] = [];
+  let previewing = false;
+  async function runPreviews() {
+    if (previewing) return;
+    previewing = true;
+    for (let job = previews.shift(); job; job = previews.shift()) await job().catch(() => {});
+    previewing = false;
+  }
+  function take(files: File[]) {
+    const good = files.filter((f) => /\.(jpe?g|png|webp|gif|hei[cf]|mov|mp4|m4v)$/i.test(f.name));
+    if (good.length < files.length)
+      note(`${plural(files.length - good.length, 'file')} left out: not a photo or video this app can show.`);
+    for (const file of good) {
+      if (
+        adding.some(
+          (a) => a.file.name === file.name && a.file.size === file.size && a.file.lastModified === file.lastModified,
+        )
+      )
+        continue;
+      const face = h('span', { class: 'ph' }, h('em', {}, file.name));
+      const el = h(
+        'div',
+        { class: 'tile new' },
+        face,
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'tick',
+            onclick: () => {
+              adding.splice(
+                adding.findIndex((a) => a.file === file),
+                1,
+              );
+              el.remove();
+              drawPhotos();
+              touched();
+            },
+          },
+          'Don’t add',
+        ),
+      );
+      adding.push({ file, el });
+      fresh.append(el);
+      if (/\.(jpe?g|png|webp|gif)$/i.test(file.name))
+        previews.push(async () => {
+          if (!el.isConnected) return;
+          const url = URL.createObjectURL(new Blob([await shrinkBlob(file, 400, 0.75)], { type: 'image/jpeg' }));
+          face.replaceChildren(h('img', { src: url, alt: file.name, onload: () => URL.revokeObjectURL(url) }));
+        });
+    }
+    runPreviews();
+    drawPhotos();
+    touched();
+  }
+  const freshHead = h('h3', {});
+  function drawPhotos() {
+    freshHead.textContent = adding.length ? `${plural(adding.length, 'new one')}, added when you press Save` : '';
+    const n = e?.media.length || 0;
+    trash.hidden = !marked.size;
+    trash.textContent = `Move ${plural(marked.size, 'photo')} to the ${trashWord}`;
+    oldHead.hidden = !n;
+    oldHead.replaceChildren(
+      h('h3', {}, `${plural(n, 'photo or video', 'photos and videos')} already here`),
+      h('span', { class: 'hint' }, 'Tick any you want to remove.'),
+      trash,
+    );
+  }
+  function drawOld() {
+    old.replaceChildren(
+      ...(e?.media || []).map((m) =>
+        h(
+          'div',
+          { class: `tile${m.selected ? ' on' : ''}` },
+          h(
+            'button',
+            { type: 'button', class: 'open', 'aria-label': `Open ${m.name}`, onclick: () => viewer(e!, e!.media, m) },
+            photo(e!, m),
+          ),
+          h(
+            'label',
+            { class: 'bin' },
+            h('input', {
+              type: 'checkbox',
+              'aria-label': `Remove ${m.name}`,
+              checked: marked.has(m),
+              onchange: (ev: Event) => {
+                (ev.target as HTMLInputElement).checked ? marked.add(m) : marked.delete(m);
+                drawPhotos();
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    drawPhotos();
+  }
+  async function removeMarked() {
+    if (!e?.folder) return;
+    const names = [...marked].map((m) => m.name);
+    const go = await ask(
+      `Move ${plural(names.length, 'photo')} to the ${trashWord}?`,
+      [
+        h(
+          'ul',
+          { class: 'names' },
+          names.map((n) => h('li', {}, n)),
+        ),
+        `You can get them back from the ${trashWord}. This happens now, before you press Save.`,
+      ],
+      [
+        { text: 'Cancel', value: '' },
+        { text: `Move to the ${trashWord}`, value: 'yes', main: true },
+      ],
+    );
+    if (go !== 'yes') return;
+    try {
+      const r = await api.trashPhotos(e.folder, names);
+      e.media = e.media.filter((m) => !r.done.includes(m.name));
+      marked.clear();
+      drawOld();
+      note(
+        `${plural(r.done.length, 'photo')} moved to the ${trashWord}.${r.failed.length ? ` Left in place: ${r.failed.map((f) => `${f.name}: ${f.why}`).join('; ')}` : ''}`,
+      );
+    } catch (err) {
+      problem(err);
+    }
+  }
+  // Drop anywhere on the page. Without this the window would try to open the photo.
+  main.addEventListener('dragover', (d) => {
+    d.preventDefault();
+    drop.classList.add('over');
+  });
+  main.addEventListener('dragleave', (d) => {
+    if (!main.contains(d.relatedTarget as Node)) drop.classList.remove('over');
+  });
+  main.addEventListener('drop', (d) => {
+    d.preventDefault();
+    drop.classList.remove('over');
+    take([...(d.dataTransfer?.files || [])]);
+  });
+
+  // ---------- saving ----------
+  const wrong = h('p', { class: 'wrong', role: 'alert' });
+  const saveButton = h('button', { type: 'submit', class: 'btn main' }, 'Save');
+  function values(): Required<Fields> {
+    return {
+      type,
+      start: start.value,
+      end: end.value,
+      place: place.value.trim(),
+      country: country.value.trim(),
+      arrived,
+      pets: type !== 'Sit' && !basis.pets ? '' : petsTouched ? writePets(pets) : basis.pets,
+      lat: point ? twoPlaces(point[0]) : '',
+      lng: point ? twoPlaces(point[1]) : '',
+    };
+  }
+  function changes(): Pick<SaveRequest, 'fields' | 'story'> {
+    const now = values();
+    const fields = Object.fromEntries(
+      Object.entries(now).filter(([k, v]) => !was || v !== basis[k as keyof Fields]),
+    ) as Fields;
+    // The point is one thing in two columns.
+    if (was && ('lat' in fields || 'lng' in fields)) Object.assign(fields, { lat: now.lat, lng: now.lng });
+    return { fields, ...(story.value.trim() !== basisStory.trim() && { story: story.value }) };
+  }
+  const dirty = () => {
+    const c = changes();
+    return (
+      adding.length > 0 ||
+      c.story !== undefined ||
+      (was ? Object.keys(c.fields).length > 0 : !!(place.value || start.value || petsTouched))
+    );
+  };
+  function touched() {
+    wrong.textContent = '';
+    api.setUnsaved(dirty());
+  }
+  app.mayLeave = async () => {
+    if (saving) return false;
+    if (
+      dirty() &&
+      (await ask(
+        'Leave without saving?',
+        ['What you changed on this page will be lost.'],
+        [
+          { text: 'Leave without saving', value: 'leave' },
+          { text: 'Keep editing', value: '', main: true },
+        ],
+      )) !== 'leave'
+    )
+      return false;
+    api.setUnsaved(false);
+    // Photos may have gone to the Trash from here.
+    if (e) accept(await api.load());
+    return true;
+  };
+
+  async function save() {
+    if (saving) return;
+    const bad = check({ ...values(), type });
+    if (bad) {
+      wrong.textContent = bad;
+      return;
+    }
+    saving = true;
+    saveButton.disabled = true;
+    saveButton.textContent = 'Saving';
+    try {
+      const change = changes();
+      const r = await api.saveEntry({ was, ...change, needsFolder: adding.length > 0 });
+      if (r.conflict) {
+        await settle(r.conflict);
+        return;
+      }
+      let added = 0;
+      if (r.folder && adding.length) {
+        // A few at a time, so the count moves.
+        const failed: string[] = [];
+        for (let i = 0; i < adding.length; i += 5) {
+          saveButton.textContent = `Adding photos: ${i} of ${adding.length}`;
+          const a = await api.addPhotos(
+            r.folder,
+            adding.slice(i, i + 5).map((x) => x.file),
+          );
+          added += a.added.length;
+          failed.push(...a.failed.map((f) => f.name));
+        }
+        if (failed.length)
+          await ask(
+            'Some photos weren’t added',
+            [
+              h(
+                'ul',
+                { class: 'names' },
+                failed.map((n) => h('li', {}, n)),
+              ),
+              'Everything else was saved.',
+            ],
+            [{ text: 'OK', value: '', main: true }],
+          );
+      }
+      const v = values();
+      const id = r.folder || `${v.start} ${v.place}`;
+      api.setUnsaved(false);
+      app.mayLeave = async () => true;
+      app.view = { page: 'story', id, from: app.view.from };
+      const loaded = await api.load();
+      accept(loaded);
+      if (app.view.page === 'form' || app.root.querySelector('.form-page')) app.render();
+      note(was ? 'Saved.' : `Saved. ${v.place}, ${dates({ start: v.start, end: v.end })} is on the timeline.`);
+      if (added > 1 || (added && e?.media.length)) {
+        const now = app.entries.find((x) => x.id === id);
+        if (now) await duplicatesDialog(own(now), true);
+      }
+    } catch (err) {
+      wrong.textContent = reason(err);
+      wrong.scrollIntoView({ block: 'nearest' });
+    } finally {
+      saving = false;
+      saveButton.disabled = false;
+      saveButton.textContent = 'Save';
+    }
+  }
+
+  /** Something else changed the same things since this page opened. Show both; nothing has been saved yet. */
+  async function settle(c: Conflict) {
+    if (c.story) {
+      const theirs = c.story.text;
+      const pick = await ask(
+        'This story was changed somewhere else',
+        [
+          'It was saved in another program while you had it open here. Nothing has been overwritten. Which one do you want to keep?',
+          h(
+            'div',
+            { class: 'versions' },
+            h(
+              'section',
+              {},
+              h('h3', {}, 'Yours, from this page'),
+              h('div', { class: 'version', tabindex: '0' }, story.value),
+            ),
+            h(
+              'section',
+              {},
+              h('h3', {}, 'The other one, from the folder'),
+              h('div', { class: 'version', tabindex: '0' }, theirs || 'Empty'),
+            ),
+          ),
+        ],
+        [
+          { text: 'Go back', value: '' },
+          { text: 'Use the other one', value: 'theirs' },
+          { text: 'Put both in the story', value: 'both' },
+          { text: 'Keep mine', value: 'mine', main: true },
+        ],
+        true,
+      );
+      if (!pick) return;
+      if (pick === 'theirs') story.value = theirs;
+      if (pick === 'both') story.value = `${theirs}\n\n${story.value}`;
+      was = { ...was!, storyHash: c.story.hash };
+      basisStory = theirs;
+    }
+    if (c.details) {
+      const { row, values: theirs } = c.details;
+      const mine = values();
+      const names: Record<keyof Fields, string> = {
+        type: 'Kind',
+        start: 'First day',
+        end: 'Last day',
+        place: 'Place',
+        country: 'Country',
+        pets: 'Pets',
+        arrived: 'Arrived by',
+        lat: 'Pin, north',
+        lng: 'Pin, east',
+      };
+      // The list may simply have no pin of its own yet.
+      if (!theirs.lat && !theirs.lng) Object.assign(theirs, { lat: basis.lat, lng: basis.lng });
+      const differ = (Object.keys(names) as (keyof Fields)[]).filter((k) => mine[k] !== theirs[k]);
+      const pick = differ.length
+        ? await ask(
+            'These details were changed somewhere else',
+            [
+              'timeline.csv was saved in another program while you had this open. Nothing has been overwritten. Which do you want to keep?',
+              h(
+                'table',
+                { class: 'differ' },
+                h('tr', {}, h('th', {}, ''), h('th', {}, 'Yours'), h('th', {}, 'The other one')),
+                differ.map((k) =>
+                  h(
+                    'tr',
+                    {},
+                    h('th', {}, names[k]),
+                    h('td', {}, mine[k] || 'Empty'),
+                    h('td', {}, theirs[k] || 'Empty'),
+                  ),
+                ),
+              ),
+            ],
+            [
+              { text: 'Go back', value: '' },
+              { text: 'Use the other one', value: 'theirs' },
+              { text: 'Keep mine', value: 'mine', main: true },
+            ],
+            true,
+          )
+        : 'mine';
+      if (!pick) return;
+      was = { ...was!, row };
+      basis = theirs;
+      if (pick === 'theirs') fill(theirs);
+    }
+    note('Have a look, then press Save again.');
+    touched();
+  }
+  function fill(v: Required<Fields>) {
+    type = v.type as EntryType;
+    start.value = v.start;
+    end.value = v.end;
+    place.value = v.place;
+    country.value = v.country;
+    arrived = v.arrived;
+    const press = (box: HTMLElement, n: number) =>
+      box.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === n)));
+    press(kinds, ['Sit', 'Between', 'Home'].indexOf(type));
+    press(arrivals, 1 + (VEHICLES as readonly string[]).indexOf(arrived));
+    pets = readPets(v.pets);
+    petsTouched = false;
+    setPoint(v.lat ? [Number(v.lat), Number(v.lng)] : null);
+    drawPets();
+    drawType();
+  }
+  function drawType() {
+    petSection.hidden = type !== 'Sit' && !pets.rows.length;
+    countryLabel.textContent = type === 'Sit' ? 'Country' : 'Country, if you like';
+  }
+
+  // ---------- page ----------
+  const field = (label: string, id: string, control: Node) =>
+    h('div', { class: 'field' }, h('label', { for: id }, label), control);
+  main.append(
+    h(
+      'form',
+      {
+        class: 'entry-form',
+        novalidate: true,
+        onsubmit: (ev: Event) => {
+          ev.preventDefault();
+          save();
+        },
+        onkeydown: (k: KeyboardEvent) => {
+          if (k.key === 'Enter' && k.target instanceof HTMLInputElement) k.preventDefault();
+        },
+      },
+      h('h1', {}, e ? `Edit ${e.place}` : 'Add a new entry'),
+      h('section', {}, h('h2', {}, 'What was it?'), kinds),
+      h(
+        'section',
+        {},
+        h('h2', {}, 'When?'),
+        h('div', { class: 'fields' }, field('First day', 'start', start), field('Last day', 'end', end)),
+      ),
+      h(
+        'section',
+        {},
+        h('h2', {}, 'Where?'),
+        h(
+          'div',
+          { class: 'fields' },
+          h(
+            'div',
+            { class: 'field wide-field' },
+            h('label', { for: 'place' }, 'Town or village'),
+            h('div', { class: 'combo' }, place, list),
+          ),
+          h('div', { class: 'field' }, countryLabel, country, countries),
+        ),
+        mapBox,
+        mapNote,
+        h('div', { class: 'row-tools' }, centre),
+        pinNote,
+        h('h3', {}, 'How did you get there?'),
+        arrivals,
+      ),
+      petSection,
+      h('section', {}, h('h2', {}, h('label', { for: 'story' }, 'The story')), story),
+      h('section', {}, h('h2', {}, 'Photos and videos'), drop, picker, freshHead, fresh, oldHead, old),
+      h(
+        'div',
+        { class: 'save-bar' },
+        wrong,
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            onclick: () => go(e ? { page: 'story', id: e.id } : { page: app.view.from }),
+          },
+          'Cancel',
+        ),
+        saveButton,
+      ),
+    ),
+  );
+  made = makeMap(mapBox, { center: point ? [point[1], point[0]] : [-55, 40], zoom: point ? 8 : 1 }, (t) => {
+    mapNote.textContent = t;
+  });
+  made.map.on('click', (c) => {
+    const at = c.lngLat.wrap();
+    setPoint([at.lat, at.lng], false);
+    touched();
+  });
+  setPoint(point, false);
+  drawPets();
+  drawType();
+  drawOld();
+  if (!e) kinds.querySelector('button')?.focus();
+  return () => {
+    clearTimeout(wait);
+    made?.remove();
+    api.setUnsaved(false);
+  };
+}

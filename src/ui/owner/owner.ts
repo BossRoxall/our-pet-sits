@@ -1,0 +1,104 @@
+// The parts only the family has: adding, editing, choosing photos and sharing.
+import type { Api, Entry, LoadResult, MediaItem, OwnedEntry } from '../../shared/types.ts';
+import { h, icon, problem } from '../core/dom.ts';
+import { app, go, indexOf } from '../core/state.ts';
+import { viewerOpen } from '../core/viewer.ts';
+import { duplicatesDialog } from './duplicates.ts';
+import { formPage } from './form.ts';
+import { shareDialog } from './share-dialog.ts';
+import { makeThumb } from './thumbs.ts';
+import { welcome } from './welcome.ts';
+
+export const api = window.petsits as Api;
+export const own = (e: Entry) => e as OwnedEntry;
+
+let snapshot = '';
+/** Takes in what is in the folder now, and redraws only if something changed. */
+export function accept(r: LoadResult | null) {
+  if (!r) return;
+  if (!r.ok) {
+    snapshot = '';
+    return welcome(r);
+  }
+  const now = JSON.stringify(r.entries);
+  if (now === snapshot) return;
+  snapshot = now;
+  app.entries = r.entries;
+  if (app.view.id && indexOf(app.view.id) < 0)
+    app.view = { ...app.view, id: null, page: app.view.page === 'story' ? app.view.from : app.view.page };
+  app.render();
+}
+export const reload = async () => accept(await api.load());
+
+async function toggle(e: Entry, m: MediaItem) {
+  const on = !m.selected;
+  await api.setSelected(own(e).folder!, m.name, on);
+  m.selected = on;
+  if (!on) m.from = 'All images';
+  snapshot = JSON.stringify(app.entries);
+}
+function selectButton(e: Entry, m: MediaItem, changed: () => void) {
+  const b = h('button', {
+    class: 'tick',
+    onclick: async () => {
+      b.disabled = true;
+      try {
+        await toggle(e, m);
+        draw();
+        changed();
+      } catch (err) {
+        problem(err);
+      }
+      b.disabled = false;
+    },
+  });
+  const draw = () => {
+    b.textContent = m.selected ? 'Selected' : 'Select';
+    b.setAttribute('aria-pressed', String(m.selected));
+  };
+  draw();
+  return b;
+}
+const folderWord = { darwin: 'Show in Finder', win32: 'Show in File Explorer' }[api?.platform] || 'Show the folder';
+export const trashWord = api?.platform === 'win32' ? 'Recycle Bin' : 'Trash';
+
+export function startOwner() {
+  const media = (kind: string) => (e: Entry, m: MediaItem) =>
+    `/${kind}/${[own(e).folder!, m.from, m.name].map(encodeURIComponent).join('/')}`;
+  app.mediaUrl = media('media');
+  app.thumbUrl = media('thumb');
+  app.storePrefs = (p) => {
+    api.setPrefs(p).catch(problem);
+  };
+  app.owner = {
+    bar: () => [
+      h(
+        'button',
+        {
+          class: 'btn',
+          onclick: () => go({ page: 'form', id: null, from: app.view.page === 'timeline' ? 'timeline' : 'globe' }),
+        },
+        icon('plus'),
+        'Add new',
+      ),
+      h('button', { class: 'btn', onclick: () => shareDialog() }, 'Make a copy to share'),
+    ],
+    storyTools: (e) => [
+      h('button', { class: 'btn', onclick: () => go({ page: 'form', id: e.id }) }, 'Edit'),
+      ...(e.media.length > 1
+        ? [h('button', { class: 'btn', onclick: () => duplicatesDialog(own(e)) }, 'Find duplicate photos')]
+        : []),
+      ...(own(e).folder
+        ? [h('button', { class: 'btn', onclick: () => api.showFolder(own(e).folder!).catch(problem) }, folderWord)]
+        : []),
+    ],
+    selectButton,
+    form: formPage,
+    makeThumb,
+  };
+  // Pick up stories saved in another program and photos moved by hand. Never
+  // while something is open that a redraw would throw away.
+  api.onFocus(() => {
+    if (!document.querySelector('dialog[open]') && !viewerOpen() && app.view.page !== 'form') reload().catch(problem);
+  });
+}
