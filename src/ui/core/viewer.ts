@@ -15,6 +15,7 @@ export const closeViewer = () => closeOpen?.();
 interface Options {
   slides?: boolean;
   changed?: (m: MediaItem) => void;
+  closed?: () => void;
 }
 export const viewer = (e: Entry, list: MediaItem[], first: MediaItem, options: Options = {}) =>
   viewShots(
@@ -29,7 +30,7 @@ export function viewShots(
   list: Shot[],
   first: MediaItem,
   title: string,
-  { slides = false, changed = () => {} }: Options = {},
+  { slides = false, changed = () => {}, closed = () => {} }: Options = {},
 ) {
   closeViewer();
   const mixed = list.some((x) => x.e !== list[0].e);
@@ -189,6 +190,7 @@ export function viewShots(
       stage.querySelector('video')?.pause();
       document.removeEventListener('fullscreenchange', leftFull);
       if (document.fullscreenElement) document.exitFullscreen();
+      closed();
     },
   });
   closeOpen = () => d.close();

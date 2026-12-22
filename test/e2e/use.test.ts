@@ -292,8 +292,8 @@ test('timeline: the filters are in a panel, with a count and chips outside it', 
   await toTimeline(r);
   assert.equal(await page.locator('.timeline-page input').count(), 1, 'only the search box at first');
   await button('Filters').click();
-  // With so few countries they are buttons.
-  await page.getByRole('group', { name: 'Country' }).getByRole('button', { name: 'USA' }).click();
+  await page.getByRole('combobox', { name: 'Country' }).fill('us');
+  await page.keyboard.press('Enter');
   await page.getByLabel('Has photos').check();
   await page.keyboard.press('Escape');
   await button('Filters 2 on').waitFor();

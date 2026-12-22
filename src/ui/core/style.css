@@ -1690,6 +1690,9 @@ dialog::backdrop {
   top: calc(100% + 0.5rem);
   z-index: 6;
   width: max-content;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100vh - 11rem);
+  overflow: auto;
   background: var(--sheet);
   border: 1.5px solid var(--edge);
   border-radius: 10px;
@@ -1711,6 +1714,50 @@ dialog::backdrop {
 }
 .panel .month > :is(span, label) {
   min-width: 4.2rem;
+}
+.pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3) 2rem;
+}
+.pickers .months:first-child .month > span {
+  min-width: 6.4rem;
+}
+.pickers .months:first-child .combo {
+  width: 15rem;
+}
+.wanted {
+  width: 100%;
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+  display: grid;
+  justify-items: start;
+  gap: var(--s3);
+}
+.wanted ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  display: grid;
+  gap: var(--s2);
+}
+.wanted li {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.wanted li > strong {
+  margin-right: auto;
+}
+.timeline .day h2 {
+  font-size: 1.45rem;
+  padding: var(--s5) 0 var(--s2);
+}
+.timeline .day h2 .when {
+  margin-left: 0.8rem;
+  font-size: 1rem;
+  font-weight: 400;
 }
 .dates-side .panel {
   top: auto;

@@ -1,18 +1,43 @@
-import { type Filters, type Hit, matches, NO_FILTERS, petKinds, readQuery, snippet } from '../../shared/search.ts';
+import {
+  type Atom,
+  type Clause,
+  countryKey,
+  type Filters,
+  type Hit,
+  inCountry,
+  kind,
+  knownIn,
+  matches,
+  type Namer,
+  NO_FILTERS,
+  petKinds,
+  photoMatches,
+  type Query,
+  readQuery,
+  sayAll,
+  sayClause,
+  snippet,
+} from '../../shared/search.ts';
 import { plainStory } from '../../shared/story.ts';
 import type { Entry } from '../../shared/types.ts';
-import { combo } from './combo.ts';
-import { choice, h, icon } from './dom.ts';
+import { findPet } from '../../shared/who.ts';
+import { combo, type Option } from './combo.ts';
+import { choice, h, icon, iconButton } from './dom.ts';
 import { useKeys } from './keys.ts';
 import { monthRange } from './months.ts';
 import { panel } from './overlay.ts';
+import { petDetail, pets, tags } from './pets.ts';
 import { photo } from './photos.ts';
 import { type RailItem, rail } from './rail.ts';
-import { app, go } from './state.ts';
+import { app, go, type Shot } from './state.ts';
 import { canOpen } from './story-page.ts';
+import { viewShots } from './viewer.ts';
 import { best, dates, plural, rangeText, spread } from './words.ts';
 
-let filters: Filters = { ...NO_FILTERS }; // kept while visiting other pages
+// Kept while visiting other pages.
+let filters: Filters = { ...NO_FILTERS };
+let as: 'entries' | 'photos' = 'entries';
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function timelinePage(main: HTMLElement): () => void {
   main.className = 'timeline-page';
@@ -30,20 +55,25 @@ export function timelinePage(main: HTMLElement): () => void {
   const list = h('div', { class: 'scroller', tabindex: '-1' }, results);
   const dateRail = rail(list);
   const count = h('p', { class: 'count-line', role: 'status' });
-  const countries = [...new Set(entries.map((e) => e.country).filter(Boolean))].sort();
+  const known = knownIn(entries);
+  const everyPet = pets();
+  const namer: Namer = {
+    pet: (id) => findPet(everyPet, id, app.pets)?.title || 'a pet that has gone',
+    countries: known.countries,
+  };
+  const showAs = h('div', {});
 
   const toggle = h('button', { class: 'btn' });
   const hung = h('div', { class: 'hang' }, toggle);
+  // What was typed becomes a chip, so that it can be turned round here like the others.
+  toggle.addEventListener('click', () => keep());
   const more = panel(toggle, hung, 'Filters', () => [
-    monthRange(filters, (r) => set(r)),
-    countries.length > 0 &&
-      h(
-        'div',
-        { class: 'month' },
-        // Buttons say it in their own name.
-        countries.length > 3 ? h('label', { for: 'in-country' }, 'Country') : h('span', {}, 'Country'),
-        countryPicker(),
-      ),
+    h(
+      'div',
+      { class: 'pickers' },
+      pickers(),
+      monthRange(filters, (r) => set(r)),
+    ),
     h(
       'label',
       { class: 'check' },
@@ -54,24 +84,103 @@ export function timelinePage(main: HTMLElement): () => void {
       }),
       'Has photos',
     ),
+    filters.clauses.length > 0 && chosen(),
   ]);
-  /** A few are quicker to see all at once; more than that are a list to type in. */
-  function countryPicker() {
-    const changed = (country: string) => set({ country });
-    if (countries.length <= 3)
-      return choice(
-        'Country',
-        [['', 'Any'], ...countries.map((c): [string, string] => [c, c])],
-        filters.country,
-        changed,
+  /** Each adds a chip, and is then empty again for the next one. */
+  function pickers() {
+    const pick = (name: string, kind: Atom['kind'], options: Option[]) =>
+      options.length > 0 &&
+      h(
+        'div',
+        { class: 'month' },
+        h('span', {}, name),
+        combo({
+          label: name,
+          value: '',
+          placeholder: `Choose a ${name.toLowerCase()}`,
+          options,
+          changed: (value) => {
+            const same = (c: Clause) => c.any.length === 1 && c.any[0].kind === kind && c.any[0].value === value;
+            if (value && !filters.clauses.some(same))
+              set({ clauses: [...filters.clauses, { not: false, any: [{ kind, value }] }] }, true);
+            else more.redraw();
+          },
+        }).box,
       );
-    return combo({
-      id: 'in-country',
-      value: filters.country,
-      placeholder: 'Any country',
-      options: [{ value: '', text: 'Any country' }, ...countries.map((c) => ({ value: c, text: c }))],
-      changed,
-    }).box;
+    const inUk = known.countries.filter((c) => c !== 'UK' && inCountry(c, 'uk')).length;
+    return h(
+      'div',
+      { class: 'months' },
+      pick(
+        'Tag',
+        'tag',
+        tags().map((t) => ({ value: t.name, text: t.name, detail: plural(t.count, 'photo') })),
+      ),
+      pick(
+        'Pet',
+        'pet',
+        everyPet
+          .toSorted((x, y) => x.title.localeCompare(y.title))
+          .map((p) => ({ value: p.id, text: p.title, detail: petDetail(p) })),
+      ),
+      pick(
+        'Type of pet',
+        'type',
+        [...new Set(everyPet.map((p) => kind(p.type.toLowerCase())))].sort().map((t) => ({ value: t, text: t })),
+      ),
+      pick('Country', 'country', [
+        ...(inUk ? [{ value: 'uk', text: 'UK', detail: 'All of its nations' }] : []),
+        ...known.countries.toSorted().map((c) => ({ value: countryKey(c), text: c })),
+      ]),
+    );
+  }
+  /** What has been chosen, each to be included or left out. */
+  function chosen() {
+    const change = (i: number, to: Clause | null) =>
+      set({ clauses: filters.clauses.flatMap((c, n) => (n === i ? to || [] : c)) }, true);
+    return h(
+      'div',
+      { class: 'wanted' },
+      h(
+        'ul',
+        {},
+        filters.clauses.map((c, i) => {
+          const name = capital(sayClause({ ...c, not: false }, namer, 'chip'));
+          return h(
+            'li',
+            {},
+            h('strong', {}, name),
+            choice(
+              name,
+              [
+                ['in', 'Include'],
+                ['out', 'Exclude'],
+              ],
+              c.not ? 'out' : 'in',
+              (v) => change(i, { ...c, not: v === 'out' }),
+            ),
+            iconButton('close', `Remove ${name}`, () => change(i, null)),
+          );
+        }),
+      ),
+      filters.clauses.filter((c) => !c.not).length > 1 &&
+        choice(
+          'How many of these must be right',
+          [
+            ['all', 'Match all'],
+            ['any', 'Match any'],
+          ],
+          filters.any ? 'any' : 'all',
+          (v) => set({ any: v === 'any' }, true),
+        ),
+    );
+  }
+  /** Turns what is in the search box into chips. */
+  function keep() {
+    const q = readQuery(filters.text, known);
+    if (!q.clauses.length && !q.range) return;
+    clearTimeout(wait);
+    set({ text: '', clauses: [...filters.clauses, ...q.clauses], ...q.range }, true);
   }
   function set(part: Partial<Filters>, redraw = false) {
     filters = { ...filters, ...part };
@@ -81,6 +190,12 @@ export function timelinePage(main: HTMLElement): () => void {
     list.scrollTop = 0;
   }
   let wait = 0;
+  input.addEventListener('keydown', (k) => {
+    if (k.key !== 'Enter' || k.isComposing || !input.value.trim()) return;
+    k.preventDefault();
+    filters = { ...filters, text: input.value };
+    keep();
+  });
   input.addEventListener('input', () => {
     clearTimeout(wait);
     wait = window.setTimeout(() => set({ text: input.value }), 130);
@@ -112,31 +227,89 @@ export function timelinePage(main: HTMLElement): () => void {
     );
   };
 
+  const photosIn = (q: Query): Shot[] =>
+    entries.flatMap((e) =>
+      e.media.filter((m) => (app.owner || m.selected) && photoMatches(e, m, filters, q)).map((m) => ({ e, m })),
+    );
+  /** The photos themselves, under the name of the entry each is from. */
+  function drawPhotos(shots: Shot[]) {
+    const items: RailItem[] = [];
+    const groups = new Map<Entry, Shot[]>();
+    for (const x of shots) groups.set(x.e, [...(groups.get(x.e) || []), x]);
+    results.replaceChildren(
+      ...[...groups].map(([e, some]) => {
+        const box = h(
+          'section',
+          { class: 'day' },
+          h('h2', {}, e.place, h('span', { class: 'when' }, dates(e))),
+          h(
+            'div',
+            { class: 'grid' },
+            some.map(({ m }) =>
+              h(
+                'div',
+                { class: 'tile' },
+                h(
+                  'button',
+                  {
+                    class: 'open',
+                    'aria-label': `Open ${m.kind} from ${e.place}${m.caption ? `: ${m.caption}` : ''}`,
+                    onclick: () =>
+                      viewShots(shots, m, 'Photos that were found', {
+                        changed: () => {
+                          stale = true;
+                        },
+                        closed,
+                      }),
+                  },
+                  photo(e, m),
+                ),
+                m.caption && h('p', { class: 'caption', 'aria-hidden': 'true' }, m.caption),
+              ),
+            ),
+          ),
+        );
+        items.push({ month: e.start.slice(0, 7), sit: e.type === 'Sit', row: box });
+        return box;
+      }),
+    );
+    dateRail.show(items);
+  }
+  /** A photo that lost its tag may not belong here any more. */
+  let stale = false;
+  const closed = () => {
+    if (stale && main.isConnected) {
+      const at = list.scrollTop;
+      draw();
+      list.scrollTop = at;
+    }
+    stale = false;
+  };
   function draw() {
-    const q = readQuery(filters.text);
+    const q = readQuery(filters.text, known);
     const hits = entries.flatMap((e) => {
       const hit = matches(e, filters, q);
       return hit ? [{ e, hit }] : [];
     });
-    const chip = (text: string, part: Partial<Filters>) =>
+    const chip = (text: string, part: () => Partial<Filters>) =>
       h(
         'button',
         {
           class: 'chip',
           'aria-label': `Remove: ${text}`,
           onclick: () => {
-            set(part, true);
+            set(part(), true);
             input.focus();
           },
         },
         text,
         icon('close'),
       );
-    const extra = [
-      (filters.from || filters.to) && chip(rangeText(filters), { from: '', to: '' }),
-      filters.country && chip(filters.country, { country: '' }),
-      filters.photos && chip('Has photos', { photos: false }),
-    ].filter((x) => !!x) as Node[];
+    const extra: Node[] = filters.clauses.map((c) =>
+      chip(capital(sayClause(c, namer, 'chip')), () => ({ clauses: filters.clauses.filter((x) => x !== c) })),
+    );
+    if (filters.from || filters.to) extra.push(chip(rangeText(filters), () => ({ from: '', to: '' })));
+    if (filters.photos) extra.push(chip('Has photos', () => ({ photos: false })));
     const on = extra.length;
     toggle.replaceChildren(
       icon('filter'),
@@ -147,14 +320,66 @@ export function timelinePage(main: HTMLElement): () => void {
     if (on > 1 || (on && text))
       extra.push(h('button', { class: 'btn small', onclick: () => set({ ...NO_FILTERS }, true) }, 'Clear all'));
     chips.replaceChildren(...extra);
-    const sits = hits.filter((x) => x.e.type === 'Sit').length;
-    count.textContent =
-      on || text
-        ? sits === hits.length
-          ? plural(sits, 'pet sit')
-          : `${plural(hits.length, 'result')}, ${plural(sits, 'pet sit')} among them`
-        : `${plural(sits, 'pet sit')}, with the trips and time at home in between`;
-    if (q.range && hits.length) count.textContent += `. Dates: ${rangeText(q.range)}`;
+    const asking = !!(on || text);
+    showAs.replaceChildren(
+      asking && entries.some((e) => e.media.length)
+        ? choice(
+            'Show what was found as',
+            [
+              ['entries', 'Entries'],
+              ['photos', 'Photos'],
+            ],
+            as,
+            (v) => {
+              as = v;
+              draw();
+              list.scrollTop = 0;
+            },
+          )
+        : '',
+    );
+    const dated = q.range ? `. Dates: ${rangeText(q.range)}` : '';
+    if (asking && as === 'photos') {
+      const shots = hits.length || filters.any ? photosIn(q) : [];
+      const says = sayAll(filters, q, namer, 'photos');
+      count.textContent = `${plural(shots.length, 'photo')}${says && ` ${says}`}${shots.length ? dated : ''}`;
+      if (shots.length) return drawPhotos(shots);
+      if (hits.length) {
+        dateRail.show([]);
+        results.replaceChildren(
+          h(
+            'div',
+            { class: 'nothing' },
+            h('h2', {}, 'No photos like that'),
+            h(
+              'p',
+              {},
+              `There ${hits.length === 1 ? 'is' : 'are'} ${plural(hits.length, 'entry', 'entries')} that fit, but no photo by itself does.`,
+            ),
+            h(
+              'button',
+              {
+                class: 'btn main',
+                onclick: () => {
+                  as = 'entries';
+                  draw();
+                },
+              },
+              'Show the entries',
+            ),
+          ),
+        );
+        return;
+      }
+    } else {
+      const sits = hits.filter((x) => x.e.type === 'Sit').length;
+      const says = sayAll(filters, q, namer, 'entries');
+      count.textContent = !asking
+        ? `${plural(sits, 'pet sit')}, with the trips and time at home in between`
+        : `${sits === hits.length ? plural(sits, 'pet sit') : plural(hits.length, 'entry', 'entries')}${says && ` ${says}`}${
+            sits === hits.length ? '' : `. ${sits} of them ${sits === 1 ? 'is a pet sit' : 'are pet sits'}`
+          }${hits.length ? dated : ''}`;
+    }
 
     if (!hits.length) {
       dateRail.show([]);
@@ -170,7 +395,7 @@ export function timelinePage(main: HTMLElement): () => void {
               h(
                 'p',
                 {},
-                `Check the spelling, or try fewer words. You can search for a town, a country, a pet’s name, ${kinds.length ? `a kind of pet (${kinds.join(', ')})` : 'a kind of pet'}, a month such as “May 2022”, or any word from a story.`,
+                `Check the spelling, or try fewer words. You can search for a town, a country, a pet’s name, ${kinds.length ? `a kind of pet (${kinds.join(', ')})` : 'a kind of pet'}, a month such as “May 2022”, a tag, or any word from a story.`,
               ),
               h(
                 'button',
@@ -217,7 +442,7 @@ export function timelinePage(main: HTMLElement): () => void {
         h('label', { class: 'find-box' }, icon('search'), h('span', { class: 'sr' }, 'Search the timeline'), input),
         hung,
       ),
-      h('div', { class: 'found-row' }, count, chips),
+      h('div', { class: 'found-row' }, count, chips, showAs),
     ),
     list,
     dateRail.box,
@@ -232,6 +457,7 @@ export function timelinePage(main: HTMLElement): () => void {
         input.select();
       },
     },
+    { keys: ['Enter'], says: 'Keep what you typed as a filter, and type another', run: () => false },
     {
       keys: ['Escape'],
       says: 'Clear the search, while you are in the search box',

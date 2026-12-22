@@ -186,9 +186,14 @@ export function panel(button: HTMLButtonElement, where: HTMLElement, title: stri
     /** Draws what is inside again, if it is open. */
     redraw() {
       if (!box) return;
-      const had = box.contains(document.activeElement);
+      const had = box.contains(document.activeElement) && document.activeElement;
+      const name = had && had.getAttribute('aria-label');
+      const top = box.scrollTop;
       fill();
-      if (had) box.querySelector<HTMLElement>('select, input')?.focus();
+      box.scrollTop = top;
+      // Back to the same thing where it is still there.
+      const same = name && [...box.querySelectorAll<HTMLElement>('[aria-label]')].find((x) => x.ariaLabel === name);
+      if (had) (same || box.querySelector<HTMLElement>('input'))?.focus({ preventScroll: true });
     },
   };
 }

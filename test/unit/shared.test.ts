@@ -46,16 +46,22 @@ test('search finds places, pets, kinds, breeds and story words', () => {
   for (const q of ['wales', 'rabbit', 'house', 'moss 2031', 'pip zebra']) assert.ok(!finds(q), q);
 });
 test('search reads months and years as dates', () => {
-  assert.deepEqual(readQuery('ludlow may 2022'), { terms: ['ludlow'], range: { from: '2022-05', to: '2022-05' } });
+  assert.deepEqual(readQuery('ludlow may 2022'), {
+    clauses: [{ not: false, any: [{ kind: 'text', value: 'ludlow' }] }],
+    range: { from: '2022-05', to: '2022-05' },
+  });
   assert.deepEqual(readQuery('march 2021 to june 2022').range, { from: '2021-03', to: '2022-06' });
-  assert.deepEqual(readQuery('mayor').terms, ['mayor']);
+  assert.equal(readQuery('mayor').range, null);
   assert.ok(finds('june 2030'), 'a stay counts in every month it touches');
   assert.ok(!finds('july 2030'));
 });
 test('filters narrow by month, country and photos', () => {
+  const inC = (value: string) => [{ not: false, any: [{ kind: 'country', value: value.toLowerCase() }] }];
   const ok = (f: object) => !!matches(entry(), { ...NO_FILTERS, ...f });
-  assert.ok(ok({ from: '2030-06' }) && ok({ to: '2030-05' }) && ok({ country: 'England' }));
-  assert.ok(!ok({ from: '2030-07' }) && !ok({ to: '2030-04' }) && !ok({ country: 'Wales' }) && !ok({ photos: true }));
+  assert.ok(ok({ from: '2030-06' }) && ok({ to: '2030-05' }) && ok({ clauses: inC('England') }));
+  assert.ok(
+    !ok({ from: '2030-07' }) && !ok({ to: '2030-04' }) && !ok({ clauses: inC('Wales') }) && !ok({ photos: true }),
+  );
 });
 test('search says where in the story a word was found', () => {
   assert.equal(matches(entry(), { ...NO_FILTERS, text: 'lighthouse' })!.inStory, 'lighthouse');
