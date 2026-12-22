@@ -1,0 +1,127 @@
+# Design
+
+The people who use this app every day have no wish to learn software, and should be able to open it after six months away and still know where things are. That decides most arguments: the familiar place for a button beats the clever one, and words beat symbols.
+
+This page has the rules the app follows and the review they came from. When a screen needs something the rules don't cover, add a rule here first.
+
+## Rules
+
+### Where things go
+
+- The app bar is the same on every page: the two views on the left, then Add new, Make a copy to share, Settings and the `?` button on the right. `?` is always last.
+- A page's own controls sit in one bar directly under the app bar. "Back" is always its first item, on the left. Previous and Next are always its last, on the right.
+- Nothing floats over the map except what acts on the map itself: zoom, kind of map, and the key to the dots.
+- What belongs to photos sits beside the word Photos. What belongs to the whole entry sits beside its name.
+
+### Buttons
+
+- One filled button per area. It is the thing most people came to do.
+- In a dialog or a form, actions are at the bottom right. The filled one is last and Cancel is on its left.
+- A button that removes something says what it removes ("Move 3 photos to the Trash"), uses the warning colour, and is never next to Save.
+- A button that can't be used now is dimmed in place, so that the others don't move.
+- Every target is at least 40 pixels tall. The exceptions are the date handles, which are 25 wide and also work from the keyboard and from the Dates panel.
+
+### Icons and words
+
+- Buttons have words. An icon alone is allowed for close, zoom, previous and next, play controls, help and the story toolbar, where the sign is one people already know.
+- An icon alone always has a name for screen readers and a tip that appears on hover and on keyboard focus.
+
+### Dialogs and panels
+
+There are two kinds, both made in `src/ui/core/overlay.ts`. Nothing else may open over a page.
+
+- A dialog dims the page and is for a question or a task. A panel hangs from the button that opened it and is for a few choices that apply at once.
+- Both have their title at the top left and a close button at the top right.
+- Both close with Escape and with a click outside, and give the focus back to where it was.
+- Closing is never the same as agreeing. Escape on a question means Cancel.
+- Choices in Settings and in panels apply as they are made, so there is no Done or Apply.
+- If closing would lose work, ask first, and make keeping the work the filled button.
+
+### Keys
+
+- Every shortcut is a line in a table handled by `src/ui/core/keys.ts`. The `?` panel is drawn from the same table.
+- Shortcuts never act while someone is typing, and they leave browser and Mac shortcuts alone.
+- Shortcuts that are a single character can be turned off in Settings (WCAG 2.1.4).
+- Everything can be done without a mouse. The focus outline is 3 pixels and is never removed.
+
+### Sizes
+
+Everything is in `rem`, so the text size in Settings scales all of it. The root is 17, 19.5 or 22 pixels.
+
+| Scale | Steps |
+| --- | --- |
+| Space | 0.25, 0.5, 0.75, 1, 1.5, 2, 3 for anything new. Older rules sit between some of these |
+| Text | 1 for everything read, 1.15 lead, 1.45 section, 1.8 card and dialog, 2.6 page |
+| Corners | 6px controls, 10px dialogs and panels, round for chips and dots |
+| Lines | 1px divides, 1.5px outlines a control |
+
+Cabin is for the interface and Literata for the family's own words. Nothing is smaller than 1rem except map credits and the place under Previous and Next.
+
+### Colour
+
+Colours come from the theme (`src/shared/themes.ts`), never from a page. Text is at least 4.5:1 and the edges of controls at least 3:1 in every theme, checked by a unit test. Colour is never the only sign of anything.
+
+### Words
+
+- Sentence case. Plain verbs. No exclamation marks.
+- The same thing has the same name everywhere: sit, stop, entry, story, photos, Trash.
+- An error says what happened, what was kept safe, and what to do.
+- After anything is saved or moved, say so in a note at the bottom. If it can be undone, the note has Undo.
+
+### Motion
+
+- Only the journey moves by itself, and only after Play. It can always be paused.
+- Opening something never moves what was already on the page.
+- With "Reduce motion" on, the map jumps and nothing slides.
+
+## Review, December 2026
+
+Every screen of version 0.2 was gone through at 1360 × 850 and 900 × 620, in a light and a dark theme, by mouse and by keyboard, and with axe-core. It was compared with Apple's Human Interface Guidelines and WCAG 2.2 AA.
+
+### Gets in the way
+
+| Found | Now |
+| --- | --- |
+| The journey's controls covered the map, sometimes the trip itself | A bar below the map that is always there, so starting a journey moves nothing |
+| In a slideshow, Space went to the next photo and didn't pause | Space pauses. Clicking a button no longer leaves the keys stuck on it |
+| Settings closed only with Done. Panels and dialogs each closed differently | One way for all of them |
+| There was no way to remove an entry | Delete, at the end of the form, with Undo |
+| The Dates panel covered "Read the story", and its own Done button did nothing that Escape didn't | It closes like every panel, and has no button of its own to learn |
+
+### Slows people down
+
+| Found | Now |
+| --- | --- |
+| The globe had two pairs of previous and next buttons, one above the other | The card steps through sits. The bar below the map steps through every stop, with player buttons |
+| The story bar was one row or two depending on where you came from, so its buttons moved | One order, in one row, or always the same two where one doesn't fit |
+| Four rows of filters and years came before the first entry on the timeline | A search box and a Filters button that stay in view |
+| Finding a year meant scrolling back to the top | A rail of years and months beside the list |
+| Edit was missing from the easy reader | Edit is beside the name in every view |
+| Find duplicate photos was among the entry's buttons, far from the photos | It is beside Photos |
+| Stories couldn't have headings, bold text or lists | An editor with a small toolbar |
+
+### Accessibility
+
+| Found | Now |
+| --- | --- |
+| Previous, Next and All had spoken names that didn't match the words on them (WCAG 2.5.3) | The names match |
+| The globe and the timeline had no main heading, and the app's name was outside every landmark | Both added |
+| The pin had a name but no role | It is an image with a name. Without a mouse, move the map with the arrow keys and press Put the pin in the middle |
+| Words underlined as misspelt couldn't be corrected | Right-click offers corrections, and Cut, Copy and Paste |
+| The whole card was read out at each stop of a journey | One short line is |
+| Icon buttons had no tips | They all do |
+| Nothing listed the shortcuts | The `?` panel |
+
+### Memory
+
+Version 0.2 used about twice the memory of 0.1. Changing one thing at a time showed where it went: Chromium's graphics process kept about 300 MB of buffers for drawing the page, and the page's own code and data took 280 MB on the globe. Sharpness, the number of map tiles kept, the detail of the coastline and the canvas with the pins made little or no difference. The app now draws the page in ordinary memory and asks the JavaScript engine to favour size over speed. There is one map at a time, and it is let go on leaving the page.
+
+About 400 MB still comes and goes while the map is moving. It appears with an empty map too, so it belongs to Chromium's animation buffers, and it is given back a few seconds after each move.
+
+### Left for later
+
+These are ideas. None is in the app.
+
+- Dates typed as words ("3 May 2022"), because the calendar field follows the computer's region and can show the month first.
+- Captions on photos.
+- Printing a story.
