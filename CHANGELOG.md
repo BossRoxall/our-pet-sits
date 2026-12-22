@@ -2,6 +2,27 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.6.0 - 2026-12-22
+
+### Added
+
+- Publish: puts the view-only copy online at one link with a shared password. It shows what has changed and a preview first, sends only what is new, and can be stopped and carried on. The button says when the site was last published and how many changes there have been since.
+- Going back to the version before, changing the friends' password, and taking the site offline.
+- A sit that hasn't ended yet is held back from the site unless someone asks for it.
+- "Just for us": words in a story, or a whole entry, that stay out of the site, offline copies and the book.
+- Large videos are made smaller for the site.
+- `npm run site:setup`, and `docs/publishing.md` about setting the site up.
+
+### Changed
+
+- "Make a copy to share" is now "Save an offline copy", and is in the Publish window.
+- What friends see fits a telephone. A finger across a photo turns to the next one.
+- On the web the map loads in pieces, and the first page needs about 0.5 MB.
+
+### Note
+
+- Version 0.5.1 and older show `[[Just for us: ...]]` as ordinary words and would share them. Don't go back to one once a story has such words in it.
+
 ## 0.5.1 - 2026-12-22
 
 ### Fixed

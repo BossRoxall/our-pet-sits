@@ -8,7 +8,7 @@ This page has the rules the app follows and the review they came from. When a sc
 
 ### Where things go
 
-- The app bar is the same on every page: the three views on the left (Globe, Timeline, Pets), then Add new, Make a copy to share, Make a book, Settings and the `?` button on the right. In a narrow window the two Make buttons say Share and Book, and keep their full names for screen readers. `?` is always last.
+- The app bar is the same on every page: the three views on the left (Globe, Timeline, Pets), then Add new, Make a book, Publish, Settings and the `?` button on the right. Under Publish it says when that was last done. In a narrow window Make a book says Book, and keeps its full name for screen readers. `?` is always last.
 - A page's own controls sit in one bar directly under the app bar. "Back" is always its first item, on the left. Previous and Next are always its last, on the right.
 - Nothing floats over the map except what acts on the map itself: zoom, globe or flat, kind of map, and the key to the dots.
 - What belongs to photos sits beside the word Photos. What belongs to the whole entry sits beside its name.

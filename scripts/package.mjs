@@ -43,7 +43,7 @@ for (const target of targets) {
     appCategoryType: 'public.app-category.lifestyle',
     extendInfo: {
       NSDocumentsFolderUsageDescription: 'Our Pet Sits reads and saves the stories and photos in your PetSits folder.',
-      NSDesktopFolderUsageDescription: 'Our Pet Sits can save a copy to share on your Desktop.',
+      NSDesktopFolderUsageDescription: 'Our Pet Sits can save an offline copy on your Desktop.',
       NSDownloadsFolderUsageDescription: 'Our Pet Sits can add photos you choose from your Downloads.',
     },
     osxSign: MAC_SIGN_IDENTITY

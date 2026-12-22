@@ -1,6 +1,6 @@
 # Our Pet Sits
 
-A desktop app that shows years of pet sits on a globe and a timeline. It reads and saves an ordinary folder of stories, photos and one CSV file, so everything stays usable without the app. "Make a copy to share" writes a second, view-only version that opens in any web browser, and "Make a book" writes a PDF to print.
+A desktop app that shows years of pet sits on a globe and a timeline. It reads and saves an ordinary folder of stories, photos and one CSV file, so everything stays usable without the app. "Publish" puts a second, view-only version on a web site with a password, "Save an offline copy" writes the same thing to a folder that opens in any web browser, and "Make a book" writes a PDF to print.
 
 It is built for a family. Large targets, plain words and never losing anything come before features.
 
@@ -29,12 +29,14 @@ PETSITS_DIR=/tmp/PetSits npx electron . --user-data-dir=/tmp/petsits-settings
 | `npm start` | builds and opens the app |
 | `npm test` | unit tests, on invented families in temporary folders |
 | `npm run test:e2e` | builds, then drives the real app, also on invented data. Needs Google Chrome, to open a shared copy the way a friend would |
+| `npm run test:site` | the web site and its setup command, against a stand-in on this computer. Sends nothing to the internet |
+| `npm run site:setup` | puts the web site on Cloudflare, or brings it up to date. See `docs/publishing.md` |
 | `npm run lint`, `npm run format` | Biome |
 | `npm run typecheck` | TypeScript |
 | `npm run check` | all of the above |
 | `npm run package` | builds the Mac app for this computer into `out/` |
 
-Set `PETSITS_APP` to a packaged app's program file to run the end-to-end tests against that. `PETSITS_WAIT=60` gives each step longer, in seconds. An Intel app emulated on an Apple silicon Mac takes about 20 seconds to open and most of a minute to change page, which is too slow for these tests, so test that one on a real Intel Mac. `PETSITS_BACKGROUND=1` opens the window without taking focus, `PETSITS_SHARE_TO=<folder>` skips the save dialog when making a shared copy, and `PETSITS_BOOK_TO=<file>` does the same for a book. Tests use all three. `keys.test.ts` is the exception: it comes to the front and fills the screen, so leave the computer alone for the few seconds it takes.
+Set `PETSITS_APP` to a packaged app's program file to run the end-to-end tests against that. `PETSITS_WAIT=60` gives each step longer, in seconds. An Intel app emulated on an Apple silicon Mac takes about 20 seconds to open and most of a minute to change page, which is too slow for these tests, so test that one on a real Intel Mac. `PETSITS_BACKGROUND=1` opens the window without taking focus, `PETSITS_SHARE_TO=<folder>` skips the save dialog when saving an offline copy, and `PETSITS_BOOK_TO=<file>` does the same for a book. Tests use all three. `keys.test.ts` is the exception: it comes to the front and fills the screen, so leave the computer alone for the few seconds it takes. No test touches the keychain or the real web site.
 
 ## How it fits together
 
@@ -43,14 +45,17 @@ src/main      Electron's main process: files, dialogs, the petsits:// protocol
 src/preload   the short list of things the window may ask for
 src/shared    rules with no browser or Electron in them; used by both sides
 src/ui/core   everything for looking: globe, timeline, pets, stories, viewer, settings
-src/ui/owner  everything for changing: form, captions, tags, duplicates, sharing, the book
+src/ui/owner  everything for changing: form, captions, tags, duplicates, publishing, the book
+site          the web site for friends: a Cloudflare Worker in front of private storage
 ```
 
-`docs/design.md` has the rules for buttons, panels, dialogs, keys and wording. Read it before adding a screen. `docs/files.md` describes the two files that hold captions, tags and pets, and `docs/book.md` the printed book and what print services accept.
+`docs/design.md` has the rules for buttons, panels, dialogs, keys and wording. Read it before adding a screen. `docs/files.md` describes the two files that hold captions, tags and pets, `docs/book.md` the printed book and what print services accept, and `docs/publishing.md` the web site: setting it up, keys, costs and how it is protected.
 
 There is no UI framework. `src/ui/core/dom.ts` has a small `h()` helper, and each page is a function that fills `<main>` and returns a function that tidies up.
 
-`src/ui/app.ts` is the family's app and loads `core` and `owner`. `src/ui/shared.ts` is the shared copy and loads only `core`. `scripts/build.mjs` fails if a file from `owner` ever reaches the shared bundle, so a shared copy contains no editing code to switch on. The data that goes with it is listed field by field in `src/shared/share-data.ts`.
+`src/ui/app.ts` is the family's app and loads `core` and `owner`. `src/ui/shared.ts` is what friends get and loads only `core`. It is built twice: `dist/shared` for an offline copy, with the map inside one file, and `dist/site` for the web, with the map in pieces that load when they are needed. `scripts/build.mjs` fails if a file from `owner` ever reaches either, so friends get no editing code to switch on. The data that goes with it is listed field by field in `src/shared/share-data.ts`.
+
+Publishing is in `src/main/publish.ts` (what is sent) and `src/main/site.ts` (how). Files are named by a hash of what is in them, so only new ones are sent. A version is a list of files, and the last step of publishing points the site at the new list. That makes the change happen all at once, and lets an interrupted one carry on.
 
 The story editor is ProseMirror, and is only in the family's app. The globe is MapLibre GL JS. Pins, routes, labels and the vehicle are drawn on a canvas above it. The simple map is drawn from Natural Earth shapes inside the app and works offline. Street tiles come from OpenFreeMap and satellite tiles from EOX; if either stops answering, the simple map takes over. MapLibre's worker is bundled as text and started from a Blob, because browsers refuse to load a worker file from `file://`.
 
@@ -84,7 +89,7 @@ Rules for saving, all in `src/main/save.ts` and `src/main/csv.ts`:
 - Photos leave by way of the Trash (Recycle Bin on Windows), after a question that names them.
 - A deleted entry is only hidden while Undo is on offer. After that, or when the window closes, its row is removed after a backup and its folder goes to the Trash. If the Trash refuses the folder, the row is put back.
 
-`Our story.txt` stays a plain text file. If a story has formatting it starts with an invisible mark (U+2060) and holds a small part of Markdown: bold, italic, one level of heading, lists, quotes and links. A file without the mark is shown exactly as typed, even where it looks like Markdown. Nothing is converted until someone formats that story, and a save without changes leaves the file alone. The rules are in `src/shared/story.ts`.
+`Our story.txt` stays a plain text file. If a story has formatting it starts with an invisible mark (U+2060) and holds a small part of Markdown: bold, italic, one level of heading, lists, quotes and links. A file without the mark is shown exactly as typed, even where it looks like Markdown. Nothing is converted until someone formats that story, and a save without changes leaves the file alone. Words that are just for the family are kept as `[[Just for us: like this]]`. `publicStory` in `src/shared/story.ts` takes them out before anything is shared, and refuses a story with a damaged mark. The rules are in the same file.
 
 `places.json` maps place names to points: `{ "Little Marrow": [52.31, -0.62] }`. It exists for rows that have no Latitude and Longitude yet. Saving an entry copies its point into the row. To move all of them at once, close the app and run the first line below to see what would happen, then the second to do it:
 
