@@ -1,8 +1,7 @@
 // The parts only the family has: adding, editing, choosing photos and sharing.
 import type { Api, Entry, LoadResult, MediaItem, OwnedEntry } from '../../shared/types.ts';
-import { h, icon, problem } from '../core/dom.ts';
+import { h, icon, note, problem } from '../core/dom.ts';
 import { app, go, indexOf } from '../core/state.ts';
-import { viewerOpen } from '../core/viewer.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
 import { shareDialog } from './share-dialog.ts';
@@ -85,13 +84,14 @@ export function startOwner() {
     ],
     storyTools: (e) => [
       h('button', { class: 'btn', onclick: () => go({ page: 'form', id: e.id }) }, 'Edit'),
-      ...(e.media.length > 1
-        ? [h('button', { class: 'btn', onclick: () => duplicatesDialog(own(e)) }, 'Find duplicate photos')]
-        : []),
       ...(own(e).folder
         ? [h('button', { class: 'btn', onclick: () => api.showFolder(own(e).folder!).catch(problem) }, folderWord)]
         : []),
     ],
+    photoTools: (e) =>
+      e.media.length > 1
+        ? [h('button', { class: 'btn small', onclick: () => duplicatesDialog(own(e)) }, 'Find duplicates')]
+        : [],
     selectButton,
     form: formPage,
     makeThumb,
@@ -99,6 +99,7 @@ export function startOwner() {
   // Pick up stories saved in another program and photos moved by hand. Never
   // while something is open that a redraw would throw away.
   api.onFocus(() => {
-    if (!document.querySelector('dialog[open]') && !viewerOpen() && app.view.page !== 'form') reload().catch(problem);
+    if (!document.querySelector('dialog[open], .panel') && app.view.page !== 'form') reload().catch(problem);
   });
+  api.onProblem((text) => note(text));
 }

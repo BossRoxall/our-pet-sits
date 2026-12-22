@@ -162,11 +162,54 @@
 .pet-row .btn {
   min-height: 2.75rem;
 }
-#story {
+.story-editor {
   width: 100%;
-  font: 1.12rem / 1.7 var(--read);
-  padding: 0.8rem 1rem;
-  resize: vertical;
+  border: 1.5px solid var(--edge);
+  border-radius: 6px;
+  background: var(--sheet);
+}
+.story-editor:focus-within {
+  border-color: var(--focus);
+}
+.story-tools {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.35rem;
+  background: var(--sheet);
+  border-bottom: 1px solid var(--line);
+  border-radius: 6px 6px 0 0;
+}
+.story-tools > i {
+  width: 1px;
+  height: 1.8rem;
+  margin: 0 0.4rem;
+  background: var(--line);
+}
+.story-tools .btn {
+  border-color: transparent;
+}
+.story-tools .btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+#story {
+  min-height: 18rem;
+  max-width: none;
+  align-content: start;
+  padding: 1rem 1.2rem;
+  white-space: pre-wrap;
+  outline: none;
+}
+.delete p {
+  margin: 0;
+}
+.link-dialog .field {
+  margin-bottom: 0.8rem;
 }
 .drop {
   display: flex;
@@ -237,6 +280,7 @@ label.bin {
   border-top: 2px solid var(--ink);
   z-index: 4;
 }
+/* The last line of the form can be scrolled clear of the bar. */
 .save-bar .btn {
   min-width: 8rem;
 }
@@ -258,8 +302,8 @@ label.bin {
   gap: 1rem;
 }
 .version {
-  font: 1rem / 1.6 var(--read);
-  white-space: pre-wrap;
+  font-size: 1rem;
+  align-content: start;
   max-height: 45vh;
   overflow: auto;
   border: 1px solid var(--edge);

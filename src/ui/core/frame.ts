@@ -1,16 +1,20 @@
 import { h, icon } from './dom.ts';
 import { globePage } from './globe-page.ts';
+import { helpButton, showHelp } from './help.ts';
+import { setEverywhere } from './keys.ts';
 import { settingsDialog } from './settings.ts';
 import { app, go, indexOf, type View } from './state.ts';
 import { storyPage } from './story-page.ts';
 import { timelinePage } from './timeline-page.ts';
+import './tips.ts';
 import { closeViewer } from './viewer.ts';
 
+const NAME = 'Our Pet Sits';
 let leave = () => {};
 let shown: View | null = null;
 const scrolls = new Map<string, number>();
 const key = (v: View) => `${v.page} ${v.page === 'timeline' ? '' : v.id}`;
-const scroller = () => app.root.querySelector<HTMLElement>('main.scroller, main .scroller:last-child');
+const scroller = () => app.root.querySelector<HTMLElement>('main.scroller, main .scroller:not(.words)');
 
 export function render() {
   const at = scroller();
@@ -23,15 +27,20 @@ export function render() {
   const tab = view.page === 'story' ? view.from : view.page;
   const nav = (page: 'globe' | 'timeline', text: string) =>
     h('button', { 'aria-current': tab === page && 'page', onclick: () => go({ page }) }, text);
-  const main = h('main');
+  const main = h('main', { tabindex: '-1' });
   app.root.replaceChildren(
     h(
-      'div',
+      'header',
       { class: 'bar' },
-      h('span', { class: 'title' }, 'Our Pet Sits'),
-      h('nav', {}, nav('globe', 'Globe'), nav('timeline', 'Timeline')),
-      ...(app.owner?.bar() || []),
-      h('button', { class: 'btn', onclick: settingsDialog }, icon('settings'), 'Settings'),
+      h(
+        'div',
+        { class: 'bar-row' },
+        h('span', { class: 'title' }, NAME),
+        h('nav', { 'aria-label': 'Pages' }, nav('globe', 'Globe'), nav('timeline', 'Timeline')),
+        ...(app.owner?.bar() || []),
+        h('button', { class: 'btn', onclick: settingsDialog }, icon('settings'), 'Settings'),
+        helpButton(),
+      ),
     ),
     main,
   );
@@ -39,10 +48,19 @@ export function render() {
   else if (view.page === 'timeline') leave = timelinePage(main);
   else if (view.page === 'story') leave = storyPage(main);
   else if (app.owner) leave = app.owner.form(main, app.entries[indexOf(view.id)] || null);
+  const title = main.querySelector('h1')?.textContent;
+  document.title = title ? `${title} - ${NAME}` : NAME;
   const same = shown && key(shown) === key(view);
   shown = { ...view };
   const to = scroller();
   // Coming back to a page puts it where it was; a story opened afresh starts at the top.
   if (to && (same || view.page === 'timeline')) to.scrollTop = scrolls.get(key(view)) || 0;
+  // Page Down, the space bar and Tab should start from the page itself.
+  if (document.activeElement === document.body) (to || main).focus({ preventScroll: true });
 }
 app.render = render;
+
+setEverywhere([
+  { keys: ['Mod+,'], says: 'Settings', run: () => !document.querySelector('dialog[open]') && settingsDialog() },
+  { keys: ['?'], says: 'This list', run: showHelp },
+]);

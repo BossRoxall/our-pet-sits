@@ -59,7 +59,7 @@ test('leaving with unsaved changes asks first', async (t) => {
   await page.locator('#story').fill('Half a thought');
   await page.getByRole('navigation').getByRole('button', { name: 'Globe' }).click();
   await button('Keep editing').click();
-  assert.equal(await page.locator('#story').inputValue(), 'Half a thought');
+  assert.equal(await page.locator('#story').innerText(), 'Half a thought');
   await button('Cancel').click();
   await button('Leave without saving').click();
   await page.waitForSelector('main.story-page');
@@ -87,7 +87,7 @@ test('duplicates: the exact copy is ticked, the near one is not, and removing as
   const r = await start(t);
   const { page, button, family } = r;
   await openStory(r);
-  await button('Find duplicate photos').click();
+  await button('Find duplicates').click();
   await page.locator('.dupe-set').first().waitFor();
   assert.deepEqual(await page.locator('.dupe-set h3').allTextContents(), ['Exactly the same', 'Nearly the same']);
   await button('Move 1 photo to the').click();

@@ -46,8 +46,3 @@ export const best = (e: Entry) => {
 /** A few photos spread across the stay, rather than five of the front door. */
 export const spread = (list: MediaItem[], n: number) =>
   list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / n)]);
-export const paragraphs = (s: string) =>
-  s
-    .split(/\n+/)
-    .map((p) => p.trim())
-    .filter(Boolean);

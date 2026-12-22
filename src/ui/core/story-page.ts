@@ -1,11 +1,13 @@
 import type { Entry, MediaItem, StoryView } from '../../shared/types.ts';
-import { choice, h, icon, note, typing } from './dom.ts';
+import { choice, h, icon, note } from './dom.ts';
+import { useKeys } from './keys.ts';
 import { photo } from './photos.ts';
 import { reader } from './read-aloud.ts';
 import { STORY_VIEWS } from './settings.ts';
 import { app, go, indexOf, setPrefs } from './state.ts';
-import { viewer, viewerOpen } from './viewer.ts';
-import { chosen, dates, kindText, longDay, paragraphs } from './words.ts';
+import { spoken, storyNodes } from './story-view.ts';
+import { viewer } from './viewer.ts';
+import { chosen, dates, kindText, longDay } from './words.ts';
 
 export const canOpen = (e: Entry) => !!app.owner || !!e.story || e.media.length > 0;
 const showAll = new Map<string, boolean>(); // entry id -> showing "All" rather than "Selected"
@@ -14,11 +16,11 @@ export function storyPage(main: HTMLElement): () => void {
   const i = indexOf(app.view.id);
   const e = app.entries[i];
   const { from } = app.view;
-  const paras = paragraphs(e.story);
+  const words = storyNodes(e.story);
   // Easy reader has nothing to read without a story.
   let view: StoryView = app.prefs.storyView;
   if (view === 'gallery' && !e.media.length) view = 'above';
-  if (view === 'reader' && !paras.length) view = 'above';
+  if (view === 'reader' && !words.length) view = 'above';
   main.className = `story-page ${view}`;
 
   const near = (step: 1 | -1) => {
@@ -32,7 +34,7 @@ export function storyPage(main: HTMLElement): () => void {
       {
         class: `btn turn ${dir}`,
         disabled: !to,
-        'aria-label': to ? `${word}: ${to.place}` : word,
+        'data-tip': to?.place,
         onclick: () => to && go({ id: to.id }),
       },
       dir === 'left' && icon('left'),
@@ -50,7 +52,7 @@ export function storyPage(main: HTMLElement): () => void {
     },
   );
   views.querySelectorAll('button').forEach((b, n) => {
-    if ((STORY_VIEWS[n][0] === 'gallery' && !e.media.length) || (STORY_VIEWS[n][0] === 'reader' && !paras.length))
+    if ((STORY_VIEWS[n][0] === 'gallery' && !e.media.length) || (STORY_VIEWS[n][0] === 'reader' && !words.length))
       (b as HTMLButtonElement).disabled = true;
   });
   const slides = () => {
@@ -61,11 +63,15 @@ export function storyPage(main: HTMLElement): () => void {
   const heading = h(
     'header',
     {},
-    h('h1', {}, e.place),
-    h('p', { class: 'when' }, `${kindText(e)}, ${dates(e)}`),
-    e.pets && h('p', { class: 'pets' }, e.pets),
+    h(
+      'div',
+      {},
+      h('h1', {}, e.place),
+      h('p', { class: 'when' }, `${kindText(e)}, ${dates(e)}`),
+      e.pets && h('p', { class: 'pets' }, e.pets),
+    ),
+    app.owner && h('div', { class: 'row-tools' }, app.owner.storyTools(e)),
   );
-  const words = paras.map((p) => h('p', {}, p));
   const story = h(
     'div',
     { class: 'story' },
@@ -75,9 +81,8 @@ export function storyPage(main: HTMLElement): () => void {
         ? h('p', { class: 'empty' }, 'Nothing written here yet. Press Edit to add the story.')
         : '',
   );
-  const tools = app.owner ? h('div', { class: 'tools' }, app.owner.storyTools(e)) : '';
   const photos = h('section', { class: 'photos' });
-  const voice = view === 'reader' ? reader(words) : null;
+  const voice = view === 'reader' ? reader(spoken(words)) : null;
 
   const scroller = (...kids: (Node | string)[]) => h('div', { class: 'scroller', tabindex: '-1' }, ...kids);
   main.append(
@@ -85,25 +90,30 @@ export function storyPage(main: HTMLElement): () => void {
       'div',
       { class: 'story-bar' },
       h(
-        'button',
-        { class: 'btn back', onclick: () => go({ page: from }) },
-        from === 'globe' ? 'Back to the globe' : 'Back to the timeline',
-      ),
-      h('div', { class: 'row-tools' }, turn(prev, 'Previous', 'left'), turn(next, 'Next', 'right')),
-      h(
         'div',
-        { class: 'row-tools views' },
-        views,
-        e.media.length > 0 && h('button', { class: 'btn', onclick: slides }, icon('play'), 'Slideshow'),
+        { class: 'story-bar-row' },
+        h(
+          'button',
+          { class: 'btn back', onclick: () => go({ page: from }) },
+          icon('left'),
+          from === 'globe' ? 'Back to the globe' : 'Back to the timeline',
+        ),
+        h(
+          'div',
+          { class: 'row-tools views' },
+          views,
+          e.media.length > 0 && h('button', { class: 'btn', onclick: slides }, icon('play'), 'Slideshow'),
+        ),
+        h('div', { class: 'row-tools turns' }, turn(prev, 'Previous', 'left'), turn(next, 'Next', 'right')),
       ),
     ),
   );
   if (view === 'side')
     main.append(
-      h('div', { class: 'scroller words', tabindex: '-1' }, h('article', {}, heading, tools, story)),
+      h('div', { class: 'scroller words', tabindex: '-1' }, h('article', {}, heading, story)),
       scroller(photos),
     );
-  else if (view === 'gallery') main.append(scroller(h('article', { class: 'chapter' }, heading, tools, photos)));
+  else if (view === 'gallery') main.append(scroller(h('article', { class: 'chapter' }, heading, photos)));
   else if (view === 'reader')
     main.append(
       scroller(
@@ -129,7 +139,7 @@ export function storyPage(main: HTMLElement): () => void {
         ),
       ),
     );
-  else main.append(scroller(h('article', { class: 'chapter' }, heading, tools, story, photos)));
+  else main.append(scroller(h('article', { class: 'chapter' }, heading, story, photos)));
 
   // ---------- photos ----------
   const listed = () => (!app.owner || showAll.get(e.id) === false ? chosen(e) : e.media);
@@ -215,6 +225,7 @@ export function storyPage(main: HTMLElement): () => void {
             { class: 'hint' },
             all ? 'Select the ones you want people to see.' : 'These go in the copy you share.',
           ),
+        app.owner && h('div', { class: 'row-tools' }, app.owner.photoTools(e)),
       ),
       ...(listed().length
         ? [...days].map(([day, items]) =>
@@ -230,22 +241,14 @@ export function storyPage(main: HTMLElement): () => void {
   }
   if (view !== 'reader') drawPhotos();
 
-  const keys = (k: KeyboardEvent) => {
-    if (viewerOpen() || typing(k) || k.metaKey || k.ctrlKey || k.altKey || document.querySelector('dialog[open]'))
-      return;
-    const to = k.key === 'ArrowLeft' ? prev : k.key === 'ArrowRight' ? next : null;
-    if (to) {
-      k.preventDefault();
-      go({ id: to.id });
-    }
-  };
-  document.addEventListener('keydown', keys);
-  // Page Down and the space bar should scroll straight away.
-  main.querySelector<HTMLElement>('.scroller')?.focus({ preventScroll: true });
-  if (app.prefs.storyView === 'reader' && !paras.length && !app.owner)
+  const release = useKeys('Story', [
+    { keys: ['ArrowLeft'], says: 'Previous entry', run: () => prev && go({ id: prev.id }) },
+    { keys: ['ArrowRight'], says: 'Next entry', run: () => next && go({ id: next.id }) },
+  ]);
+  if (app.prefs.storyView === 'reader' && !words.length && !app.owner)
     note('There’s no story for this one, so here are the photos.');
   return () => {
     voice?.stop();
-    document.removeEventListener('keydown', keys);
+    release();
   };
 }

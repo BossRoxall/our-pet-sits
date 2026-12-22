@@ -4,7 +4,15 @@ import path from 'node:path';
 import test from 'node:test';
 import { parse, serialize } from '../../src/main/csv.ts';
 import { readLibrary } from '../../src/main/library.ts';
-import { addPhotos, compareFiles, saveEntry, takenAt, trashPhotos, writeSafely } from '../../src/main/save.ts';
+import {
+  addPhotos,
+  compareFiles,
+  removeEntry,
+  saveEntry,
+  takenAt,
+  trashPhotos,
+  writeSafely,
+} from '../../src/main/save.ts';
 import type { OwnedEntry, SaveResult } from '../../src/shared/types.ts';
 import { CSV, F1, F2, makeFamily } from './family.ts';
 
@@ -291,4 +299,45 @@ test('two writes of one file at the same moment both finish', async () => {
     fs.readdirSync(root).filter((n) => n.endsWith('.tmp')),
     [],
   );
+});
+
+test('deleting an entry takes out its line, keeps a backup and moves the folder', async () => {
+  const f = makeFamily();
+  const [e] = await entriesOf(f.root);
+  const gone: string[] = [];
+  await removeEntry(f.library, was(e), async (p) => {
+    gone.push(path.basename(p));
+    fs.rmSync(p, { recursive: true });
+  });
+  assert.deepEqual(gone, [F1]);
+  assert.equal(
+    f.csv(),
+    CSV.split('\r\n')
+      .filter((l) => !l.includes('Little Marrow'))
+      .join('\r\n'),
+  );
+  const [stamp] = backups(f.root);
+  assert.deepEqual(fs.readdirSync(path.join(f.root, 'Backups', stamp)).sort(), [
+    `${F1} - Our story.txt`,
+    'timeline.csv',
+  ]);
+});
+
+test('if the Trash refuses the folder, or the line has changed, nothing is deleted', async () => {
+  const f = makeFamily();
+  const [e] = await entriesOf(f.root);
+  await assert.rejects(
+    removeEntry(f.library, was(e), async () => {
+      throw new Error('No room.');
+    }),
+    /Nothing was deleted.*No room/,
+  );
+  assert.equal(f.csv(), CSV);
+  assert.ok(fs.existsSync(f.dir));
+  fs.writeFileSync(path.join(f.root, 'timeline.csv'), CSV.replace('Quillfeather', 'Quill'));
+  await assert.rejects(
+    removeEntry(f.library, was(e), async () => assert.fail('not reached')),
+    /nothing was deleted/,
+  );
+  assert.ok(fs.existsSync(f.dir));
 });

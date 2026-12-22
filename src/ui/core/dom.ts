@@ -30,13 +30,26 @@ const PATHS = {
   close: 'M6 6l12 12M18 6L6 18',
   search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5',
   plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
   bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  help: 'M8.5 9a3.5 3.5 0 115.2 3.1c-1.1.6-1.7 1.3-1.7 2.6M12 18.6v.1',
+  stop: 'M6 6h12v12H6z',
+  filter: 'M3 5h18M6.5 12h11M10 19h4',
+  bold: 'M7 5h6a3.5 3.5 0 010 7H7zM7 12h7a3.5 3.5 0 010 7H7z',
+  italic: 'M10 5h7M7 19h7M14 5l-4 14',
+  heading: 'M6 5v14M18 5v14M6 12h12',
+  bullets: 'M9 6h12M9 12h12M9 18h12M4 6h.1M4 12h.1M4 18h.1',
+  numbers: 'M10 6h11M10 12h11M10 18h11M3.5 4.5L5 4v5M3.5 14.5c.5-1.3 2.7-1 2.4.4-.2 1-1.4 1.6-2.4 3.1H6',
+  quote: 'M5 5v14M10 8h11M10 12h11M10 16h7',
+  link: 'M10 14a4.5 4.5 0 006.4 0l3-3A4.5 4.5 0 0013 4.6l-1 1M14 10a4.5 4.5 0 00-6.4 0l-3 3A4.5 4.5 0 0011 19.4l1-1',
+  undo: 'M8 5L4 9l4 4M4 9h10a5.5 5.5 0 010 11h-3',
+  redo: 'M16 5l4 4-4 4M20 9H10a5.5 5.5 0 000 11h3',
   settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
 };
 export function icon(name: keyof typeof PATHS) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('class', `icon${name === 'play' ? ' solid' : ''}`);
+  svg.setAttribute('class', `icon${name === 'play' || name === 'stop' ? ' solid' : ''}`);
   svg.setAttribute('aria-hidden', 'true');
   const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   p.setAttribute('d', PATHS[name]);
@@ -44,51 +57,58 @@ export function icon(name: keyof typeof PATHS) {
   return svg;
 }
 
-let noteTimer = 0;
-export function note(text: string) {
-  document.querySelector('.note')?.remove();
-  clearTimeout(noteTimer);
-  const el = h('div', { class: 'note', role: 'status' }, text);
-  document.body.append(el);
-  noteTimer = window.setTimeout(() => el.remove(), 7000);
+/** A button with only a picture on it: always named, and the name shows as a tip. */
+export const iconButton = (
+  name: keyof typeof PATHS,
+  label: string,
+  onclick: (e: Event) => unknown,
+  props: Props = {},
+) =>
+  h(
+    'button',
+    { type: 'button', class: 'btn square', 'aria-label': label, 'data-tip': label, onclick, ...props },
+    icon(name),
+  );
+
+const notes = h('div', { class: 'notes', role: 'status' });
+let ending = () => {};
+/** A line at the bottom of the window. With something to undo it stays longer, and waits while it is being used. */
+export function note(text: string, action?: { text: string; run: () => void; seconds: number }) {
+  ending();
+  if (!notes.isConnected) document.body.append(notes);
+  let left = action?.seconds || 7;
+  const close = () => {
+    clearInterval(timer);
+    el.remove();
+  };
+  const el = h(
+    'div',
+    { class: 'note' },
+    h('span', {}, text),
+    action &&
+      h(
+        'button',
+        {
+          class: 'btn',
+          onclick: () => {
+            close();
+            action.run();
+          },
+        },
+        action.text,
+      ),
+    iconButton('close', 'Close', close),
+  );
+  const timer = window.setInterval(() => {
+    if (action || !el.matches(':hover, :focus-within')) left--;
+    if (left <= 0) close();
+  }, 1000);
+  ending = close;
+  notes.append(el);
 }
 export const reason = (e: unknown) =>
   (e as Error).message.replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '');
 export const problem = (e: unknown) => note(reason(e));
-
-/** A dialog that removes itself. Resolves with the pressed button's value, or '' if dismissed. */
-export function ask(
-  title: string,
-  body: (Node | string)[],
-  buttons: { text: string; value: string; main?: boolean }[],
-  wide = false,
-): Promise<string> {
-  return new Promise((ok) => {
-    const box = h(
-      'dialog',
-      {
-        class: wide ? 'wide' : null,
-        'aria-label': title,
-        onclose: () => {
-          box.remove();
-          ok(box.returnValue);
-        },
-      },
-      h('h2', {}, title),
-      body.map((b) => (typeof b === 'string' ? h('p', {}, b) : b)),
-      h(
-        'div',
-        { class: 'tools' },
-        buttons.map((b) =>
-          h('button', { class: `btn${b.main ? ' main' : ''}`, onclick: () => box.close(b.value) }, b.text),
-        ),
-      ),
-    );
-    box.returnValue = '';
-    document.body.append(box);
-    box.showModal();
-  });
-}
 
 /** A row of buttons where one is on. */
 export function choice<T extends string | number>(

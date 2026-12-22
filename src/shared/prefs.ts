@@ -6,6 +6,7 @@ const ALLOWED = {
   textSize: ['normal', 'large', 'larger'],
   journeySeconds: [10, 5, 30],
   mapType: ['simple', 'street', 'satellite'],
+  singleKeys: [true, false],
   storyView: ['above', 'side', 'gallery', 'reader'],
 } as const;
 

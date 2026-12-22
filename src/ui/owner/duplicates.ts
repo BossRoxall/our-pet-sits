@@ -1,7 +1,8 @@
 // Finds photos that are the same, or nearly, and helps choose which to keep.
 import { fingerprint, groups, type Look, SIDE, sharpness } from '../../shared/similar.ts';
 import type { FileInfo, MediaItem, OwnedEntry } from '../../shared/types.ts';
-import { ask, h, note, problem, reason } from '../core/dom.ts';
+import { h, note, problem, reason } from '../core/dom.ts';
+import { ask, buttons, dialog } from '../core/overlay.ts';
 import { photo } from '../core/photos.ts';
 import { app } from '../core/state.ts';
 import { viewer } from '../core/viewer.ts';
@@ -40,23 +41,31 @@ const sizeText = (i?: FileInfo) =>
 export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Promise<void> {
   const bar = h('progress', { max: e.media.length, value: 0 });
   let stopped = false;
-  const box = h(
-    'dialog',
+  let ticks = false; // someone has changed what is ticked
+  const d = dialog(
+    'Looking for duplicates',
+    [
+      h('p', {}, `Comparing ${plural(e.media.length, 'photo or video', 'photos and videos')} from ${e.place}.`),
+      bar,
+      buttons(h('button', { class: 'btn', onclick: () => d.close() }, 'Stop')),
+    ],
     {
       class: 'wide duplicates',
-      'aria-label': 'Duplicate photos',
-      onclose: () => {
+      mayClose: async () =>
+        !ticks ||
+        (await ask(
+          'Leave without removing any?',
+          ['What you ticked here will be forgotten. No photos have been removed.'],
+          [
+            { text: 'Leave', value: 'yes' },
+            { text: 'Keep looking', value: '', main: true },
+          ],
+        )) === 'yes',
+      closed: () => {
         stopped = true;
-        box.remove();
       },
     },
-    h('h2', {}, 'Looking for duplicates'),
-    h('p', {}, `Comparing ${plural(e.media.length, 'photo or video', 'photos and videos')} from ${e.place}.`),
-    bar,
-    h('div', { class: 'tools' }, h('button', { class: 'btn', onclick: () => box.close() }, 'Stop')),
   );
-  document.body.append(box);
-  box.showModal();
   try {
     const { info, exact } = await api.compareFiles(e.folder!);
     const looks: Look[] = [];
@@ -95,7 +104,7 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
       ...groups(looks.filter((l) => !copyOf.has(l.name))).map((names) => ({ same: false, names, keep: best(names) })),
     ];
     if (!sets.length) {
-      box.close();
+      d.close();
       if (!quietIfNone)
         await ask(
           'No duplicates found',
@@ -106,14 +115,14 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
     }
     results(sets, info);
   } catch (err) {
-    box.close();
+    d.close();
     problem(err);
   }
 
   function results(sets: Set_[], info: Record<string, FileInfo>) {
     const ticked = new Map(sets.map((s) => [s, new Set(s.same ? s.names.filter((n) => n !== s.keep) : [])]));
     const total = () => [...ticked.values()].reduce((a, s) => a + s.size, 0);
-    const go = h('button', { class: 'btn main', onclick: remove });
+    const go = h('button', { class: 'btn main danger', onclick: remove });
     const recount = () => {
       go.textContent = total() ? `Move ${plural(total(), 'photo')} to the ${trashWord}` : `Nothing ticked`;
       go.disabled = !total();
@@ -138,15 +147,12 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
                 {
                   class: 'open',
                   'aria-label': `Look at ${n}`,
-                  onclick: () => {
-                    box.close('look');
+                  onclick: () =>
                     viewer(
                       e,
                       s.names.map((x) => e.media.find((y) => y.name === x)!),
                       m,
-                    );
-                    reopen(s.names);
-                  },
+                    ),
                 },
                 photo(e, m),
               ),
@@ -165,6 +171,7 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
                         checked: chosen.has(n),
                         onchange: (ev: Event) => {
                           (ev.target as HTMLInputElement).checked ? chosen.add(n) : chosen.delete(n);
+                          ticks = true;
                           recount();
                         },
                       }),
@@ -178,6 +185,7 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
                           chosen.delete(n);
                           if (s.same) chosen.add(s.keep);
                           s.keep = n;
+                          ticks = true;
                           el.replaceWith(draw(s));
                           recount();
                         },
@@ -192,32 +200,20 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
       return el;
     };
     const near = sets.filter((s) => !s.same).length;
-    const reopen = (_names: string[]) => {
-      // The viewer sits above the page, and a dialog would cover it: hide this until it closes.
-      const watch = new MutationObserver(() => {
-        if (!document.querySelector('.viewer')) {
-          watch.disconnect();
-          document.body.append(box);
-          box.showModal();
-        }
-      });
-      watch.observe(document.body, { childList: true });
-    };
-    box.replaceChildren(
-      h('h2', {}, `Duplicates from ${e.place}`),
+    d.fill(
+      `Duplicates from ${e.place}`,
       h(
         'p',
         {},
         `The sharpest, largest one in each group is marked to keep. ${near ? 'Photos that are only nearly the same aren’t ticked, so have a look and tick any you don’t want.' : ''}`,
       ),
       h('div', { class: 'dupe-list' }, sets.map(draw)),
-      h('div', { class: 'tools' }, h('button', { class: 'btn', onclick: () => box.close() }, 'Leave them all'), go),
+      buttons(h('button', { class: 'btn', onclick: () => d.close() }, 'Leave them all'), go),
     );
     recount();
 
     async function remove() {
       const names = [...ticked.values()].flatMap((s) => [...s]);
-      box.close();
       const list = h(
         'ul',
         { class: 'names' },
@@ -229,14 +225,12 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
           [list, `You can get them back from the ${trashWord}.`],
           [
             { text: 'Cancel', value: '' },
-            { text: `Move to the ${trashWord}`, value: 'yes', main: true },
+            { text: `Move to the ${trashWord}`, value: 'yes', main: true, danger: true },
           ],
         )) !== 'yes'
-      ) {
-        document.body.append(box);
-        box.showModal();
+      )
         return;
-      }
+      d.close();
       let done = 0;
       const failed: string[] = [];
       for (const [s, set] of ticked) {

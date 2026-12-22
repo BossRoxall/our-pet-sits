@@ -125,16 +125,21 @@ for (const f of ['libheif-bundle.js', 'LICENSE'])
   fs.copyFileSync(path.join(root, 'node_modules/libheif-js/libheif-wasm', f), path.join(dist, 'libheif', f));
 
 // The licences of everything built in go wherever the app and the shared copies go.
-const licences = [
+const licence = (list) =>
+  list
+    .map(([name, file]) => `${name}\n\n${fs.readFileSync(path.join(root, 'node_modules', file), 'utf8').trim()}\n`)
+    .join(`\n${'-'.repeat(70)}\n\n`);
+const both = [
   ['MapLibre GL JS', 'maplibre-gl/LICENSE.txt'],
   ['d3-geo', 'd3-geo/LICENSE'],
   ['Cabin (typeface)', '@fontsource/cabin/LICENSE'],
   ['Literata (typeface)', '@fontsource/literata/LICENSE'],
   ['world-atlas, from Natural Earth (public domain)', 'world-atlas/LICENSE'],
   ['us-atlas, from the US Census Bureau (public domain)', 'us-atlas/LICENSE'],
-]
-  .map(([name, file]) => `${name}\n\n${fs.readFileSync(path.join(root, 'node_modules', file), 'utf8').trim()}\n`)
-  .join(`\n${'-'.repeat(70)}\n\n`);
+];
 const places = `Place names and positions: GeoNames (https://www.geonames.org), CC BY 4.0.\n\n${'-'.repeat(70)}\n\n`;
-fs.writeFileSync(path.join(dist, 'shared', 'licences.txt'), places + licences);
-fs.writeFileSync(path.join(dist, 'licences.txt'), `${places}libheif: see libheif/LICENSE (LGPL 3.0)\n\n${licences}`);
+fs.writeFileSync(path.join(dist, 'shared', 'licences.txt'), places + licence(both));
+fs.writeFileSync(
+  path.join(dist, 'licences.txt'),
+  `${places}libheif: see libheif/LICENSE (LGPL 3.0)\n\n${licence([...both, ['ProseMirror', 'prosemirror-view/LICENSE']])}`,
+);

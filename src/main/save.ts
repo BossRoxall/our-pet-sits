@@ -5,7 +5,16 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import * as N from '../shared/names.ts';
-import type { Comparison, Conflict, Failure, FieldName, FileInfo, SaveRequest, SaveResult } from '../shared/types.ts';
+import type {
+  Comparison,
+  Conflict,
+  Failure,
+  FieldName,
+  FileInfo,
+  SaveRequest,
+  SaveResult,
+  Was,
+} from '../shared/types.ts';
 import * as C from './csv.ts';
 import type { Library } from './library.ts';
 import * as L from './library.ts';
@@ -270,6 +279,37 @@ async function saveOne(library: Library, { was, fields, story, needsFolder }: Sa
   return { folder };
 }
 
+// ---------- deleting an entry ----------
+/** Takes the row out of the list, after a backup, and moves the folder to the Trash. */
+async function removeOne(library: Library, was: Was, trash: (file: string) => Promise<void>) {
+  const dir = was.folder ? L.entryDir(library, was.folder) : null;
+  if (dir && !(await L.exists(dir)))
+    throw new Error('This entry’s folder was moved or renamed, so nothing was deleted.');
+  const file = L.csvPath(library);
+  const before = file ? await fsp.readFile(file) : null;
+  let text: string | null = null;
+  if (was.row && before) {
+    const key = was.row;
+    const { table, rows } = await L.readList(before);
+    const row = rows.find((r) => r.i === key.i && r.raw === key.raw) || rows.find((r) => r.raw === key.raw);
+    if (!row) throw new Error('This entry’s line in timeline.csv was changed somewhere else, so nothing was deleted.');
+    C.remove(table, row.rec);
+    text = C.serialize(table);
+  }
+  const story = dir ? await read(path.join(dir, L.STORY)) : null;
+  await backup(library.root, [
+    ...(before ? [['timeline.csv', before] as [string, Buffer]] : []),
+    ...(story ? [[`${was.folder} - ${L.STORY}`, story] as [string, Buffer]] : []),
+  ]);
+  if (text !== null) await writeSafely(file!, text);
+  try {
+    if (dir) await trash(dir);
+  } catch (e) {
+    if (text !== null) await writeSafely(file!, before!);
+    throw new Error(`Nothing was deleted, because the folder couldn’t be moved to the Trash. ${(e as Error).message}`);
+  }
+}
+
 // ---------- photos ----------
 function jpegSize(buf: Buffer): { w: number; h: number } | null {
   if (buf.length < 4 || buf.readUInt16BE(0) !== 0xffd8) return null;
@@ -460,5 +500,6 @@ export async function fillPoints(root: string, write: boolean) {
 }
 
 export const saveEntry = oneAtATime(saveOne);
+export const removeEntry = oneAtATime(removeOne);
 export const addPhotos = oneAtATime(addAll);
 export const trashPhotos = oneAtATime(trashAll);

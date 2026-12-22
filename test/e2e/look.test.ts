@@ -25,8 +25,7 @@ test('globe: pick, step, filter by dates and play', async (t) => {
   assert.match((await card.textContent()) || '', /2 pet sits in 2 countries/);
 
   await button('Play the journey').click();
-  const journey = page.getByRole('group', { name: 'Journey' });
-  await journey.getByText('Moving on in').waitFor();
+  const journey = page.getByRole('group', { name: 'Journey controls' });
   await journey.getByRole('button', { name: 'Pause' }).click();
   const width = () => page.locator('.countdown i').evaluate((el) => (el as HTMLElement).style.transform);
   const before = await width();
@@ -36,13 +35,13 @@ test('globe: pick, step, filter by dates and play', async (t) => {
   await page.waitForTimeout(900);
   assert.notEqual(await width(), before);
   await page.locator('.card').hover();
-  await journey.getByText('Waiting while you look').waitFor();
+  await page.locator('.countdown.waiting').waitFor();
   await page.locator('.bar .title').hover();
   await journey.getByRole('button', { name: '5s' }).click();
   await journey.getByRole('button', { name: 'Next' }).click();
   await card.getByText('by car').waitFor();
-  await page.locator('.play').click();
-  assert.ok(await journey.isHidden());
+  await journey.getByRole('button', { name: 'Stop', exact: true }).click();
+  await journey.getByRole('button', { name: 'Play the journey' }).waitFor();
 });
 
 test('timeline: search by place, pet, kind and dates', async (t) => {
@@ -85,7 +84,7 @@ test('stories: every view, arrow keys, viewer and slideshow', async (t) => {
     const all = [...document.querySelectorAll<HTMLImageElement>('.tile img')];
     return all.length === 6 && all.every((i) => i.complete && i.naturalWidth > 0);
   });
-  const next = page.getByRole('button', { name: /^Next: / });
+  const next = page.getByRole('button', { name: /^Next / });
   assert.ok(await next.isVisible(), 'next is there without scrolling');
   await page.keyboard.press('ArrowRight');
   await page.getByRole('heading', { level: 1, name: 'North Coast, Denbury' }).waitFor();
@@ -125,7 +124,7 @@ test('settings: themes and text size apply and are remembered', async (t) => {
   await button('Settings').click();
   await page.getByText('Lantern').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Larger' }).click();
-  await button('Done').click();
+  await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
   await page.reload();
   await page.waitForSelector('main.globe-page');

@@ -32,6 +32,7 @@ export interface Entry {
   pets: string;
   arrived: string;
   at: Point | null;
+  /** As in the file. See shared/story.ts for reading it. */
   story: string;
   media: MediaItem[];
 }
@@ -64,6 +65,9 @@ export interface Conflict {
 }
 export type SaveResult = { folder: string | null; conflict?: undefined } | { conflict: Conflict };
 
+/** An entry as it was when it was drawn. */
+export type Was = NonNullable<SaveRequest['was']>;
+
 export interface Failure {
   name: string;
   why: string;
@@ -92,6 +96,8 @@ export interface Prefs {
   journeySeconds: 5 | 10 | 30;
   mapType: MapType;
   storyView: StoryView;
+  /** Whether shortcuts of one character, such as ?, work. */
+  singleKeys: boolean;
 }
 
 export type LoadResult =
@@ -113,6 +119,9 @@ export interface Api {
   saveThumb(folder: string, sub: string, name: string, bytes: Uint8Array): Promise<void>;
   showFolder(folder: string): Promise<string>;
   saveEntry(request: SaveRequest): Promise<SaveResult>;
+  /** Takes an entry off the timeline. It goes to the Trash a little later, unless it is undone. */
+  deleteEntry(was: Was): Promise<void>;
+  undoDelete(): Promise<boolean>;
   addPhotos(folder: string, files: File[]): Promise<{ added: string[]; failed: Failure[] }>;
   trashPhotos(folder: string, names: string[], keeper?: string): Promise<{ done: string[]; failed: Failure[] }>;
   compareFiles(folder: string): Promise<Comparison>;
@@ -124,4 +133,6 @@ export interface Api {
   shareFinish(data: ShareData): Promise<void>;
   shareCancel(): Promise<void>;
   onFocus(fn: () => void): void;
+  /** Something that finished later didn't work. */
+  onProblem(fn: (text: string) => void): void;
 }

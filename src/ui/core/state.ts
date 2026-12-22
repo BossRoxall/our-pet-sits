@@ -14,7 +14,9 @@ export interface View {
 /** Extra parts that only the family's own app has. A shared copy leaves this empty. */
 export interface Owner {
   bar(): Node[];
+  /** Beside the entry's name, and beside the word Photos. */
   storyTools(e: Entry): Node[];
+  photoTools(e: Entry): Node[];
   selectButton(e: Entry, m: MediaItem, changed: () => void): HTMLButtonElement;
   form(main: HTMLElement, e: Entry | null): () => void;
   /** Makes a missing small picture. */

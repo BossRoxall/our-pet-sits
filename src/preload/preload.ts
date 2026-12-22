@@ -17,6 +17,8 @@ const api: Api = {
   saveThumb: call('save-thumb'),
   showFolder: call('show-folder'),
   saveEntry: call('save-entry'),
+  deleteEntry: call('delete-entry'),
+  undoDelete: call('undo-delete'),
   // The window only ever hands over files someone chose; it never sees or sends paths.
   addPhotos: (folder, files) =>
     ipcRenderer.invoke('add-photos', folder, files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
@@ -30,5 +32,6 @@ const api: Api = {
   shareFinish: call('share-finish'),
   shareCancel: call('share-cancel'),
   onFocus: (fn) => ipcRenderer.on('focus', () => fn()),
+  onProblem: (fn) => ipcRenderer.on('problem', (_e, text: string) => fn(text)),
 };
 contextBridge.exposeInMainWorld('petsits', api);

@@ -1,5 +1,6 @@
 import { MATCH, THEMES, type Theme, themeFor } from '../../shared/themes.ts';
 import { choice, h } from './dom.ts';
+import { dialog } from './overlay.ts';
 import { app, setPrefs, themeStyle } from './state.ts';
 
 const sample = (t: Theme) =>
@@ -51,15 +52,7 @@ export function settingsDialog() {
   );
   const row = (title: string, control: Node, hint?: string) =>
     h('section', {}, h('h3', {}, title), control, hint && h('p', { class: 'hint' }, hint));
-  const box = h(
-    'dialog',
-    { class: 'wide settings', 'aria-label': 'Settings', onclose: () => box.remove() },
-    h(
-      'div',
-      { class: 'dialog-head' },
-      h('h2', {}, 'Settings'),
-      h('button', { class: 'btn main', onclick: () => box.close() }, 'Done'),
-    ),
+  const parts = [
     row('Colours', themes),
     row(
       'Text size',
@@ -110,12 +103,24 @@ export function settingsDialog() {
         },
       ),
     ),
+    row(
+      'Shortcuts of one key',
+      choice(
+        'Shortcuts of one key',
+        [
+          ['on', 'On'],
+          ['off', 'Off'],
+        ],
+        p.singleKeys ? 'on' : 'off',
+        (v) => setPrefs({ singleKeys: v === 'on' }),
+      ),
+      'Such as ? for the list of shortcuts. Turn them off if keys get pressed by accident, or if you use voice control.',
+    ),
     h(
       'p',
       { class: 'hint' },
       `Our Pet Sits ${APP_VERSION}. Place names from GeoNames (CC BY 4.0), coastlines from Natural Earth.`,
     ),
-  );
-  document.body.append(box);
-  box.showModal();
+  ];
+  dialog('Settings', parts, { class: 'wide settings' });
 }

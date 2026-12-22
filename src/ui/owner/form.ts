@@ -3,6 +3,7 @@ import { type Marker as LibreMarker, Marker } from 'maplibre-gl';
 import { VEHICLES } from '../../shared/journey.ts';
 import { check } from '../../shared/names.ts';
 import { type PetRow, readPets, writePets } from '../../shared/pets.ts';
+import { plainStory, readStory, writeStory } from '../../shared/story.ts';
 import type {
   Conflict,
   EntryType,
@@ -14,14 +15,18 @@ import type {
   SaveRequest,
 } from '../../shared/types.ts';
 import { ZOOM } from '../core/basemaps.ts';
-import { ask, choice, h, icon, note, problem, reason } from '../core/dom.ts';
-import { makeMap } from '../core/map.ts';
+import { choice, h, icon, note, problem, reason } from '../core/dom.ts';
+import { useKeys } from '../core/keys.ts';
+import { makeMap, NO_MAP } from '../core/map.ts';
+import { ask } from '../core/overlay.ts';
 import { photo } from '../core/photos.ts';
 import { app, go } from '../core/state.ts';
+import { storyNodes } from '../core/story-view.ts';
 import { viewer } from '../core/viewer.ts';
 import { dates, plural } from '../core/words.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { accept, api, own, trashWord } from './owner.ts';
+import { storyEditor } from './story-editor.ts';
 import { shrinkBlob } from './thumbs.ts';
 
 const PET_TYPES = ['Dog', 'Cat', 'Fish', 'Chicken', 'Rabbit', 'Horse', 'Bird', 'Tortoise', 'Guinea pig'];
@@ -80,8 +85,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       .sort()
       .map((c) => h('option', { value: c })),
   );
-  const story = h('textarea', { id: 'story', rows: 14, oninput: () => touched() });
-  story.value = basisStory;
+  const story = storyEditor(basisStory, 'The story', () => touched());
   const kinds = choice<EntryType>(
     'Kind of entry',
     [
@@ -135,7 +139,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       return;
     }
     if (!marker) {
-      const el = h('div', { class: 'pin', 'aria-label': 'Pin for this place' });
+      const el = h('div', { class: 'pin', role: 'img', 'aria-label': 'Pin for this place' });
       marker = new Marker({ element: el, draggable: true, anchor: 'bottom' })
         .setLngLat([point[1], point[0]])
         .addTo(made.map);
@@ -406,7 +410,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   const fresh = h('div', { class: 'grid' });
   const old = h('div', { class: 'grid' });
   const marked = new Set<MediaItem>();
-  const trash = h('button', { type: 'button', class: 'btn', onclick: removeMarked });
+  const trash = h('button', { type: 'button', class: 'btn danger', onclick: removeMarked });
   const oldHead = h('div', { class: 'photos-head flat' });
   const drop = h(
     'div',
@@ -531,7 +535,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       ],
       [
         { text: 'Cancel', value: '' },
-        { text: `Move to the ${trashWord}`, value: 'yes', main: true },
+        { text: `Move to the ${trashWord}`, value: 'yes', main: true, danger: true },
       ],
     );
     if (go !== 'yes') return;
@@ -584,7 +588,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     ) as Fields;
     // The point is one thing in two columns.
     if (was && ('lat' in fields || 'lng' in fields)) Object.assign(fields, { lat: now.lat, lng: now.lng });
-    return { fields, ...(story.value.trim() !== basisStory.trim() && { story: story.value }) };
+    return { fields, ...(story.value() !== writeStory(readStory(basisStory)) && { story: story.value() }) };
   }
   const dirty = () => {
     const c = changes();
@@ -685,6 +689,48 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     }
   }
 
+  async function remove() {
+    if (saving || !e) return;
+    const n = e.media.length;
+    const parts = [
+      n && plural(n, 'photo or video', 'photos and videos'),
+      plainStory(e.story).trim() && 'the story',
+    ].filter(Boolean);
+    const yes = await ask(
+      `Delete ${e.place}?`,
+      [
+        h('p', {}, h('strong', {}, dates(e))),
+        parts.length ? `${parts.join(' and ')} will go with it.`.replace(/^t/, 'T') : 'It has no photos and no story.',
+        e.folder
+          ? `Its folder goes to the ${trashWord}, and you can get it back from there. There is also an Undo button for the next half minute.`
+          : 'There is an Undo button for the next half minute.',
+      ],
+      [
+        { text: 'Cancel', value: '' },
+        { text: 'Delete this entry', value: 'yes', main: true, danger: true },
+      ],
+    );
+    if (yes !== 'yes') return;
+    try {
+      await api.deleteEntry({ folder: e.folder, row: e.row, storyHash: e.storyHash });
+      api.setUnsaved(false);
+      app.mayLeave = async () => true;
+      app.view = { ...app.view, page: app.view.from, id: null };
+      accept(await api.load());
+      note(`${e.place} was deleted.`, {
+        text: 'Undo',
+        seconds: 30,
+        run: async () => {
+          const back = await api.undoDelete();
+          accept(await api.load());
+          note(back ? `${e.place} is back.` : `Too late to undo here. Its folder is in the ${trashWord}.`);
+        },
+      });
+    } catch (err) {
+      problem(err);
+    }
+  }
+
   /** Something else changed the same things since this page opened. Show both; nothing has been saved yet. */
   async function settle(c: Conflict) {
     if (c.story) {
@@ -700,13 +746,13 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
               'section',
               {},
               h('h3', {}, 'Yours, from this page'),
-              h('div', { class: 'version', tabindex: '0' }, story.value),
+              h('div', { class: 'version story', tabindex: '0' }, storyNodes(story.value())),
             ),
             h(
               'section',
               {},
               h('h3', {}, 'The other one, from the folder'),
-              h('div', { class: 'version', tabindex: '0' }, theirs || 'Empty'),
+              h('div', { class: 'version story', tabindex: '0' }, theirs ? storyNodes(theirs) : 'Empty'),
             ),
           ),
         ],
@@ -719,8 +765,8 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
         true,
       );
       if (!pick) return;
-      if (pick === 'theirs') story.value = theirs;
-      if (pick === 'both') story.value = `${theirs}\n\n${story.value}`;
+      if (pick === 'theirs') story.set(theirs);
+      if (pick === 'both') story.set(writeStory([...readStory(theirs), ...readStory(story.value())]));
       was = { ...was!, storyHash: c.story.hash };
       basisStory = theirs;
     }
@@ -847,8 +893,16 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
         arrivals,
       ),
       petSection,
-      h('section', {}, h('h2', {}, h('label', { for: 'story' }, 'The story')), story),
+      h('section', {}, h('h2', {}, 'The story'), story.box),
       h('section', {}, h('h2', {}, 'Photos and videos'), drop, picker, freshHead, fresh, oldHead, old),
+      e &&
+        h(
+          'section',
+          { class: 'delete' },
+          h('h2', {}, 'Delete this entry'),
+          h('p', { class: 'hint' }, `Takes it off the timeline and moves its folder to the ${trashWord}.`),
+          h('button', { type: 'button', class: 'btn danger', onclick: remove }, icon('bin'), 'Delete this entry'),
+        ),
       h(
         'div',
         { class: 'save-bar' },
@@ -867,26 +921,35 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     ),
   );
   // Placing a pin needs roads and names around it, which the simple map doesn't have.
-  made = makeMap(
-    mapBox,
-    { center: point ? [point[1], point[0]] : [-55, 40], zoom: point ? 8 : 1 },
-    (t) => {
-      mapNote.textContent = t;
-    },
-    () => (app.prefs.mapType === 'satellite' ? 'satellite' : 'street'),
-  );
-  made.map.on('click', (c) => {
-    const at = c.lngLat.wrap();
-    setPoint([at.lat, at.lng], false);
-    touched();
-  });
+  try {
+    made = makeMap(
+      mapBox,
+      { center: point ? [point[1], point[0]] : [-55, 40], zoom: point ? 8 : 1 },
+      (t) => {
+        mapNote.textContent = t;
+      },
+      () => (app.prefs.mapType === 'satellite' ? 'satellite' : 'street'),
+    );
+    made.map.on('click', (c) => {
+      const at = c.lngLat.wrap();
+      setPoint([at.lat, at.lng], false);
+      touched();
+    });
+  } catch {
+    // The point of a known town is filled in by its name.
+    mapBox.hidden = centre.hidden = true;
+    mapNote.textContent = NO_MAP;
+  }
   setPoint(point, false);
   drawPets();
   drawType();
   drawOld();
   if (!e) kinds.querySelector('button')?.focus();
+  const release = useKeys(e ? 'Editing' : 'Adding', [{ keys: ['Mod+s'], says: 'Save', run: save }, ...story.keys]);
   return () => {
     clearTimeout(wait);
+    release();
+    story.destroy();
     made?.remove();
     api.setUnsaved(false);
   };

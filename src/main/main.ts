@@ -5,8 +5,9 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from 'electron';
 import { readPrefs } from '../shared/prefs.ts';
+import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
-import type { LoadResult, SaveRequest, ShareData } from '../shared/types.ts';
+import type { LoadResult, SaveRequest, ShareData, Was } from '../shared/types.ts';
 import { heicToJpeg } from './heic.ts';
 import * as L from './library.ts';
 import { findPlaces } from './places.ts';
@@ -30,18 +31,6 @@ const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4',
   '.m4v': 'video/mp4',
 };
-/** Pages the credits link to. Nothing else opens outside the app. */
-const LINKS = [
-  'openfreemap.org',
-  'openmaptiles.org',
-  'openstreetmap.org',
-  'cloudless.eox.at',
-  'geonames.org',
-  'naturalearthdata.com',
-  'maplibre.org',
-  'creativecommons.org',
-];
-
 protocol.registerSchemesAsPrivileged([
   { scheme: 'petsits', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ]);
@@ -58,12 +47,47 @@ async function load(): Promise<LoadResult> {
   try {
     const r = await L.readLibrary(settings.getRoot());
     library = r && r.library;
-    return r ? { ok: true, entries: r.entries } : { ok: false, reason: 'missing' };
+    return r ? { ok: true, entries: r.entries.filter((e) => !isGoing(e)) } : { ok: false, reason: 'missing' };
   } catch (e) {
     const { code, message } = e as NodeJS.ErrnoException;
     return { ok: false, reason: code === 'EPERM' || code === 'EACCES' ? 'permission' : 'error', message };
   }
 }
+
+// ---------- deleting an entry ----------
+/**
+ * An entry someone deleted a moment ago. It is only hidden until the time for
+ * Undo has passed, so undoing it can't go wrong, and neither can a power cut.
+ */
+let going: { was: Was; timer: NodeJS.Timeout } | null = null;
+const UNDO_SECONDS = 30;
+const isGoing = (e: Was) =>
+  !!going && (e.folder || going.was.folder ? e.folder === going.was.folder : e.row?.raw === going.was.row?.raw);
+let ending: Promise<void> = Promise.resolve();
+/** Finishes a deletion that is waiting. */
+function finishDelete(): Promise<void> {
+  if (!going) return ending;
+  const { was, timer } = going;
+  clearTimeout(timer);
+  ending = save
+    .removeEntry(lib(), was, (f) => shell.trashItem(f))
+    .catch((e: Error) => win?.webContents.send('problem', e.message))
+    .finally(() => {
+      going = null;
+      win?.webContents.send('focus');
+    });
+  return ending;
+}
+ipcMain.handle('delete-entry', async (_e, was: Was) => {
+  await finishDelete();
+  going = { was, timer: setTimeout(finishDelete, (UNDO_SECONDS + 2) * 1000) };
+});
+ipcMain.handle('undo-delete', () => {
+  if (!going) return false;
+  clearTimeout(going.timer);
+  going = null;
+  return true;
+});
 
 // ---------- files for the window ----------
 async function cached(kind: 'thumbs' | 'converted', file: string) {
@@ -155,7 +179,10 @@ ipcMain.handle('save-thumb', async (_e, folder: string, sub: string, name: strin
   await save.writeSafely(out, bytes);
 });
 ipcMain.handle('show-folder', (_e, folder: string) => shell.openPath(L.entryDir(lib(), folder)));
-ipcMain.handle('save-entry', (_e, request: SaveRequest) => save.saveEntry(lib(), request));
+ipcMain.handle('save-entry', async (_e, request: SaveRequest) => {
+  await finishDelete();
+  return save.saveEntry(lib(), request);
+});
 ipcMain.handle('add-photos', (_e, folder: string, files: string[]) => save.addPhotos(lib(), folder, files));
 ipcMain.handle('trash-photos', (_e, folder: string, names: string[], keeper?: string) =>
   save.trashPhotos(lib(), folder, names, (f) => shell.trashItem(f), keeper),
@@ -208,14 +235,31 @@ function createWindow() {
   if (quiet) win.showInactive();
   const page = win.webContents;
   page.setWindowOpenHandler(({ url }) => {
-    const { protocol: p, hostname } = new URL(url);
-    if (p === 'https:' && LINKS.some((h) => hostname === h || hostname === `www.${h}`)) shell.openExternal(url);
+    // The credits, and links the family put in their stories.
+    if (goodLink(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   page.on('will-navigate', (e) => e.preventDefault());
   win.on('focus', () => page.send('focus'));
+  page.on('context-menu', (_e, m) => {
+    // Without this a word can be underlined as misspelt with no way to correct it.
+    if (!m.isEditable && !m.selectionText) return;
+    const words = m.dictionarySuggestions.map((label) => ({ label, click: () => page.replaceMisspelling(label) }));
+    Menu.buildFromTemplate([
+      ...words,
+      ...(words.length ? [{ type: 'separator' as const }] : []),
+      ...(m.isEditable ? [{ role: 'cut' as const }] : []),
+      { role: 'copy' },
+      ...(m.isEditable ? [{ role: 'paste' as const }, { role: 'selectAll' as const }] : []),
+    ]).popup();
+  });
   win.on('close', (e) => {
-    if (!unsaved) return;
+    if (!unsaved) {
+      if (!going) return;
+      e.preventDefault();
+      finishDelete().then(() => win?.close());
+      return;
+    }
     const choice = dialog.showMessageBoxSync(win!, {
       type: 'warning',
       message: 'You have changes that aren’t saved.',
@@ -224,8 +268,10 @@ function createWindow() {
       defaultId: 0,
       cancelId: 0,
     });
-    if (choice === 0) e.preventDefault();
-    else unsaved = false;
+    e.preventDefault();
+    if (choice === 0) return;
+    unsaved = false;
+    win!.close();
   });
   win.on('closed', () => {
     win = null;

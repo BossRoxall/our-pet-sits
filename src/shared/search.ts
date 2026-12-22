@@ -1,5 +1,6 @@
 // Searching the timeline: words, months, country and photos.
 import { parts, single } from './pets.ts';
+import { plainStory } from './story.ts';
 import type { Entry } from './types.ts';
 
 /** Months as "2022-05", either end optional. */
@@ -107,7 +108,7 @@ function indexOf(e: Entry): Index {
       countries: words(e.country),
       kinds: petKinds(e.pets),
       pets: words(e.pets),
-      story: ` ${words(e.story).join(' ')}`,
+      story: ` ${words(plainStory(e.story)).join(' ')}`,
     };
     cache.set(e, ix);
   }

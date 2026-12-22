@@ -120,7 +120,35 @@ export function makeMap(
   };
 }
 
-export class SitMap {
+export const NO_MAP = 'The map can’t be drawn on this computer just now. Restarting the computer may bring it back.';
+type SitMapLike = Pick<SitMap, 'held' | 'destroy' | 'show' | 'zoomBy' | 'overview' | 'goTo' | 'travel' | 'stopTrip'>;
+/** The map, or, on a computer that can't draw one, a message in its place and everything else still working. */
+export function sitMap(
+  box: HTMLElement,
+  pick: (indexes: number[]) => void,
+  notice: (text: string) => void,
+): SitMapLike {
+  try {
+    return new SitMap(box, pick, notice);
+  } catch (e) {
+    console.info(e);
+    box.querySelectorAll('.map-holder, .credit, .zoom, .map-types, .key').forEach((x) => x.remove());
+    notice(NO_MAP);
+    const nothing = () => {};
+    return {
+      held: false,
+      destroy: nothing,
+      show: nothing,
+      zoomBy: nothing,
+      overview: nothing,
+      goTo: nothing,
+      stopTrip: nothing,
+      travel: async () => true,
+    };
+  }
+}
+
+class SitMap {
   private made: ReturnType<typeof makeMap>;
   private map: LibreMap;
   private canvas = h('canvas', { class: 'overlay', 'aria-hidden': 'true' });
@@ -146,7 +174,7 @@ export class SitMap {
     const holder = this.map.getCanvasContainer();
     holder.append(this.canvas);
     const el = this.map.getCanvas();
-    el.setAttribute('aria-label', 'Map of every sit. Arrow keys move it, plus and minus zoom.');
+    el.setAttribute('aria-label', 'Map of every sit. Arrow keys move it.');
     this.map.on('render', () => this.draw());
     this.map.on('resize', () => this.size());
     this.map.on('click', (e) => {
@@ -302,7 +330,11 @@ export class SitMap {
     const north = Math.abs(b[1] - a[1]);
     const east = Math.abs(((((b[0] - a[0] + 540) % 360) + 360) % 360) - 180) * Math.cos(mid[1] * RAD);
     const len = Math.hypot(north, east) || 1;
-    const room = Math.min((this.w * 0.33) / Math.max(0.05, east / len), (this.h * 0.36) / Math.max(0.05, north / len));
+    // Clear of the signs at each end, and of the buttons in the top corners.
+    const room = Math.min(
+      Math.max(60, this.w / 2 - 130) / Math.max(0.05, east / len),
+      Math.max(45, this.h / 2 - 150) / Math.max(0.05, north / len),
+    );
     const d = this.distance();
     return this.solve(mid[1], (R) => (d * R * Math.sin(half)) / (d + R * (1 - Math.cos(half))) < room);
   }
@@ -462,8 +494,9 @@ export class SitMap {
     const { ctx } = this;
     ctx.font = '700 19px Cabin, sans-serif';
     const w = Math.min(this.w - 24, Math.max(ctx.measureText(big).width, 60) + 28);
-    const left = Math.max(12, Math.min(this.w - w - 12, x - w / 2));
     const top = above ? y - 78 : y + 26;
+    const edge0 = top < 180 ? 80 : 12; // the zoom buttons are in that corner
+    const left = Math.max(edge0, Math.min(this.w - w - 12, x - w / 2));
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x, above ? top + 52 : top);

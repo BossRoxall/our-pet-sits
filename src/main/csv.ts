@@ -87,6 +87,14 @@ export function set(t: Table, rec: Rec, name: string, given: string | number) {
   if (rec.cells[i].value !== value) rec.cells[i] = { raw: quote(value, t.sep), value };
 }
 
+export function remove(t: Table, rec: Rec) {
+  const i = t.records.indexOf(rec);
+  if (i < 0) return;
+  t.records.splice(i, 1);
+  // A file that didn't end with a new line still doesn't.
+  if (!rec.end && i === t.records.length && i > 0) t.records[i - 1].end = '';
+}
+
 /** Adds an empty row before position `at` (or at the end) and returns it. */
 export function insert(t: Table, at = t.records.length): Rec {
   const rec: Rec = { cells: head(t).map(() => ({ raw: '', value: '' })), end: t.eol };

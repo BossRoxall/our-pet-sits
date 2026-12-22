@@ -1,6 +1,7 @@
 import { shareData } from '../../shared/share-data.ts';
 import type { MediaItem } from '../../shared/types.ts';
 import { h, problem } from '../core/dom.ts';
+import { ask, buttons, dialog } from '../core/overlay.ts';
 import { app } from '../core/state.ts';
 import { chosen, plural } from '../core/words.ts';
 import { api, own } from './owner.ts';
@@ -12,64 +13,73 @@ export async function shareDialog() {
   const places = new Set(picks.map((p) => p.i)).size;
   const only = h('input', { type: 'checkbox', checked: places > 0, disabled: !places });
   const stories = h('input', { type: 'checkbox', checked: true });
-  const box = h(
-    'dialog',
-    { 'aria-label': 'Make a copy to share', onclose: () => box.remove() },
-    h('h2', {}, 'Make a copy to share'),
-    h(
-      'p',
-      {},
-      picks.length
-        ? `This makes a folder your friends can open in any web browser. It will have the ${plural(picks.length, 'photo or video', 'photos and videos')} you selected, from ${plural(places, 'entry', 'entries')}.`
-        : 'This makes a folder your friends can open in any web browser. You haven’t selected any photos yet, so it would only have the stories.',
-    ),
-    h('p', {}, 'Your friends can look but can’t change anything.'),
-    h('label', { class: 'check' }, only, h('span', {}, 'Only include entries with selected photos')),
-    h(
-      'label',
-      { class: 'check' },
-      stories,
+  let making = false;
+  let stop = false;
+  const d = dialog(
+    'Make a copy to share',
+    [
       h(
-        'span',
+        'p',
         {},
-        'Include the stories. They say candid things about some homes and owners, so read them first if owners might see this.',
+        picks.length
+          ? `This makes a folder your friends can open in any web browser. It will have the ${plural(picks.length, 'photo or video', 'photos and videos')} you selected, from ${plural(places, 'entry', 'entries')}.`
+          : 'This makes a folder your friends can open in any web browser. You haven’t selected any photos yet, so it would only have the stories.',
       ),
-    ),
-    h(
-      'p',
-      {},
-      'Owners’ names from the list and the exact spots where photos were taken are left out. Names written in the stories stay.',
-    ),
-    h(
-      'div',
-      { class: 'tools' },
-      h('button', { class: 'btn', onclick: () => box.close() }, 'Cancel'),
-      h('button', { class: 'btn main', onclick: run }, 'Make the copy'),
-    ),
+      h('p', {}, 'Your friends can look but can’t change anything.'),
+      h('label', { class: 'check' }, only, h('span', {}, 'Only include entries with selected photos')),
+      h(
+        'label',
+        { class: 'check' },
+        stories,
+        h(
+          'span',
+          {},
+          'Include the stories. They say candid things about some homes and owners, so read them first if owners might see this.',
+        ),
+      ),
+      h(
+        'p',
+        {},
+        'Owners’ names from the list and the exact spots where photos were taken are left out. Names written in the stories stay.',
+      ),
+      buttons(
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn main', onclick: run }, 'Make the copy'),
+      ),
+    ],
+    {
+      mayClose: async () => {
+        if (!making) return true;
+        if (
+          (await ask(
+            'Stop making the copy?',
+            ['What has been copied so far will be removed.'],
+            [
+              { text: 'Stop', value: 'stop' },
+              { text: 'Carry on', value: '', main: true },
+            ],
+          )) === 'stop'
+        )
+          stop = true;
+        return !making;
+      },
+    },
   );
-  document.body.append(box);
-  box.showModal();
 
   async function run() {
     const opts = { only: only.checked, stories: stories.checked };
     try {
       if (!(await api.shareStart())) return;
     } catch (e) {
-      box.close();
+      d.close();
       return problem(e);
     }
-    const bar = h('progress', { max: picks.length || 1, value: 0 });
-    let stop = false;
-    box.addEventListener('cancel', (e) => {
-      e.preventDefault();
-      stop = true;
-    });
-    box.replaceChildren(
-      h('h2', {}, 'Making the copy'),
+    const bar = h('progress', { 'aria-label': 'Photos copied', max: picks.length || 1, value: 0 });
+    making = true;
+    d.fill(
+      'Making the copy',
       h('p', {}, bar),
-      h(
-        'div',
-        { class: 'tools' },
+      buttons(
         h(
           'button',
           {
@@ -88,7 +98,8 @@ export async function shareDialog() {
       for (const { e, i, m, n } of picks) {
         if (stop) {
           await api.shareCancel();
-          return box.close();
+          making = false;
+          return d.close();
         }
         const id = `${String(i + 1).padStart(3, '0')}-${String(n + 1).padStart(3, '0')}`;
         const file = `${id}.${m.kind === 'video' ? 'mp4' : 'jpg'}`;
@@ -103,8 +114,9 @@ export async function shareDialog() {
         bar.value++;
       }
       await api.shareFinish(shareData(app.entries, files, opts));
-      box.replaceChildren(
-        h('h2', {}, 'Your copy is ready'),
+      making = false;
+      d.fill(
+        'Your copy is ready',
         h('p', {}, 'Send the whole folder. Your friends open “Open me” inside it.'),
         left
           ? h(
@@ -113,11 +125,12 @@ export async function shareDialog() {
               `${plural(left, 'photo or video', 'photos or videos')} could not be read and ${left === 1 ? 'was' : 'were'} left out.`,
             )
           : '',
-        h('div', { class: 'tools' }, h('button', { class: 'btn main', onclick: () => box.close() }, 'Done')),
+        buttons(h('button', { class: 'btn main', onclick: () => d.close() }, 'Done')),
       );
     } catch (e) {
       await api.shareCancel();
-      box.close();
+      making = false;
+      d.close();
       problem(e);
     }
   }

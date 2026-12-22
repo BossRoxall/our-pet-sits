@@ -42,6 +42,8 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
     'saveEntry',
     'trashPhotos',
     'timeline.csv',
+    'ProseMirror',
+    'Delete this entry',
   ])
     assert.ok(!text.includes(word), `the copy does not contain "${word}"`);
   for (const f of files.filter((f) => /\.jpg$/.test(f)))

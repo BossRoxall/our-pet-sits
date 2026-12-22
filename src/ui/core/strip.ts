@@ -3,6 +3,7 @@ import type { Range } from '../../shared/search.ts';
 import type { Entry } from '../../shared/types.ts';
 import { h, icon } from './dom.ts';
 import { firstMonth, lastMonth, monthRange } from './months.ts';
+import { panel } from './overlay.ts';
 import { app } from './state.ts';
 import { dates, rangeText } from './words.ts';
 
@@ -70,50 +71,14 @@ export function strip(range: Range, pick: (i: number) => void, changed: (r: Rang
 
   const text = h('strong', {});
   const clear = h('button', { class: 'btn small', onclick: () => set({ from: '', to: '' }, true) }, 'Clear');
-  const panel = h('div', { class: 'date-panel', hidden: true });
-  const toggle = h(
-    'button',
-    {
-      class: 'btn small',
-      'aria-expanded': 'false',
-      onclick: () => open(!!panel.hidden),
-    },
-    'Choose dates',
-  );
-  function open(yes: boolean) {
-    panel.hidden = !yes;
-    toggle.setAttribute('aria-expanded', String(yes));
-    if (!yes) return;
-    fill();
-    panel.querySelector('select')?.focus();
-  }
-  panel.addEventListener('keydown', (k) => {
-    if (k.key !== 'Escape') return;
-    open(false);
-    toggle.focus();
-  });
-  const fill = () =>
-    panel.replaceChildren(
-      monthRange(now, (r) => {
-        set(r);
-      }),
-      h(
-        'button',
-        {
-          class: 'btn small',
-          onclick: () => {
-            open(false);
-            toggle.focus();
-          },
-        },
-        'Done',
-      ),
-    );
+  const toggle = h('button', { class: 'btn small' }, icon('settings'), 'Choose dates');
+  const side = h('div', { class: 'dates-side hang' }, text, h('div', { class: 'row-tools' }, toggle, clear));
+  const chooser = panel(toggle, side, 'Dates to show', () => [monthRange(now, (r) => set(r))]);
   const set = (r: Range, refill = false) => {
     now = r;
     draw();
     changed(now);
-    if (!panel.hidden && refill) fill();
+    if (refill) chooser.redraw();
   };
 
   function draw() {
@@ -191,11 +156,10 @@ export function strip(range: Range, pick: (i: number) => void, changed: (r: Rang
     tip.hidden = true;
   });
   draw();
-  const side = h('div', { class: 'dates-side' }, text, h('div', { class: 'row-tools' }, toggle, clear), panel);
-  toggle.prepend(icon('settings'));
   return {
     track,
     side,
+    close: () => chooser.close(false),
     mark(i: number) {
       mark.hidden = i < 0;
       if (i >= 0) mark.style.left = `${x(Date.parse(entries[i].start))}%`;

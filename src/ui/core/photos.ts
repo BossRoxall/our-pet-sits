@@ -1,7 +1,7 @@
 // Small pictures that load as they come near the screen and let go of their
 // memory once they are far away, so a thousand photos scroll smoothly.
 import type { Entry, MediaItem } from '../../shared/types.ts';
-import { h, icon } from './dom.ts';
+import { h, iconButton } from './dom.ts';
 import { app } from './state.ts';
 
 const near = new IntersectionObserver(
@@ -58,8 +58,8 @@ export function carousel(e: Entry, list: MediaItem[], open: (m: MediaItem) => vo
   const box = h('div', { class: 'carousel', role: 'group', 'aria-label': `Photos from ${e.place}` }, stage);
   if (list.length > 1)
     box.append(
-      h('button', { class: 'nudge left', 'aria-label': 'Previous photo', onclick: () => move(-1) }, icon('left')),
-      h('button', { class: 'nudge right', 'aria-label': 'Next photo', onclick: () => move(1) }, icon('right')),
+      iconButton('left', 'Previous photo', () => move(-1), { class: 'nudge left' }),
+      iconButton('right', 'Next photo', () => move(1), { class: 'nudge right' }),
       count,
     );
   function draw() {

@@ -56,14 +56,14 @@ export interface Running {
   problems: string[];
   button: (name: string | RegExp) => ReturnType<Page['getByRole']>;
 }
-export async function start(t: TestContext, env: Record<string, string> = {}): Promise<Running> {
+export async function start(t: TestContext, env: Record<string, string> = {}, flags: string[] = []): Promise<Running> {
   const family = makePictures();
   // Never the real folder: only ever one this test has just made.
   assert.ok(family.root.startsWith(os.tmpdir()), 'tests must run in a temporary folder');
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-app-'));
   const app = await _electron.launch({
     executablePath: packaged || electron,
-    args: [...(packaged ? [] : [project]), `--user-data-dir=${userData}`],
+    args: [...(packaged ? [] : [project]), `--user-data-dir=${userData}`, ...flags],
     env: { ...(process.env as Record<string, string>), PETSITS_DIR: family.root, PETSITS_BACKGROUND: '1', ...env },
   });
   const page = await app.firstWindow();
