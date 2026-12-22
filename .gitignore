@@ -1,0 +1,20 @@
+node_modules/
+dist/
+out/
+src/generated/
+
+# never in here: the family's folder, credentials, certificates
+.env*
+*.p12
+*.p8
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+Timeline/
+Backups/
+timeline.csv
+places.json
+
+.DS_Store
+*.log
