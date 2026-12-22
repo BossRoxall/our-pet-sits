@@ -2,7 +2,35 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
-## 0.2.0 - Unreleased
+## 0.3.0 - Unreleased
+
+### Added
+
+- A story editor that shows bold, italic, headings, lists, quotes and links as they will look. Text pasted from Word or a web page keeps only those.
+- Deleting an entry, from the end of its form. The folder goes to the Trash after a backup, and there is an Undo for half a minute.
+- A rail of years and months beside the timeline that follows the list and jumps to a month.
+- A list of the keyboard shortcuts for the current page, from the `?` button or the `?` key.
+- Arrow keys, Space and Escape for the journey.
+- A choice in Settings to turn off shortcuts of a single key.
+- Spelling corrections, Cut, Copy and Paste on a right-click.
+- Tips on every button that has only an icon.
+- A message in place of the map on a computer that can't draw it. Before, the page was blank.
+
+### Changed
+
+- The journey's controls are a bar under the map, always there, and never cover the map. The time left is shown by the line alone.
+- The timeline shows one search box. The other filters are behind a button that counts them, and each has a chip that removes it.
+- Every dialog and panel closes with Escape, a click outside or its close button, and gives the focus back.
+- Edit is beside the entry's name in every view, and Find duplicates is beside the photos.
+- The name of the app gives way in the top bar when the window is narrow or the text is large.
+- Less memory: pages are drawn outside the graphics process.
+
+### Fixed
+
+- Space pauses a slideshow. It used to go to the next photo.
+- Buttons whose spoken name didn't match the words on them.
+
+## 0.2.0 - 2026-12-21
 
 ### Added
 

@@ -102,11 +102,11 @@ export function dialog(title: string, kids: Kid[], options: Options = {}): Dialo
   );
   // Start on the first thing to do, rather than on Close.
   if (!options.bare)
-    box
-      .querySelector<HTMLElement>(
-        '[autofocus], .dialog-head ~ * :is(input, select, textarea, button):not(:disabled), .btn',
-      )
-      ?.focus();
+    (
+      box.querySelector<HTMLElement>('[autofocus]') ||
+      box.querySelector<HTMLElement>('.dialog-head ~ * :is(input, select, textarea, button):not(:disabled)') ||
+      box.querySelector<HTMLElement>('.btn')
+    )?.focus();
   return { box, fill, close };
 }
 

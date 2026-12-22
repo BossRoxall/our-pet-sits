@@ -46,11 +46,13 @@ src/ui/core   everything for looking: globe, timeline, stories, viewer, settings
 src/ui/owner  everything for changing: form, duplicates, selecting, sharing
 ```
 
+`docs/design.md` has the rules for buttons, panels, dialogs, keys and wording. Read it before adding a screen.
+
 There is no UI framework. `src/ui/core/dom.ts` has a small `h()` helper, and each page is a function that fills `<main>` and returns a function that tidies up.
 
 `src/ui/app.ts` is the family's app and loads `core` and `owner`. `src/ui/shared.ts` is the shared copy and loads only `core`. `scripts/build.mjs` fails if a file from `owner` ever reaches the shared bundle, so a shared copy contains no editing code to switch on. The data that goes with it is listed field by field in `src/shared/share-data.ts`.
 
-The globe is MapLibre GL JS. Pins, routes, labels and the vehicle are drawn on a canvas above it. The simple map is drawn from Natural Earth shapes inside the app and works offline. Street tiles come from OpenFreeMap and satellite tiles from EOX; if either stops answering, the simple map takes over. MapLibre's worker is bundled as text and started from a Blob, because browsers refuse to load a worker file from `file://`.
+The story editor is ProseMirror, and is only in the family's app. The globe is MapLibre GL JS. Pins, routes, labels and the vehicle are drawn on a canvas above it. The simple map is drawn from Natural Earth shapes inside the app and works offline. Street tiles come from OpenFreeMap and satellite tiles from EOX; if either stops answering, the simple map takes over. MapLibre's worker is bundled as text and started from a Blob, because browsers refuse to load a worker file from `file://`.
 
 iPhone HEIC photos are converted by libheif (WebAssembly) in a worker thread, and the JPEG is kept in the app's cache. The original is never changed.
 
@@ -78,6 +80,9 @@ Rules for saving, all in `src/main/save.ts` and `src/main/csv.ts`:
 - If the row or the story changed on disk since the form opened, nothing is written and the person is shown both versions.
 - A new date or place renames the folder. If a later step fails, the rename is undone.
 - Photos leave by way of the Trash (Recycle Bin on Windows), after a question that names them.
+- A deleted entry is only hidden while Undo is on offer. After that, or when the window closes, its row is removed after a backup and its folder goes to the Trash. If the Trash refuses the folder, the row is put back.
+
+`Our story.txt` stays a plain text file. If a story has formatting it starts with an invisible mark (U+2060) and holds a small part of Markdown: bold, italic, one level of heading, lists, quotes and links. A file without the mark is shown exactly as typed, even where it looks like Markdown. Nothing is converted until someone formats that story, and a save without changes leaves the file alone. The rules are in `src/shared/story.ts`.
 
 `places.json` maps place names to points: `{ "Little Marrow": [52.31, -0.62] }`. It exists for rows that have no Latitude and Longitude yet. Saving an entry copies its point into the row. To move all of them at once, close the app and run the first line below to see what would happen, then the second to do it:
 

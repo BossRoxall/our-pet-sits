@@ -280,7 +280,10 @@ label.bin {
   border-top: 2px solid var(--ink);
   z-index: 4;
 }
-/* The last line of the form can be scrolled clear of the bar. */
+/* Whatever gets the focus stops clear of the bar. */
+.form-page {
+  scroll-padding: 1rem 0 7rem;
+}
 .save-bar .btn {
   min-width: 8rem;
 }

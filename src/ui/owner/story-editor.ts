@@ -338,6 +338,9 @@ export function storyEditor(first: string, label: string, changed: () => void) {
   const box = h('div', { class: 'story-box' });
   const view: EditorView = new EditorView(box, {
     state: fresh(first),
+    // Clear of the toolbar above and the Save bar below.
+    scrollThreshold: { top: 80, bottom: 150, left: 0, right: 0 },
+    scrollMargin: { top: 80, bottom: 150, left: 0, right: 0 },
     attributes: {
       id: 'story',
       class: 'story',

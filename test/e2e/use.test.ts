@@ -199,6 +199,16 @@ test('the story editor formats, saves, and shows no symbols anywhere', async (t)
 
   await button('Edit').click();
   await box.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  const hidden = () =>
+    page.evaluate(() => {
+      const at = getSelection()!.getRangeAt(0).startContainer;
+      const line = (at instanceof Element ? at : at.parentElement!).getBoundingClientRect();
+      return line.bottom > document.querySelector('.save-bar')!.getBoundingClientRect().top;
+    });
+  for (let i = 0; i < 25; i++) await page.keyboard.press('Enter');
+  assert.equal(await hidden(), false, 'the line being typed stays above the Save bar');
+  for (let i = 0; i < 25; i++) await page.keyboard.press('Backspace');
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
@@ -217,6 +227,7 @@ test('the story editor formats, saves, and shows no symbols anywhere', async (t)
   await page.keyboard.type('The end');
   await page.keyboard.press('Enter');
   await button('Link').click();
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'ready to type');
   await page.getByLabel('Web address').fill('www.example.com');
   await page.getByLabel('Words to show, if you like').fill('A site');
   await button('Add the link').click();
