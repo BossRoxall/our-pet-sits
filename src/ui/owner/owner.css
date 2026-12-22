@@ -34,6 +34,37 @@
   color: #0c1110;
 }
 
+/* Under a photo that fills the window. */
+.about {
+  grid-column: 1 / -1;
+  padding: var(--s3) 1.2rem;
+  display: grid;
+  gap: var(--s2);
+}
+.about .hint {
+  color: #c4cfca;
+}
+.viewer .stage:has(~ .about) {
+  padding-bottom: 0;
+}
+.about-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) 0.8rem;
+}
+.about-line > label {
+  font-weight: 600;
+}
+.about-line > input {
+  flex: 1 1 20rem;
+  max-width: 60rem;
+}
+.caption-box {
+  width: 100%;
+  margin-top: var(--s1);
+}
+
 .entry-form {
   max-width: 56rem;
   margin: 0 auto;

@@ -20,4 +20,5 @@ app.storePrefs = (p) => {
 };
 startPrefs(saved);
 app.entries = window.PETSITS_SHARE?.entries || [];
+app.pets = window.PETSITS_SHARE?.pets || [];
 app.render();

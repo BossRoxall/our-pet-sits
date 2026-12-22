@@ -3,6 +3,7 @@ import type { Entry, MediaItem } from '../../shared/types.ts';
 import { h, iconButton } from './dom.ts';
 import { helpButton } from './help.ts';
 import { dialog } from './overlay.ts';
+import { altText } from './photos.ts';
 import { player } from './player.ts';
 import { app, onPrefs } from './state.ts';
 import { longDay } from './words.ts';
@@ -10,7 +11,12 @@ import { longDay } from './words.ts';
 let closeOpen: (() => void) | null = null;
 export const closeViewer = () => closeOpen?.();
 
-export function viewer(e: Entry, list: MediaItem[], first: MediaItem, { slides = false, changed = () => {} } = {}) {
+export function viewer(
+  e: Entry,
+  list: MediaItem[],
+  first: MediaItem,
+  { slides = false, changed = (_m: MediaItem) => {} } = {},
+) {
   closeViewer();
   let at = Math.max(0, list.indexOf(first));
   let running = slides;
@@ -18,8 +24,10 @@ export function viewer(e: Entry, list: MediaItem[], first: MediaItem, { slides =
   const stage = h('div', { class: 'stage' });
   const label = h('p', { 'aria-live': 'polite' });
   const select = h('span', {});
-  const prev = iconButton('left', 'Previous photo', () => move(-1), { class: 'arrow' });
-  const next = iconButton('right', 'Next photo', () => move(1), { class: 'arrow' });
+  const words = h('p', { class: 'caption', role: 'status' });
+  const about = app.owner && !slides ? app.owner.aboutPhoto(() => step(1), changed) : null;
+  const prev = iconButton('left', 'Previous photo', () => turn(-1), { class: 'arrow' });
+  const next = iconButton('right', 'Next photo', () => turn(1), { class: 'arrow' });
   const controls = slides
     ? player({
         thing: 'photo',
@@ -46,17 +54,11 @@ export function viewer(e: Entry, list: MediaItem[], first: MediaItem, { slides =
         if ((m.target as Element).closest('button')) m.preventDefault();
       },
     },
-    h(
-      'div',
-      { class: 'top' },
-      label,
-      select,
-      helpButton(),
-      h('button', { class: 'btn', onclick: () => d.close() }, 'Close'),
-    ),
+    h('div', { class: 'top' }, label, select, helpButton(), h('button', { class: 'btn', onclick: leave }, 'Close')),
     prev,
     stage,
     next,
+    about ? about.box : words,
     controls?.box,
   );
 
@@ -78,7 +80,7 @@ export function viewer(e: Entry, list: MediaItem[], first: MediaItem, { slides =
       );
     } else {
       // The last photo stays until this one is ready to draw, so there is no flash of nothing in between.
-      const img = h('img', { src: app.mediaUrl(e, m), alt: `Photo from ${e.place}` });
+      const img = h('img', { src: app.mediaUrl(e, m), alt: altText(e, m) });
       const swap = () => {
         if (list[at] === m && !img.isConnected) stage.replaceChildren(img);
       };
@@ -95,18 +97,31 @@ export function viewer(e: Entry, list: MediaItem[], first: MediaItem, { slides =
         });
     }
     label.textContent = `${m.day ? `${longDay(m.day)}, ` : ''}${at + 1} of ${list.length}`;
-    if (app.owner && !slides) select.replaceChildren(app.owner.selectButton(e, m, changed));
+    words.textContent = m.caption || '';
+    words.hidden = !m.caption;
+    about?.show(e, m);
+    if (app.owner && !slides) select.replaceChildren(app.owner.selectButton(e, m, () => changed(m)));
     prev.disabled = !slides && at === 0;
     next.disabled = !slides && at === list.length - 1;
     const after = list[(at + 1) % list.length];
     if (after?.kind === 'photo') new Image().src = app.mediaUrl(e, after);
     tick();
   }
-  function move(step: 1 | -1) {
-    const to = slides ? (at + step + list.length) % list.length : at + step;
-    if (!list[to]) return;
+  function step(by: 1 | -1) {
+    const to = slides ? (at + by + list.length) % list.length : at + by;
+    if (!list[to]) return false;
     at = to;
     draw();
+    return true;
+  }
+  function move(by: 1 | -1) {
+    step(by);
+  }
+  async function turn(by: 1 | -1) {
+    if (!about || (await about.mayLeave())) step(by);
+  }
+  async function leave() {
+    if (!about || (await about.mayLeave())) d.close();
   }
   function tick() {
     if (!controls) return;
@@ -128,10 +143,14 @@ export function viewer(e: Entry, list: MediaItem[], first: MediaItem, { slides =
     class: 'viewer-dialog',
     bare: true,
     first: true,
+    mayClose: () => about?.mayLeave() ?? true,
     keysTitle: slides ? 'Slideshow' : 'Photos',
     keys: controls?.keys || [
-      { keys: ['ArrowLeft'], says: 'Previous photo', run: () => move(-1) },
-      { keys: ['ArrowRight'], says: 'Next photo', run: () => move(1) },
+      { keys: ['ArrowLeft'], says: 'Previous photo', run: () => turn(-1) },
+      { keys: ['ArrowRight'], says: 'Next photo', run: () => turn(1) },
+      ...(about
+        ? [{ keys: ['c'], says: 'Write a caption', run: () => about.box.querySelector('input')?.focus() }]
+        : []),
     ],
     closed: () => {
       closeOpen = null;

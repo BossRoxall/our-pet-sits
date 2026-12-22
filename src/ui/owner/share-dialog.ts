@@ -40,7 +40,7 @@ export async function shareDialog() {
       h(
         'p',
         {},
-        'Owners’ names from the list and the exact spots where photos were taken are left out. Names written in the stories stay.',
+        'Owners’ names from the list and the exact spots where photos were taken are left out. Captions, tags and pets’ names go with the photos, and names written in the stories stay.',
       ),
       buttons(
         h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
@@ -113,7 +113,7 @@ export async function shareDialog() {
         }
         bar.value++;
       }
-      await api.shareFinish(shareData(app.entries, files, opts));
+      await api.shareFinish(shareData(app.entries, files, opts, app.pets));
       making = false;
       d.fill(
         'Your copy is ready',

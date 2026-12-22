@@ -1,7 +1,7 @@
 import type { Entry, MediaItem, StoryView } from '../../shared/types.ts';
 import { choice, h, icon, note } from './dom.ts';
 import { useKeys } from './keys.ts';
-import { photo } from './photos.ts';
+import { altText, photo } from './photos.ts';
 import { reader } from './read-aloud.ts';
 import { STORY_VIEWS } from './settings.ts';
 import { app, go, indexOf, setPrefs } from './state.ts';
@@ -173,12 +173,19 @@ export function storyPage(main: HTMLElement): () => void {
     const refresh = (m: MediaItem) => {
       recount();
       const tile = tiles.get(m);
+      tile?.querySelector('.caption')?.replaceWith(words(m));
+      tile?.querySelector('.open')?.setAttribute('aria-label', nameOf(m));
+      tile?.querySelector('img')?.setAttribute('alt', altText(e, m));
       tile?.classList.toggle('on', m.selected);
       tile?.querySelector('.tick')?.replaceWith(app.owner!.selectButton(e, m, () => refresh(m)));
       // In the Selected list a photo fades rather than vanishing, so nothing jumps
       // and a mistaken press can be taken back.
       tile?.classList.toggle('gone', !all && !m.selected);
     };
+    const nameOf = (m: MediaItem) =>
+      `Open ${m.kind}${m.time ? ` taken at ${m.time}` : ''}${m.caption ? `: ${m.caption}` : ''}`;
+    // The button above it says the same.
+    const words = (m: MediaItem) => h('p', { class: 'caption', 'aria-hidden': 'true', hidden: !m.caption }, m.caption);
     const tileFor = (m: MediaItem) => {
       const tile = h(
         'div',
@@ -187,12 +194,13 @@ export function storyPage(main: HTMLElement): () => void {
           'button',
           {
             class: 'open',
-            'aria-label': `Open ${m.kind}${m.time ? ` taken at ${m.time}` : ''}`,
-            onclick: () => viewer(e, listed().includes(m) ? listed() : [m], m, { changed: () => refresh(m) }),
+            'aria-label': nameOf(m),
+            onclick: () => viewer(e, listed().includes(m) ? listed() : [m], m, { changed: refresh }),
           },
           photo(e, m),
         ),
         app.owner && app.owner.selectButton(e, m, () => refresh(m)),
+        words(m),
       );
       tiles.set(m, tile);
       return tile;

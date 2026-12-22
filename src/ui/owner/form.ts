@@ -1,5 +1,6 @@
 // Adding an entry and changing one: the same page for both.
 import { type Marker as LibreMarker, Marker } from 'maplibre-gl';
+import { cleanCaption } from '../../shared/details.ts';
 import { VEHICLES } from '../../shared/journey.ts';
 import { check } from '../../shared/names.ts';
 import { type PetRow, readPets, writePets } from '../../shared/pets.ts';
@@ -25,6 +26,7 @@ import { app, go } from '../core/state.ts';
 import { storyNodes } from '../core/story-view.ts';
 import { viewer } from '../core/viewer.ts';
 import { dates, plural } from '../core/words.ts';
+import { send } from './change.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { accept, api, own, trashWord } from './owner.ts';
 import { storyEditor } from './story-editor.ts';
@@ -52,7 +54,8 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   let basisStory = e?.story || '';
   let type = basis.type as EntryType;
   let saving = false;
-  const adding: { file: File; el: HTMLElement }[] = [];
+  const adding: { file: File; el: HTMLElement; caption: HTMLInputElement }[] = [];
+  const captions = new Map<MediaItem, HTMLInputElement>();
 
   // ---------- fields ----------
   const input = (props: Record<string, unknown>) => h('input', { ...props, oninput: () => touched() });
@@ -348,6 +351,29 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     ),
     h('span', { class: 'hint' }, 'or drag them here'),
   );
+  /** Under each photo. Enter goes to the next one, so a whole row of them can be typed in one go. */
+  const captionBox = (value: string, of: string) =>
+    h('input', {
+      type: 'text',
+      class: 'caption-box',
+      value,
+      maxlength: '500',
+      placeholder: 'Caption',
+      autocomplete: 'off',
+      'aria-label': `Caption for ${of}`,
+      oninput: () => touched(),
+      onkeydown: (k: KeyboardEvent) => {
+        if (k.key !== 'Enter' || k.isComposing) return;
+        k.preventDefault(); // it would press Save
+        const all = [...main.querySelectorAll<HTMLInputElement>('.caption-box')];
+        const to = all[all.indexOf(k.target as HTMLInputElement) + (k.shiftKey ? -1 : 1)];
+        to?.focus();
+        to?.select();
+        to?.closest('.tile')?.scrollIntoView({ block: 'nearest' });
+      },
+    });
+  const newCaptions = () =>
+    [...captions].filter(([m, box]) => cleanCaption(box.value) !== (m.caption || '') && e?.media.includes(m));
   const previews: (() => Promise<void>)[] = [];
   let previewing = false;
   async function runPreviews() {
@@ -368,6 +394,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       )
         continue;
       const face = h('span', { class: 'ph' }, h('em', {}, file.name));
+      const caption = captionBox('', file.name);
       const el = h(
         'div',
         { class: 'tile new' },
@@ -389,8 +416,9 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
           },
           'Don’t add',
         ),
+        caption,
       );
-      adding.push({ file, el });
+      adding.push({ file, el, caption });
       fresh.append(el);
       if (/\.(jpe?g|png|webp|gif)$/i.test(file.name))
         previews.push(async () => {
@@ -412,11 +440,14 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     oldHead.hidden = !n;
     oldHead.replaceChildren(
       h('h3', {}, `${plural(n, 'photo or video', 'photos and videos')} already here`),
-      h('span', { class: 'hint' }, 'Tick any you want to remove.'),
+      h('span', { class: 'hint' }, 'Tick any you want to remove. Enter goes from one caption to the next.'),
       trash,
     );
   }
   function drawOld() {
+    const typed = new Map(newCaptions().map(([m, box]) => [m, box.value]));
+    captions.clear();
+    for (const m of e?.media || []) captions.set(m, captionBox(typed.get(m) ?? m.caption ?? '', m.name));
     old.replaceChildren(
       ...(e?.media || []).map((m) =>
         h(
@@ -424,7 +455,12 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
           { class: `tile${m.selected ? ' on' : ''}` },
           h(
             'button',
-            { type: 'button', class: 'open', 'aria-label': `Open ${m.name}`, onclick: () => viewer(e!, e!.media, m) },
+            {
+              type: 'button',
+              class: 'open',
+              'aria-label': `Open ${m.name}`,
+              onclick: () => viewer(e!, e!.media, m, { changed: drawOld }),
+            },
             photo(e!, m),
           ),
           h(
@@ -440,6 +476,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
               },
             }),
           ),
+          captions.get(m),
         ),
       ),
     );
@@ -519,6 +556,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     const c = changes();
     return (
       adding.length > 0 ||
+      newCaptions().length > 0 ||
       c.story !== undefined ||
       (was ? Object.keys(c.fields).length > 0 : !!(place.value || start.value || petsTouched))
     );
@@ -527,6 +565,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     wrong.textContent = '';
     api.setUnsaved(dirty());
   }
+  app.unsaved = dirty;
   app.mayLeave = async () => {
     if (saving) return false;
     if (
@@ -564,6 +603,8 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
         await settle(r.conflict);
         return;
       }
+      for (const [m, box] of newCaptions())
+        await send(r.folder!, [m.name], { caption: box.value, captionWas: m.caption || '' });
       let added = 0;
       if (r.folder && adding.length) {
         // A few at a time, so the count moves.
@@ -575,6 +616,10 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
             adding.slice(i, i + 5).map((x) => x.file),
           );
           added += a.added.length;
+          for (const [n, name] of a.names.entries()) {
+            const caption = adding[i + n].caption.value;
+            if (name && cleanCaption(caption)) await api.changePhotos(r.folder, [name], { caption });
+          }
           failed.push(...a.failed.map((f) => f.name));
         }
         if (failed.length)
@@ -595,6 +640,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       const id = r.folder || `${v.start} ${v.place}`;
       api.setUnsaved(false);
       app.mayLeave = async () => true;
+      app.unsaved = () => false;
       app.view = { page: 'story', id, from: app.view.from };
       const loaded = await api.load();
       accept(loaded);

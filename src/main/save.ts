@@ -348,7 +348,8 @@ async function addAll(library: Library, folder: string, files: string[]) {
   if (!(await L.exists(path.dirname(dir)))) throw new Error('This entry’s folder could not be found.');
   await fsp.mkdir(dir, { recursive: true });
   const added: string[] = [],
-    failed: Failure[] = [];
+    failed: Failure[] = [],
+    names: (string | null)[] = [];
   for (const file of files) {
     const original = path.basename(file);
     try {
@@ -362,6 +363,7 @@ async function addAll(library: Library, folder: string, files: string[]) {
         try {
           await fsp.copyFile(file, path.join(dir, name), fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
           added.push(name);
+          names.push(name);
           break;
         } catch (e) {
           if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
@@ -369,9 +371,10 @@ async function addAll(library: Library, folder: string, files: string[]) {
       }
     } catch (e) {
       failed.push({ name: original, why: (e as Error).message });
+      names.push(null);
     }
   }
-  return { added, failed };
+  return { added, failed, names };
 }
 
 /** Moves photos, with any selected copy, to the Trash. `keeper` takes over a selection. */

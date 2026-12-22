@@ -173,7 +173,8 @@ export interface Api {
   /** Takes an entry off the timeline. It goes to the Trash a little later, unless it is undone. */
   deleteEntry(was: Was): Promise<void>;
   undoDelete(): Promise<boolean>;
-  addPhotos(folder: string, files: File[]): Promise<{ added: string[]; failed: Failure[] }>;
+  /** `names` has what each file is called now, or null for one that failed. */
+  addPhotos(folder: string, files: File[]): Promise<{ added: string[]; failed: Failure[]; names: (string | null)[] }>;
   trashPhotos(folder: string, names: string[], keeper?: string): Promise<{ done: string[]; failed: Failure[] }>;
   changePhotos(folder: string, names: string[], change: PhotoChange): Promise<DetailsResult>;
   /** Renames a tag everywhere, joining it to one that is already called that. Null takes it off every photo. */

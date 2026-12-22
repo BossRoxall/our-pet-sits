@@ -2,6 +2,7 @@
 import type { Api, Entry, LoadResult, MediaItem, OwnedEntry } from '../../shared/types.ts';
 import { h, icon, note, problem } from '../core/dom.ts';
 import { app, go, indexOf } from '../core/state.ts';
+import { aboutPhoto } from './about-photo.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
 import { shareDialog } from './share-dialog.ts';
@@ -12,6 +13,11 @@ export const api = window.petsits as Api;
 export const own = (e: Entry) => e as OwnedEntry;
 
 let snapshot = '';
+let told = ''; // about files that couldn't be read
+/** The screen's own copy has just been brought up to date with the folder. */
+export const remember = () => {
+  snapshot = JSON.stringify([app.entries, app.pets]);
+};
 /** Takes in what is in the folder now, and redraws only if something changed. */
 export function accept(r: LoadResult | null) {
   if (!r) return;
@@ -19,10 +25,13 @@ export function accept(r: LoadResult | null) {
     snapshot = '';
     return welcome(r);
   }
-  const now = JSON.stringify(r.entries);
+  if (r.problems.join() !== told) note(r.problems[0] || '');
+  told = r.problems.join();
+  const now = JSON.stringify([r.entries, r.pets]);
   if (now === snapshot) return;
   snapshot = now;
   app.entries = r.entries;
+  app.pets = r.pets;
   if (app.view.id && indexOf(app.view.id) < 0)
     app.view = { ...app.view, id: null, page: app.view.page === 'story' ? app.view.from : app.view.page };
   app.render();
@@ -34,7 +43,7 @@ async function toggle(e: Entry, m: MediaItem) {
   await api.setSelected(own(e).folder!, m.name, on);
   m.selected = on;
   if (!on) m.from = 'All images';
-  snapshot = JSON.stringify(app.entries);
+  remember();
 }
 function selectButton(e: Entry, m: MediaItem, changed: () => void) {
   const b = h('button', {
@@ -93,6 +102,7 @@ export function startOwner() {
         ? [h('button', { class: 'btn small', onclick: () => duplicatesDialog(own(e)) }, 'Find duplicates')]
         : [],
     selectButton,
+    aboutPhoto,
     form: formPage,
     makeThumb,
   };

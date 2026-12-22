@@ -101,3 +101,65 @@ test('duplicates: the exact copy is ticked, the near one is not, and removing as
   await page.getByText('1 photo moved').waitFor();
   assert.deepEqual(fs.readdirSync(path.join(family.root, 'Trash')), ['2030-02-02 10.00.00 ONE copy.jpg']);
 });
+
+test('captions: typed one after another in the viewer, and kept as the photo’s description', async (t) => {
+  const r = await start(t);
+  const { page, button, family } = r;
+  const details = path.join(family.dir, 'Photo details.json');
+  await openStory(r);
+  await page.locator('.tile .open').first().click();
+  assert.ok(!fs.existsSync(details), 'looking writes nothing');
+  const box = page.getByLabel('Caption', { exact: true });
+  await page.keyboard.press('c');
+  await page.keyboard.type('Pip by the gate');
+  await page.keyboard.press('Enter');
+  await page.getByText('2 of 6').waitFor();
+  assert.equal(await box.inputValue(), '');
+  await page.keyboard.type('The same again');
+  await page.keyboard.press('Enter');
+  await page.getByText('3 of 6').waitFor();
+  const { photos } = JSON.parse(fs.readFileSync(details, 'utf8'));
+  assert.deepEqual(
+    Object.values(photos).map((p) => (p as { caption: string }).caption),
+    ['Pip by the gate', 'The same again'],
+  );
+  // Something typed and not saved is asked about, and Escape puts back what was there.
+  await page.keyboard.type('Half a thou');
+  await page.getByRole('button', { name: 'Next photo' }).click();
+  await page.getByRole('heading', { name: 'Save this caption first?' }).waitFor();
+  await button('Don’t save').click();
+  await page.getByText('4 of 6').waitFor();
+  await box.fill('Oops');
+  await page.keyboard.press('Escape');
+  assert.equal(await box.inputValue(), '');
+  await page.locator('.viewer .top').getByRole('button', { name: 'Close' }).click();
+  // In the gallery, as the photo's name, and in the slideshow.
+  await page.locator('.tile .caption', { hasText: 'Pip by the gate' }).waitFor();
+  await page.locator('.tile .caption', { hasText: 'The same again' }).waitFor();
+  await page.getByRole('button', { name: /^Open photo.*: Pip by the gate$/ }).waitFor();
+  assert.equal(await page.locator('.tile img').first().getAttribute('alt'), 'Pip by the gate');
+  await button('Slideshow').click();
+  await page.locator('.viewer.slides > .caption', { hasText: 'Pip by the gate' }).waitFor();
+});
+
+test('captions in the form go with Save, for photos here and for new ones', async (t) => {
+  const r = await start(t);
+  const { page, button, family } = r;
+  await openStory(r);
+  await button('Edit').click();
+  await page.locator('input[type=file]').setInputFiles(path.join(FIXTURES, 'picture-3.jpg'));
+  const boxes = page.getByPlaceholder('Caption');
+  await boxes.first().fill('A new one');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('The first of the old ones');
+  await page.keyboard.press('Enter');
+  assert.ok(await boxes.nth(2).evaluate((b) => b === document.activeElement));
+  const details = path.join(family.dir, 'Photo details.json');
+  assert.ok(!fs.existsSync(details), 'nothing is written before Save');
+  await button('Save').click();
+  await page.waitForSelector('main.story-page');
+  await page.locator('.tile .caption', { hasText: 'A new one' }).waitFor({ state: 'attached' });
+  await page.locator('.tile .caption', { hasText: 'The first of the old ones' }).waitFor({ state: 'attached' });
+  const { photos } = JSON.parse(fs.readFileSync(details, 'utf8'));
+  assert.equal(Object.keys(photos).length, 2);
+});

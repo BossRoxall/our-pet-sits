@@ -17,9 +17,13 @@ const near = new IntersectionObserver(
   { rootMargin: '900px', scrollMargin: '900px' } as IntersectionObserverInit,
 );
 
+/** Its caption is the best description there is. */
+export const altText = (e: Entry, m: MediaItem) =>
+  m.caption || `${m.kind === 'video' ? 'Video' : 'Photo'} from ${e.place}`;
+
 export function photo(e: Entry, m: MediaItem, alt?: string, now = false) {
   const img = h('img', {
-    alt: alt ?? `${m.kind === 'video' ? 'Video' : 'Photo'} from ${e.place}`,
+    alt: alt ?? altText(e, m),
     'data-src': app.thumbUrl(e, m),
     decoding: now ? 'sync' : 'async',
     draggable: 'false',
@@ -48,11 +52,12 @@ export function carousel(e: Entry, list: MediaItem[], open: (m: MediaItem) => vo
     },
   });
   const count = h('span', { class: 'count', 'aria-live': 'polite' });
+  const words = h('p', { class: 'caption', 'aria-hidden': 'true' }); // the photo's own name says it
   const move = (d: number) => {
     at = (at + d + list.length) % list.length;
     draw();
   };
-  const box = h('div', { class: 'carousel', role: 'group', 'aria-label': `Photos from ${e.place}` }, stage);
+  const box = h('div', { class: 'carousel', role: 'group', 'aria-label': `Photos from ${e.place}` }, stage, words);
   if (list.length > 1)
     box.append(
       iconButton('left', 'Previous photo', () => move(-1), { class: 'nudge left' }),
@@ -61,7 +66,10 @@ export function carousel(e: Entry, list: MediaItem[], open: (m: MediaItem) => vo
     );
   function draw() {
     stage.replaceChildren(photo(e, list[at], '', true)); // at once, or it would blink
-    stage.setAttribute('aria-label', `Open photo ${at + 1} of ${list.length}`);
+    const { caption } = list[at];
+    stage.setAttribute('aria-label', `Open photo ${at + 1} of ${list.length}${caption ? `: ${caption}` : ''}`);
+    words.textContent = caption || '';
+    words.hidden = !caption;
     count.textContent = `${at + 1} of ${list.length}`;
     const next = list[(at + 1) % list.length];
     if (list.length > 1) new Image().src = app.thumbUrl(e, next);

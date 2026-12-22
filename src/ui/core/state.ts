@@ -1,7 +1,7 @@
 // What the screens share: the entries, where we are, and the choices from Settings.
 import { readPrefs } from '../../shared/prefs.ts';
 import { MATCH, type Theme, themeFor } from '../../shared/themes.ts';
-import type { Entry, MediaItem, Prefs } from '../../shared/types.ts';
+import type { Entry, MediaItem, PetRecord, Prefs } from '../../shared/types.ts';
 
 export type Page = 'globe' | 'timeline' | 'story' | 'form';
 export interface View {
@@ -11,6 +11,13 @@ export interface View {
   from: 'globe' | 'timeline';
 }
 
+/** What goes under a photo that fills the window. */
+export interface About {
+  box: HTMLElement;
+  show(e: Entry, m: MediaItem): void;
+  /** Asks about anything typed and not saved. Answers false to stay. */
+  mayLeave(): Promise<boolean>;
+}
 /** Extra parts that only the family's own app has. A shared copy leaves this empty. */
 export interface Owner {
   bar(): Node[];
@@ -18,6 +25,8 @@ export interface Owner {
   storyTools(e: Entry): Node[];
   photoTools(e: Entry): Node[];
   selectButton(e: Entry, m: MediaItem, changed: () => void): HTMLButtonElement;
+  /** `next` goes to the next photo, and says whether there was one. */
+  aboutPhoto(next: () => boolean, changed: (m: MediaItem) => void): About;
   form(main: HTMLElement, e: Entry | null): () => void;
   /** Makes a missing small picture. */
   makeThumb(img: HTMLImageElement, e: Entry, m: MediaItem): void;
@@ -26,6 +35,7 @@ export interface Owner {
 export const app = {
   root: document.getElementById('app')!,
   entries: [] as Entry[],
+  pets: [] as PetRecord[],
   view: { page: 'globe', id: null, from: 'globe' } as View,
   prefs: readPrefs({}),
   owner: null as Owner | null,
@@ -33,6 +43,8 @@ export const app = {
   thumbUrl: (_e: Entry, _m: MediaItem): string => '',
   storePrefs: (_p: Prefs) => {},
   render: () => {},
+  /** Whether the page has something typed and not saved. */
+  unsaved: () => false,
   /** Called before leaving a page; answers false to stay. */
   mayLeave: async () => true,
 };
@@ -40,6 +52,7 @@ export const app = {
 export async function go(next: Partial<View>) {
   if (!(await app.mayLeave())) return;
   app.mayLeave = async () => true;
+  app.unsaved = () => false;
   app.view = { ...app.view, ...next };
   app.render();
 }
