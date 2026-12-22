@@ -279,11 +279,12 @@ function createWindow() {
   win.loadURL('petsits://app/index.html');
 }
 
-// Both keep memory down; docs/design.md has the measurements. Drawing the page
-// (the map still uses the graphics chip) in ordinary memory saves about 300 MB
-// of buffers, and the second makes the page's own code and data smaller.
+// These three keep memory down and only work well together; docs/design.md has the
+// measurements. The page is drawn in ordinary memory (the map still uses the graphics
+// chip), its code and data stay small, and Chromium keeps fewer decoded photos.
 app.commandLine.appendSwitch('disable-gpu-rasterization');
 app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
+app.commandLine.appendSwitch('enable-low-end-device-mode');
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
