@@ -1,0 +1,138 @@
+# Our Pet Sits
+
+A desktop app that shows years of pet sits on a globe and a timeline. It reads and saves an ordinary folder of stories, photos and one CSV file, so everything stays usable without the app. "Make a copy to share" writes a second, view-only version that opens in any web browser.
+
+It is built for a family. Large targets, plain words and never losing anything come before features.
+
+## Setup
+
+You need Node 26 (see `.nvmrc`).
+
+```bash
+npm ci
+node node_modules/electron/install.js
+npm start
+```
+
+npm does not run Electron's own download step, which is what the second line is for.
+
+By default the app opens `~/Documents/PetSits`. Never develop against a folder you care about. Make a copy and point the app at it, with its own settings:
+
+```bash
+cp -Rc ~/Documents/PetSits /tmp/PetSits
+npm run build
+PETSITS_DIR=/tmp/PetSits npx electron . --user-data-dir=/tmp/petsits-settings
+```
+
+| Command | What it does |
+| --- | --- |
+| `npm start` | builds and opens the app |
+| `npm test` | unit tests, on invented families in temporary folders |
+| `npm run test:e2e` | builds, then drives the real app, also on invented data |
+| `npm run lint`, `npm run format` | Biome |
+| `npm run typecheck` | TypeScript |
+| `npm run check` | all of the above |
+| `npm run package` | builds the app for this computer into `out/` |
+
+Set `PETSITS_APP` to a packaged app's program file to run the end-to-end tests against that. `PETSITS_BACKGROUND=1` opens the window without taking focus, and `PETSITS_SHARE_TO=<folder>` skips the save dialog when making a shared copy. Tests use both.
+
+## How it fits together
+
+```text
+src/main      Electron's main process: files, dialogs, the petsits:// protocol
+src/preload   the short list of things the window may ask for
+src/shared    rules with no browser or Electron in them; used by both sides
+src/ui/core   everything for looking: globe, timeline, stories, viewer, settings
+src/ui/owner  everything for changing: form, duplicates, selecting, sharing
+```
+
+There is no UI framework. `src/ui/core/dom.ts` has a small `h()` helper, and each page is a function that fills `<main>` and returns a function that tidies up.
+
+`src/ui/app.ts` is the family's app and loads `core` and `owner`. `src/ui/shared.ts` is the shared copy and loads only `core`. `scripts/build.mjs` fails if a file from `owner` ever reaches the shared bundle, so a shared copy contains no editing code to switch on. The data that goes with it is listed field by field in `src/shared/share-data.ts`.
+
+The globe is MapLibre GL JS. Pins, routes, labels and the vehicle are drawn on a canvas above it. The simple map is drawn from Natural Earth shapes inside the app and works offline. Street tiles come from OpenFreeMap and satellite tiles from EOX; if either stops answering, the simple map takes over. MapLibre's worker is bundled as text and started from a Blob, because browsers refuse to load a worker file from `file://`.
+
+iPhone HEIC photos are converted by libheif (WebAssembly) in a worker thread, and the JPEG is kept in the app's cache. The original is never changed.
+
+## The folder
+
+```text
+PetSits/
+  timeline.csv
+  places.json                       optional, see below
+  Backups/2030-02-01 10.15.00/      made by the app before each save
+  Timeline/
+    2030-02-01 to 2030-02-06 - England - Little Marrow/
+      Our story.txt
+      All images/
+      Selected images/              copies of the ones to share
+    2030-03-01 to 2030-03-09 - Between sits - North Coast/
+```
+
+`timeline.csv` has one row per entry: `Order, Type, Start, End, Place, Country, Pets, Host, Sit number, Has text, Notes, Folder`, then `Latitude, Longitude, Arrived by`, which the app adds at the end the first time it needs them. `Type` is `Sit`, `Between` or `Home`. `Arrived by` is `Car`, `Plane`, `Train`, `Ferry` or empty, and empty means the app guesses from the distance. Points are rounded to two decimal places, about a kilometre.
+
+Rules for saving, all in `src/main/save.ts` and `src/main/csv.ts`:
+
+- The file is written to a temporary name and moved into place, after the previous version is copied to `Backups`.
+- Only cells that changed are rewritten. The byte order mark, line endings, separators, column order and rows the app doesn't understand stay as they were.
+- If the row or the story changed on disk since the form opened, nothing is written and the person is shown both versions.
+- A new date or place renames the folder. If a later step fails, the rename is undone.
+- Photos leave by way of the Trash (Recycle Bin on Windows), after a question that names them.
+
+`places.json` maps place names to points: `{ "Little Marrow": [52.31, -0.62] }`. It exists for rows that have no Latitude and Longitude yet. Saving an entry copies its point into the row. To move all of them at once, close the app and run the first line below to see what would happen, then the second to do it:
+
+```bash
+node scripts/migrate-places.ts ~/Documents/PetSits
+node scripts/migrate-places.ts ~/Documents/PetSits --write
+```
+
+Nothing from this folder belongs in the repository. That includes real names and places in tests and screenshots.
+
+## Releasing
+
+1. Update `version` in `package.json` and add the changes to `CHANGELOG.md`.
+2. Run `npm run check`.
+3. Package. With no credentials this gives an app with an ad-hoc signature, which other Macs will refuse until someone approves it in Privacy & Security.
+4. Open the packaged app once on a copy of the folder.
+5. Tag the commit `v<version>`.
+
+```bash
+npm run package -- darwin-arm64 darwin-x64
+```
+
+### Signing and notarizing for the Mac
+
+This needs a paid Apple Developer account, once:
+
+1. In Xcode, Settings, Accounts, Manage Certificates, add a "Developer ID Application" certificate. `security find-identity -v -p codesigning` should then list it.
+2. Make an app-specific password at account.apple.com and save it in the keychain under a name of your choice. The command asks for the password; don't put it on the command line.
+
+```bash
+xcrun notarytool store-credentials our-pet-sits --apple-id <Apple ID> --team-id <team ID>
+```
+
+Then for each release:
+
+```bash
+MAC_SIGN_IDENTITY="Developer ID Application: <name> (<team ID>)" MAC_NOTARY_PROFILE=our-pet-sits npm run package -- darwin-arm64 darwin-x64
+```
+
+The script turns on the hardened runtime, sends the app to Apple, attaches the ticket and asks Gatekeeper whether it would open. On a build server, use `APPLE_API_KEY` (path to the `.p8` file), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` in place of the profile. No credential is ever read from, or written to, this folder.
+
+### Windows
+
+`npm run package -- win32-x64` builds from a Mac too. The result is unsigned, so SmartScreen warns about it, and it has not been tried on a Windows computer.
+
+## Measuring
+
+`scripts/perf.mjs` drives the app for about 15 minutes and prints CPU and memory across all its processes. Idle should be close to 0% CPU and memory should level off.
+
+```bash
+PETSITS_DIR=/tmp/PetSits PERF_PLACE="<a place with many photos>" node scripts/perf.mjs . /tmp/petsits-perf 10
+```
+
+## Credits
+
+Place names come from GeoNames (CC BY 4.0), coastlines from Natural Earth, US states from the Census Bureau. libheif is LGPL 3.0 and stays a separate, unmodified file. `dist/licences.txt` holds the full texts.
+
+This project has no licence of its own yet.
