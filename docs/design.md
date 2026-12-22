@@ -8,9 +8,9 @@ This page has the rules the app follows and the review they came from. When a sc
 
 ### Where things go
 
-- The app bar is the same on every page: the two views on the left, then Add new, Make a copy to share, Settings and the `?` button on the right. `?` is always last.
+- The app bar is the same on every page: the three views on the left (Globe, Timeline, Pets), then Add new, Make a copy to share, Make a book, Settings and the `?` button on the right. In a narrow window the two Make buttons say Share and Book, and keep their full names for screen readers. `?` is always last.
 - A page's own controls sit in one bar directly under the app bar. "Back" is always its first item, on the left. Previous and Next are always its last, on the right.
-- Nothing floats over the map except what acts on the map itself: zoom, kind of map, and the key to the dots.
+- Nothing floats over the map except what acts on the map itself: zoom, globe or flat, kind of map, and the key to the dots.
 - What belongs to photos sits beside the word Photos. What belongs to the whole entry sits beside its name.
 
 ### Buttons
@@ -31,6 +31,7 @@ This page has the rules the app follows and the review they came from. When a sc
 There are two kinds, both made in `src/ui/core/overlay.ts`. Nothing else may open over a page.
 
 - A dialog dims the page and is for a question or a task. A panel hangs from the button that opened it and is for a few choices that apply at once.
+- A panel lines up with the right edge of its button, and moves over when that would put it outside the window. A test checks every page at 1000 by 680 with the largest text.
 - Both have their title at the top left and a close button at the top right.
 - Both close with Escape and with a click outside, and give the focus back to where it was.
 - Closing is never the same as agreeing. Escape on a question means Cancel.
@@ -43,7 +44,29 @@ There are two kinds, both made in `src/ui/core/overlay.ts`. Nothing else may ope
 - More than three are a list that can be typed in, made in `src/ui/core/combo.ts`. It follows the ARIA combobox pattern. There are no `<select>` elements.
 - A click shows the whole list. Typing keeps what has those letters anywhere in it, so "25" leaves 2025. The first match is ready for Enter.
 - On leaving, what was typed is taken if it can only mean one thing. Otherwise the last choice comes back.
+- Where several can be chosen, each choice becomes a chip above the list and the list is empty again, ready for the next. A chip is a button that takes itself away.
 - Where any words will do (country, kind of pet, town), new ones are kept as typed.
+
+### Photos
+
+- Selecting is one click and never opens anything. Tags and pets for many photos at once are behind their own button, which turns the grid to marking until Done.
+- Captions, tags and pets are never asked for. A photo without them looks finished.
+- A caption is saved with Enter, which also goes to the next photo. It is what a screen reader says for the photo.
+- A photo is shown whole wherever it is the thing being looked at, and always in the book.
+
+### Pets
+
+- A pet is a record, never a name. The app may ask whether two are the same, and only a person can say so.
+- The question can be answered No for good, and a Yes can be taken back from the pet's page.
+
+### Searching
+
+- Typed words and clicked choices become the same chips, and one parser reads both.
+- What was found is always said in words above the list, with what was left out.
+
+### The map
+
+- Globe and flat are one map with one place in the middle. Changing the shape or the kind never moves it.
 
 ### Keys
 
@@ -129,16 +152,16 @@ Every screen of version 0.2 was gone through at 1360 × 850 and 900 × 620, in a
 
 Measured with `scripts/perf.mjs` over all of the app's processes, on an M4 Max with a Retina screen and a copy of a folder of about 500 photos. CPU is a percentage of one core.
 
-| | 0.1 | 0.2 | 0.3 |
-| --- | --- | --- | --- |
-| Idle on the globe | 249 MB, 1.6% | 481 MB, 0.1% | 342 MB, 0.1% |
-| Idle on the timeline | 292 MB, 0% | 461 MB, 0.4% | 267 MB, 0.2% |
-| Playing the journey | 470 MB, 24% | 992 MB, 22% | 876 MB, 25% |
-| Scrolling a sit of 250 photos, first time | 1259 MB, 77% | 1597 MB, 76% | 649 MB, 24% |
-| The same sit, left alone | 651 MB, 0% | 888 MB, 0.1% | 589 MB, 0% |
-| Six to ten minutes of journeys and scrolling, highest | 841 MB, 25% | 1152 MB, 22% | 1134 MB, 26% |
+| | 0.1 | 0.2 | 0.3 | 0.5 |
+| --- | --- | --- | --- | --- |
+| Idle on the globe | 249 MB, 1.6% | 481 MB, 0.1% | 342 MB, 0.1% | 420 MB, 0% |
+| Idle on the timeline | 292 MB, 0% | 461 MB, 0.4% | 267 MB, 0.2% | 272 MB, 0% |
+| Playing the journey | 470 MB, 24% | 992 MB, 22% | 876 MB, 25% | 897 MB, 31% |
+| Scrolling a sit of 250 photos, first time | 1259 MB, 77% | 1597 MB, 76% | 649 MB, 24% | 608 MB, 31% |
+| The same sit, left alone | 651 MB, 0% | 888 MB, 0.1% | 589 MB, 0% | 624 MB, 0% |
+| Six to ten minutes of journeys and scrolling, highest | 841 MB, 25% | 1152 MB, 22% | 1134 MB, 26% | 1031 MB, 32% |
 
-Three things were behind it:
+The three things that brought it down in 0.3 were:
 
 - Chromium's graphics process kept about 300 MB of buffers for drawing the page. The page is now drawn in ordinary memory, and the map still uses the graphics chip.
 - Small photos far from the screen were let go and loaded again. Each time, Chromium kept another decoded copy. They are now loaded once, and Chromium's low-memory mode limits how many stay decoded.
@@ -160,6 +183,10 @@ Gaps between frames in milliseconds, on a 120 Hz screen, where 8.3 is every fram
 
 The first flight waited for the finer coastline, which is now fetched in the first quiet moment. That uses about 80 MB earlier than before. The slideshow waited for each photo to be decoded after it was put on the page, and now it is decoded before.
 
+### Making small photos
+
+Chromium leaves `convertToBlob` on a page for idle moments, and gives up waiting after a second. With something moving on the page there are no idle moments, so every photo took 1,040 ms where it otherwise takes 8, and a book of 500 photos took over six minutes. It now happens in a worker (`src/ui/owner/jpeg-worker.ts`), where it takes 5 ms whatever the page is doing. Anything that turns a canvas into a file belongs there.
+
 ### Shared copies
 
 A page opened from the disk has no origin, so browsers treat it and its own worker as strangers. In 0.2 and 0.3 the worker was given the coastline as a `blob:` address, which Chrome and Safari both refuse, so the Simple map had no land in a shared copy. The shapes are now handed over whole. Electron allows such things for files, which is how it was missed: anything about a shared copy has to be tested in a real browser.
@@ -169,5 +196,5 @@ A page opened from the disk has no origin, so browsers treat it and its own work
 These are ideas. None is in the app.
 
 - Dates typed as words ("3 May 2022"), because the calendar field follows the computer's region and can show the month first.
-- Captions on photos.
-- Printing a story.
+- Printing one story by itself. The book can hold a single entry.
+- A separate cover file for a print service, with a spine.

@@ -1,6 +1,6 @@
 # Our Pet Sits
 
-A desktop app that shows years of pet sits on a globe and a timeline. It reads and saves an ordinary folder of stories, photos and one CSV file, so everything stays usable without the app. "Make a copy to share" writes a second, view-only version that opens in any web browser.
+A desktop app that shows years of pet sits on a globe and a timeline. It reads and saves an ordinary folder of stories, photos and one CSV file, so everything stays usable without the app. "Make a copy to share" writes a second, view-only version that opens in any web browser, and "Make a book" writes a PDF to print.
 
 It is built for a family. Large targets, plain words and never losing anything come before features.
 
@@ -34,7 +34,7 @@ PETSITS_DIR=/tmp/PetSits npx electron . --user-data-dir=/tmp/petsits-settings
 | `npm run check` | all of the above |
 | `npm run package` | builds the Mac app for this computer into `out/` |
 
-Set `PETSITS_APP` to a packaged app's program file to run the end-to-end tests against that. An Intel app on an Apple silicon Mac is slow to start, so give it longer with `PETSITS_WAIT=60` (seconds). `PETSITS_BACKGROUND=1` opens the window without taking focus, and `PETSITS_SHARE_TO=<folder>` skips the save dialog when making a shared copy. Tests use both.
+Set `PETSITS_APP` to a packaged app's program file to run the end-to-end tests against that. `PETSITS_WAIT=60` gives each step longer, in seconds. An Intel app emulated on an Apple silicon Mac takes about 20 seconds to open and most of a minute to change page, which is too slow for these tests, so test that one on a real Intel Mac. `PETSITS_BACKGROUND=1` opens the window without taking focus, `PETSITS_SHARE_TO=<folder>` skips the save dialog when making a shared copy, and `PETSITS_BOOK_TO=<file>` does the same for a book. Tests use all three.
 
 ## How it fits together
 
@@ -42,11 +42,11 @@ Set `PETSITS_APP` to a packaged app's program file to run the end-to-end tests a
 src/main      Electron's main process: files, dialogs, the petsits:// protocol
 src/preload   the short list of things the window may ask for
 src/shared    rules with no browser or Electron in them; used by both sides
-src/ui/core   everything for looking: globe, timeline, stories, viewer, settings
-src/ui/owner  everything for changing: form, duplicates, selecting, sharing
+src/ui/core   everything for looking: globe, timeline, pets, stories, viewer, settings
+src/ui/owner  everything for changing: form, captions, tags, duplicates, sharing, the book
 ```
 
-`docs/design.md` has the rules for buttons, panels, dialogs, keys and wording. Read it before adding a screen.
+`docs/design.md` has the rules for buttons, panels, dialogs, keys and wording. Read it before adding a screen. `docs/files.md` describes the two files that hold captions, tags and pets, and `docs/book.md` the printed book and what print services accept.
 
 There is no UI framework. `src/ui/core/dom.ts` has a small `h()` helper, and each page is a function that fills `<main>` and returns a function that tidies up.
 
@@ -62,10 +62,12 @@ iPhone HEIC photos are converted by libheif (WebAssembly) in a worker thread, an
 PetSits/
   timeline.csv
   places.json                       optional, see below
+  Pets.json                         made once someone says something about a pet
   Backups/2030-02-01 10.15.00/      made by the app before each save
   Timeline/
     2030-02-01 to 2030-02-06 - England - Little Marrow/
       Our story.txt
+      Photo details.json            captions, tags and pets, once there are any
       All images/
       Selected images/              copies of the ones to share
     2030-03-01 to 2030-03-09 - Between sits - North Coast/

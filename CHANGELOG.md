@@ -2,7 +2,32 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
-## 0.4.0 - Unreleased
+## 0.5.0 - Unreleased
+
+### Added
+
+- Captions for photos, typed under the photo or in the entry's form. Enter saves and goes to the next photo. They show wherever the photo does.
+- Tags and pets for photos, one at a time or many at once. Tags can be renamed, joined and deleted in one place.
+- A Pets page, with a card for every pet and a page with its sits, its photos and what the stories say about it.
+- The app asks whether pets with the same name in the same place are one pet. Nothing is joined until someone says so.
+- Filters for tags, pets, types of pet and countries. Each can be included or left out, and all or any of them can be asked for. What was found can be shown as entries or as photos.
+- Searches such as `dog or cat`, `tagged garden not in the USA` and `"exact words"`.
+- A flat map beside the globe, for every kind of map.
+- "Make a book": a PDF to print at home or send to a print service, with a cover, contents, maps, a chapter for each entry and pages about the pets.
+
+### Changed
+
+- Typing the name of a country finds the entries in it. Stories that only mention it are found with the name in quotation marks.
+- USA, US, United States and America mean the same in a search, and UK covers England, Scotland, Wales and Northern Ireland.
+- Shared copies include the captions, tags and pets of the photos in them.
+- In a narrow window "Make a copy to share" and "Make a book" are shortened to Share and Book.
+
+### Fixed
+
+- Making small photos could take a second each while anything on the page was moving. They are now made in the background, which also makes shared copies quicker.
+- With larger text in a small window, the Filters panel ran off the left edge.
+
+## 0.4.0 - 2026-12-22
 
 ### Added
 
