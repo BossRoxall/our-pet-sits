@@ -1,0 +1,97 @@
+// Runs the built app on an invented family in a temporary folder.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import type { TestContext } from 'node:test';
+import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { F1, makeFamily } from '../unit/family.ts';
+
+const project = path.join(import.meta.dirname, '..', '..');
+export const FIXTURES = path.join(project, 'test', 'fixtures');
+const electron = createRequire(import.meta.url)('electron') as unknown as string;
+/** Set PETSITS_APP to a packaged app's program file to test that instead. */
+const packaged = process.env.PETSITS_APP;
+
+export const F_USA = '2030-06-10 to 2030-06-20 - USA - Dusty Creek, Nevada';
+const PHOTOS = {
+  '2030-02-02 10.00.00 ONE.jpg': 'picture-1.jpg',
+  '2030-02-02 10.00.00 ONE copy.jpg': 'picture-1.jpg',
+  '2030-02-02 10.00.05 ONE again.jpg': 'picture-1-smaller.jpg',
+  '2030-02-03 09.15.00 TWO.jpg': 'picture-2.jpg',
+  '2030-02-04 17.30.00 PHONE.heic': 'picture-5.heic',
+  '2030-02-05 12.00.00 CLIP.mp4': 'clip.mp4',
+};
+
+export function makePictures() {
+  const f = makeFamily();
+  const all = path.join(f.dir, 'All images');
+  fs.rmSync(path.join(all, '2030-02-02 10.58.21 A.JPG'));
+  for (const [name, from] of Object.entries(PHOTOS)) fs.copyFileSync(path.join(FIXTURES, from), path.join(all, name));
+  const usa = path.join(f.timeline, F_USA);
+  fs.mkdirSync(path.join(usa, 'All images'), { recursive: true });
+  fs.copyFileSync(path.join(FIXTURES, 'picture-3.jpg'), path.join(usa, 'All images', '2030-06-11 08.00.00 DESERT.jpg'));
+  fs.writeFileSync(path.join(usa, 'Our story.txt'), 'Biscuit the tortoise walked very slowly.\r\n');
+  fs.appendFileSync(
+    path.join(f.root, 'timeline.csv'),
+    `4,Sit,2030-06-10,2030-06-20,"Dusty Creek, Nevada",USA,Tortoise (Biscuit),,2,Yes,,"${F_USA}"\r\n`,
+  );
+  fs.writeFileSync(
+    path.join(f.root, 'places.json'),
+    JSON.stringify({
+      'Little Marrow': [52.31, -0.62],
+      'North Coast, Denbury': [51.37, 1.1],
+      'Dusty Creek, Nevada': [39.51, -117.08],
+    }),
+  );
+  return { ...f, usa, all };
+}
+
+export interface Running {
+  app: ElectronApplication;
+  page: Page;
+  family: ReturnType<typeof makePictures>;
+  userData: string;
+  problems: string[];
+  button: (name: string | RegExp) => ReturnType<Page['getByRole']>;
+}
+export async function start(t: TestContext, env: Record<string, string> = {}): Promise<Running> {
+  const family = makePictures();
+  // Never the real folder: only ever one this test has just made.
+  assert.ok(family.root.startsWith(os.tmpdir()), 'tests must run in a temporary folder');
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-app-'));
+  const app = await _electron.launch({
+    executablePath: packaged || electron,
+    args: [...(packaged ? [] : [project]), `--user-data-dir=${userData}`],
+    env: { ...(process.env as Record<string, string>), PETSITS_DIR: family.root, PETSITS_BACKGROUND: '1', ...env },
+  });
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(8000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(String(e.stack || e)));
+  t.after(async () => {
+    await page.evaluate(() => window.petsits?.setUnsaved(false)).catch(() => {});
+    await app.close();
+    fs.rmSync(family.root, { recursive: true, force: true });
+    fs.rmSync(userData, { recursive: true, force: true });
+    assert.deepEqual(problems, [], 'nothing went wrong inside the page');
+  });
+  // The computer's own Trash is left alone: "deleted" files land in a folder here.
+  const trash = path.join(family.root, 'Trash');
+  fs.mkdirSync(trash);
+  await app.evaluate(({ shell }, dir) => {
+    shell.trashItem = async (file) => {
+      const { renameSync } = process.getBuiltinModule('node:fs');
+      renameSync(file, `${dir}/${file.split(/[\\/]/).pop()}`);
+    };
+  }, trash);
+  await page.waitForSelector('main.globe-page');
+  return { app, page, family, userData, problems, button: (name) => page.getByRole('button', { name }) };
+}
+export async function openStory(r: Running, place = 'Little Marrow') {
+  await r.page.getByRole('navigation').getByRole('button', { name: 'Timeline' }).click();
+  await r.page.locator('button.row', { hasText: place }).click();
+  await r.page.waitForSelector('main.story-page');
+}
+export { F1 };
