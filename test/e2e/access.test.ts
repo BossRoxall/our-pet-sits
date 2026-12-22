@@ -24,6 +24,7 @@ for (const [theme, spacing] of [
           spacing: room,
           journeySeconds: 5,
           mapType: 'simple',
+          mapShape: room === 'compact' ? 'flat' : 'globe',
           storyView: 'above',
           singleKeys: true,
         }),

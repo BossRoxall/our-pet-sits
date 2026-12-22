@@ -158,3 +158,35 @@ test('pages that were left are let go', async (t) => {
   const more = (await nodes()) - before;
   assert.ok(more < 100, `${more} elements were kept`);
 });
+
+test('the map can be flat: the place in the middle stays, and so does the choice', async (t) => {
+  const r = await start(t);
+  const { page, button } = r;
+  await button('Start at the first sit').click();
+  const canvas = page.locator('.maplibregl-canvas');
+  const box = (await canvas.boundingBox())!;
+  /** The pointer turns into a hand over a pin. */
+  const pinInTheMiddle = async () => {
+    for (let i = 0; i < 40; i++) {
+      await page.mouse.move(box.x + box.width / 2 + (i % 2), box.y + box.height / 2);
+      if ((await canvas.evaluate((el) => el.style.cursor)) === 'pointer') return true;
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
+  assert.ok(await pinInTheMiddle());
+  await page.waitForTimeout(1200); // the end of the flight there
+  for (const shape of ['Flat', 'Globe', 'Flat']) {
+    await page.getByRole('group', { name: 'Shape of the map' }).getByText(shape).click();
+    await page.locator(`.globe-wrap[data-shape="${shape.toLowerCase()}"]`).waitFor();
+    await page.waitForTimeout(200);
+    assert.ok(await pinInTheMiddle(), shape);
+  }
+  await page.reload();
+  await page.locator('.globe-wrap[data-shape="flat"]').waitFor();
+  // A journey still arrives.
+  await button('Start at the first sit').click();
+  await button('Play the journey').click();
+  await page.getByRole('button', { name: 'Next stop' }).click();
+  await page.locator('.card').getByText('by car').waitFor();
+});

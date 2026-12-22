@@ -7,6 +7,7 @@ import { useKeys } from './keys.ts';
 import { sitMap } from './map.ts';
 import { carousel } from './photos.ts';
 import { player } from './player.ts';
+import { MAP_SHAPES, MAP_TYPES } from './settings.ts';
 import { app, go, indexOf, onPrefs, setPrefs } from './state.ts';
 import { canOpen } from './story-page.ts';
 import { strip } from './strip.ts';
@@ -29,24 +30,25 @@ export function globePage(main: HTMLElement): () => void {
   const said = h('p', { class: 'sr', role: 'status' });
   const types = choice(
     'Map',
-    [
-      ['simple', 'Simple'],
-      ['street', 'Street'],
-      ['satellite', 'Satellite'],
-    ],
+    MAP_TYPES.map((x) => [...x]),
     app.prefs.mapType,
     (mapType) => setPrefs({ mapType }),
   );
-  types.classList.add('map-types');
+  const shapes = choice(
+    'Shape of the map',
+    MAP_SHAPES.map((x) => [...x]),
+    app.prefs.mapShape,
+    (mapShape) => setPrefs({ mapShape }),
+  );
   wrap.append(
-    types,
+    h('div', { class: 'map-types' }, shapes, types),
     message,
     h(
       'div',
       { class: 'zoom' },
       iconButton('plus', 'Zoom in', () => map.zoomBy(1), { class: '' }),
       iconButton('minus', 'Zoom out', () => map.zoomBy(-1), { class: '' }),
-      h('button', { class: 'world', 'data-tip': 'All of the globe', onclick: () => overview() }, 'All'),
+      h('button', { class: 'world', 'data-tip': 'All of the map', onclick: () => overview() }, 'All'),
     ),
     h(
       'div',
@@ -183,9 +185,11 @@ export function globePage(main: HTMLElement): () => void {
   document.addEventListener('visibilitychange', drawJourney);
   const unwatch = onPrefs(() => {
     drawJourney();
-    types
-      .querySelectorAll('button')
-      .forEach((b) => b.setAttribute('aria-pressed', String(b.textContent!.toLowerCase() === app.prefs.mapType)));
+    for (const b of [...shapes.children, ...types.children])
+      b.setAttribute(
+        'aria-pressed',
+        String([app.prefs.mapShape, app.prefs.mapType].some((x) => x === b.textContent!.toLowerCase())),
+      );
   });
 
   // ---------- the card ----------
@@ -321,7 +325,7 @@ export function globePage(main: HTMLElement): () => void {
             ? `From ${sits[0].place} in ${longMonth(sits[0].start)} to ${last.place} in ${longMonth(last.start)}, and the travels in between.`
             : `${last.place}, ${longMonth(last.start)}.`,
         ),
-        h('p', {}, 'Click a dot on the globe, or start at the beginning and follow along.'),
+        h('p', {}, 'Click a dot on the map, or start at the beginning and follow along.'),
         h(
           'div',
           {},
@@ -346,7 +350,7 @@ export function globePage(main: HTMLElement): () => void {
       },
       { keys: ['+', '='], says: 'Zoom in', run: () => map.zoomBy(1) },
       { keys: ['-'], says: 'Zoom out', run: () => map.zoomBy(-1) },
-      { keys: ['0'], says: 'Show all of the globe', run: overview },
+      { keys: ['0'], says: 'Show the whole map', run: overview },
     ],
     // The arrow keys move a map that has the focus, except during a journey.
     { first: (): boolean => playing },

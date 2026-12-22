@@ -7,6 +7,7 @@ const ALLOWED = {
   spacing: ['comfortable', 'compact'],
   journeySeconds: [10, 5, 30],
   mapType: ['simple', 'street', 'satellite'],
+  mapShape: ['globe', 'flat'],
   singleKeys: [true, false],
   storyView: ['above', 'side', 'gallery', 'reader'],
 } as const;

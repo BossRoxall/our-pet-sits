@@ -408,6 +408,15 @@ main.globe-page {
   position: absolute;
   right: 1.1rem;
   top: 1.1rem;
+  left: calc(2.2rem + var(--control));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+.map-types > * {
+  pointer-events: auto;
 }
 .map-note {
   position: absolute;

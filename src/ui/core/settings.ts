@@ -19,6 +19,10 @@ export const MAP_TYPES = [
   ['street', 'Street'],
   ['satellite', 'Satellite'],
 ] as const;
+export const MAP_SHAPES = [
+  ['globe', 'Globe'],
+  ['flat', 'Flat'],
+] as const;
 export const STORY_VIEWS = [
   ['above', 'Story, then photos'],
   ['side', 'Side by side'],
@@ -50,7 +54,7 @@ export function settingsDialog() {
       ),
     ),
   );
-  const row = (title: string, control: Node, hint?: string) =>
+  const row = (title: string, control: Node | Node[], hint?: string) =>
     h('section', {}, h('h3', {}, title), control, hint && h('p', { class: 'hint' }, hint));
   const parts = [
     row('Colours', themes),
@@ -96,12 +100,20 @@ export function settingsDialog() {
     ),
     row(
       'Map',
-      choice(
-        'Map',
-        MAP_TYPES.map((x) => [...x]),
-        p.mapType,
-        (mapType) => setPrefs({ mapType }),
-      ),
+      [
+        choice(
+          'Map',
+          MAP_TYPES.map((x) => [...x]),
+          p.mapType,
+          (mapType) => setPrefs({ mapType }),
+        ),
+        choice(
+          'Shape of the map',
+          MAP_SHAPES.map((x) => [...x]),
+          p.mapShape,
+          (mapShape) => setPrefs({ mapShape }),
+        ),
+      ],
       'Simple works without the internet. Street and Satellite come from OpenFreeMap and EOX, who can see which part of the map is on screen.',
     ),
     row(

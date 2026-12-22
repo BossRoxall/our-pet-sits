@@ -1,7 +1,7 @@
 // The globe. MapLibre draws the map; pins, routes, labels and the vehicle are
 // drawn on a canvas above it, so they look the same on every kind of map.
 import { geoDistance, geoInterpolate } from 'd3-geo';
-import { Map as LibreMap, setWorkerUrl } from 'maplibre-gl';
+import { Map as LibreMap, MercatorCoordinate, setWorkerUrl } from 'maplibre-gl';
 import workerText from 'maplibre-worker';
 import labels from '../../generated/labels.json';
 import { vehicle } from '../../shared/journey.ts';
@@ -68,6 +68,20 @@ export function makeMap(
   const settle = requestAnimationFrame(() => map.resize());
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
+  const flat = () => app.prefs.mapShape === 'flat';
+  const projection = () => ({ type: flat() ? 'mercator' : 'globe' }) as const;
+  /** The same map, so what is in the middle stays there at the same size. */
+  function bend() {
+    // Side by side copies of a flat world would have no pins on them.
+    map.setRenderWorldCopies(!flat());
+    box.dataset.shape = app.prefs.mapShape;
+    if (map.getProjection()?.type !== projection().type) map.setProjection(projection());
+  }
+  let ready = false; // a style that is still on its way can't be bent
+  map.on('style.load', () => {
+    ready = true;
+    bend();
+  });
   let type: MapType = 'simple';
   let shown = '';
   let turn = 0;
@@ -85,7 +99,8 @@ export function makeMap(
       type = want;
       box.dataset.map = type;
       map.setMaxZoom(ZOOM[type].max);
-      map.setStyle(style, { diff: false });
+      ready = false;
+      map.setStyle({ ...style, projection: projection() }, { diff: false });
       credit.replaceChildren(...credits(type));
       if (want !== 'simple' || wanted() === 'simple') notice('');
     } catch {
@@ -106,7 +121,10 @@ export function makeMap(
     notice(`The ${type} map stopped loading, so this is the simple one.`);
     use('simple');
   });
-  const again = () => use(wanted());
+  const again = () => {
+    if (ready) bend();
+    use(wanted());
+  };
   window.addEventListener('online', again);
   const stop = onPrefs(again);
   again();
@@ -169,6 +187,7 @@ class SitMap {
   /** While true the vehicle waits where it is. */
   held = false;
 
+  private unwatch = () => {};
   private pick: (indexes: number[]) => void;
   constructor(box: HTMLElement, pick: (indexes: number[]) => void, notice: (text: string) => void) {
     this.pick = pick;
@@ -189,11 +208,20 @@ class SitMap {
     });
     this.size();
     this.map.jumpTo({ center: [-55, 40], zoom: this.worldZoom() });
+    let shape = app.prefs.mapShape;
+    this.unwatch = onPrefs((p) => {
+      if (p.mapShape === shape) return;
+      shape = p.mapShape;
+      // Nothing in particular is being looked at, so all of the world should fit its new shape.
+      if (this.current < 0 && this.map.getZoom() < 2.6) this.map.jumpTo({ center: [-55, 40], zoom: this.worldZoom() });
+      this.touch();
+    });
     document.fonts.ready.then(() => this.touch());
   }
   destroy() {
     this.run++;
     cancelAnimationFrame(this.frame);
+    this.unwatch();
     this.made.remove();
   }
 
@@ -244,7 +272,8 @@ class SitMap {
     const line = geoInterpolate(from.p, to.p);
     const trip: Trip = { from, to, by: vehicle(from.e.at!, to.e.at!, to.e.arrived), line, done: 0, arrived: false };
     this.trip = trip;
-    await this.move(line(0.5), Math.min(town, this.zoomFor(from.p, to.p)), 1100);
+    const view = this.viewOf(from.p, to.p);
+    await this.move(view.center, Math.min(town, view.zoom), 1100);
     if (mine !== this.run) return false;
     const far = geoDistance(from.p, to.p);
     await this.animate(2400 + Math.min(1, far / 1.2) * 1800, (t) => {
@@ -321,12 +350,35 @@ class SitMap {
     }
     return lo;
   }
+  private get flat() {
+    return app.prefs.mapShape === 'flat';
+  }
+  /** How wide the whole flat world is, in pixels. */
+  private world(zoom = this.map.getZoom()) {
+    return 512 * 2 ** zoom;
+  }
   private worldZoom() {
+    if (this.flat) return Math.log2(Math.max(this.w, 320) / 512);
     const d = this.distance();
     const room = Math.min(this.w, this.h) * 0.45;
     return this.solve(40, (R) => (d * R) / Math.sqrt((R + d) ** 2 - R * R) < room);
   }
   /** The closest view that still holds both ends, with room for their labels. */
+  private viewOf(a: LngLat, b: LngLat): { center: LngLat; zoom: number } {
+    const line = geoInterpolate(a, b);
+    if (!this.flat) return { center: line(0.5), zoom: this.zoomFor(a, b) };
+    // The shortest way bends towards the pole on a flat map, so all of it has to fit.
+    const points = Array.from({ length: 17 }, (_, i) => MercatorCoordinate.fromLngLat(line(i / 16)));
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    const [west, east, north, south] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const { lng, lat } = new MercatorCoordinate((west + east) / 2, (north + south) / 2).toLngLat();
+    // A trip that leaves on one side and comes in on the other needs the whole width.
+    if (xs.some((x, i) => i && Math.abs(x - xs[i - 1]) > 0.5)) return { center: [0, lat], zoom: this.worldZoom() };
+    const across = Math.max(120, this.w - 260) / Math.max(1e-6, east - west);
+    const down = Math.max(90, this.h - 300) / Math.max(1e-6, south - north);
+    return { center: [lng, lat], zoom: Math.max(this.worldZoom(), Math.log2(Math.min(across, down) / 512)) };
+  }
   private zoomFor(a: LngLat, b: LngLat) {
     const mid = geoInterpolate(a, b)(0.5);
     const half = geoDistance(a, b) / 2;
@@ -344,7 +396,7 @@ class SitMap {
   private project(p: LngLat): [number, number] | null {
     const c = this.map.getCenter();
     const R = this.radius();
-    if (Math.cos(geoDistance([c.lng, c.lat], p)) < R / (R + this.distance())) return null; // behind the globe
+    if (!this.flat && Math.cos(geoDistance([c.lng, c.lat], p)) < R / (R + this.distance())) return null; // behind the globe
     const { x, y } = this.map.project(p);
     return [x, y];
   }
@@ -411,8 +463,13 @@ class SitMap {
     const { ctx } = this;
     const n = Math.max(2, Math.ceil(to * Math.min(60, 4 + far * 60)));
     let down = false;
+    let x = 0;
+    const half = this.flat ? this.world() / 2 : Infinity;
     for (let k = 0; k <= n; k++) {
       const p = this.project(line((k / n) * to));
+      // Off one edge of the flat map and in at the other.
+      if (p && Math.abs(p[0] - x) > half) down = false;
+      if (p) x = p[0];
       if (p) down ? ctx.lineTo(...p) : ctx.moveTo(...p);
       down = !!p;
     }

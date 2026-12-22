@@ -144,6 +144,7 @@ export interface Prefs {
   spacing: 'comfortable' | 'compact';
   journeySeconds: 5 | 10 | 30;
   mapType: MapType;
+  mapShape: 'globe' | 'flat';
   storyView: StoryView;
   /** Whether shortcuts of one character, such as ?, work. */
   singleKeys: boolean;

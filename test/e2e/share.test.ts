@@ -161,6 +161,9 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
     else if (to === 'Street') await covers(friend, '#12a4f6', 0.1, `street, coming from ${from}`);
     else assert.ok((await share(friend, '--land')) < 0.05, `satellite, coming from ${from}`);
   }
+  await kind('Flat');
+  await friend.locator('.globe-wrap[data-shape="flat"]').waitFor();
+  await covers(friend, '--land', 0.15, 'land on the flat map');
   online = false;
   await friend.getByRole('button', { name: 'Start at the first sit' }).click();
   await covers(friend, '--land', 0.2, 'land up close');
