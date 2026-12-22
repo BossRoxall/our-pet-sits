@@ -1304,6 +1304,20 @@ dialog progress {
   max-width: 80vw;
 }
 
+/* On a short window the name matters more than a tall photo. */
+@media (max-height: 760px) {
+  .card .carousel {
+    height: 9rem;
+  }
+}
+@media (max-height: 680px) {
+  .card .carousel {
+    height: 7rem;
+  }
+  .every {
+    display: none;
+  }
+}
 @media (max-width: 1180px) {
   .story-bar {
     justify-content: flex-start;

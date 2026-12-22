@@ -41,7 +41,12 @@ const FOV = 0.6435011087932844; // MapLibre's own, in radians
 const lngLat = ([lat, lng]: Point): LngLat => [lng, lat];
 
 /** Creates the map with its type, credits and fallback; the family's form uses this too. */
-export function makeMap(box: HTMLElement, options: { center: LngLat; zoom: number }, notice: (text: string) => void) {
+export function makeMap(
+  box: HTMLElement,
+  options: { center: LngLat; zoom: number },
+  notice: (text: string) => void,
+  wanted = () => app.prefs.mapType,
+) {
   const credit = h('p', { class: 'credit' });
   const holder = h('div', { class: 'map-holder' });
   box.prepend(holder, credit);
@@ -82,7 +87,7 @@ export function makeMap(box: HTMLElement, options: { center: LngLat; zoom: numbe
       map.setMaxZoom(ZOOM[type].max);
       map.setStyle(style, { diff: false });
       credit.replaceChildren(...credits(type));
-      if (want === 'simple' ? app.prefs.mapType === 'simple' : true) notice('');
+      if (want !== 'simple' || wanted() === 'simple') notice('');
     } catch {
       if (mine !== turn) return;
       notice(`The ${want} map can’t be reached, so this is the simple one. Check the internet connection.`);
@@ -98,7 +103,7 @@ export function makeMap(box: HTMLElement, options: { center: LngLat; zoom: numbe
     notice(`The ${type} map stopped loading, so this is the simple one.`);
     use('simple');
   });
-  const again = () => use(app.prefs.mapType);
+  const again = () => use(wanted());
   window.addEventListener('online', again);
   const stop = onPrefs(again);
   again();

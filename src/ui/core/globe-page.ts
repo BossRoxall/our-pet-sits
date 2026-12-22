@@ -287,7 +287,7 @@ export function globePage(main: HTMLElement): () => void {
           h(
             'button',
             { class: 'btn main read', onclick: () => go({ page: 'story', id: e.id, from: 'globe' }) },
-            'Read the story',
+            e.story ? 'Read the story' : e.media.length ? 'See the photos' : 'Open',
           ),
         arrow('Previous sit', step(at, -1, sit), 'left'),
         arrow('Next sit', step(at, 1, sit), 'right'),

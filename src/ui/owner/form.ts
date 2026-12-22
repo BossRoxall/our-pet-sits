@@ -866,9 +866,15 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       ),
     ),
   );
-  made = makeMap(mapBox, { center: point ? [point[1], point[0]] : [-55, 40], zoom: point ? 8 : 1 }, (t) => {
-    mapNote.textContent = t;
-  });
+  // Placing a pin needs roads and names around it, which the simple map doesn't have.
+  made = makeMap(
+    mapBox,
+    { center: point ? [point[1], point[0]] : [-55, 40], zoom: point ? 8 : 1 },
+    (t) => {
+      mapNote.textContent = t;
+    },
+    () => (app.prefs.mapType === 'satellite' ? 'satellite' : 'street'),
+  );
   made.map.on('click', (c) => {
     const at = c.lngLat.wrap();
     setPoint([at.lat, at.lng], false);
