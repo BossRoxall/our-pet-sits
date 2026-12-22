@@ -930,7 +930,7 @@ main.story-page.side {
   padding: 1.6rem 2rem 4rem;
   border-right: 1px solid var(--line);
 }
-.words .tools {
+.story-page .tools {
   margin: 0 0 1.5rem;
 }
 .side .photos {
