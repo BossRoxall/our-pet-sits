@@ -1,0 +1,144 @@
+// Talks to the helper that can see the Photos library (photos/helper.swift). One line of JSON each way.
+import { type ChildProcess, spawn } from 'node:child_process';
+import readline from 'node:readline';
+import type { Asset } from '../shared/photo-match.ts';
+
+export type May = 'yes' | 'some' | 'no' | 'restricted' | 'ask';
+/** An item as the helper describes it. `cloud` is the same on every Mac that shares the library. */
+export type Item = Asset & { cloud?: string; live?: boolean };
+/** Why something couldn't be had. The words for people are in the window. */
+export type Trouble = 'denied' | 'offline' | 'away' | 'gone' | 'drive' | 'disk' | 'cancelled' | 'failed';
+export class PhotosError extends Error {
+  readonly why: Trouble;
+  constructor(why: Trouble) {
+    super(`Photos: ${why}`);
+    this.why = why;
+  }
+}
+interface Answer {
+  n: number;
+  done?: boolean;
+  error?: Trouble;
+  part?: number;
+  items?: Item[];
+  of?: number;
+  may?: May;
+  ids?: Record<string, string>;
+  several?: string[];
+}
+interface Job {
+  ok(a: Answer): void;
+  no(e: Error): void;
+  heard?(a: Answer): void;
+  quiet: NodeJS.Timeout;
+}
+/** Nothing at all for this long means that something is stuck. */
+const QUIET = 60_000;
+
+export class Photos {
+  private helper: ChildProcess | null = null;
+  private jobs = new Map<number, Job>();
+  private last = 0;
+  private readonly command: string[];
+  private readonly quiet: number;
+  constructor(command: string[], quiet = QUIET) {
+    this.command = command;
+    this.quiet = quiet;
+  }
+
+  private start() {
+    if (this.helper) return this.helper;
+    const [file, ...args] = this.command;
+    const p = spawn(file, args, { stdio: ['pipe', 'pipe', 'ignore'] });
+    this.helper = p;
+    const over = () => {
+      if (this.helper !== p) return;
+      this.helper = null; // the next request starts another
+      for (const [n, job] of this.jobs) this.end(n, () => job.no(new PhotosError('failed')));
+    };
+    p.on('error', over);
+    p.on('close', over);
+    p.stdin!.on('error', () => {});
+    readline.createInterface({ input: p.stdout! }).on('line', (line) => {
+      let a: Answer;
+      try {
+        a = JSON.parse(line);
+      } catch {
+        return;
+      }
+      const job = this.jobs.get(a.n);
+      if (!job) return;
+      if (a.error) return this.end(a.n, () => job.no(new PhotosError(a.error!)));
+      job.quiet.refresh();
+      job.heard?.(a);
+      if (a.done) this.end(a.n, () => job.ok(a));
+    });
+    return p;
+  }
+  private end(n: number, then: () => void) {
+    clearTimeout(this.jobs.get(n)?.quiet);
+    this.jobs.delete(n);
+    then();
+  }
+  private ask(
+    request: Record<string, unknown>,
+    how: { heard?: Job['heard']; signal?: AbortSignal; patient?: boolean } = {},
+  ) {
+    if (how.signal?.aborted) return Promise.reject(new PhotosError('cancelled'));
+    const p = this.start();
+    const n = ++this.last;
+    return new Promise<Answer>((ok, no) => {
+      const stuck = () => {
+        this.send(p, { do: 'cancel', which: n, n: 0 });
+        this.end(n, () => no(new PhotosError('failed')));
+      };
+      const quiet = setTimeout(stuck, how.patient ? 2 ** 31 - 1 : this.quiet);
+      quiet.unref();
+      this.jobs.set(n, { ok, no, heard: how.heard, quiet });
+      how.signal?.addEventListener('abort', () => this.jobs.has(n) && this.send(p, { do: 'cancel', which: n, n: 0 }), {
+        once: true,
+      });
+      this.send(p, { ...request, n });
+    });
+  }
+  private send(p: ChildProcess, o: object) {
+    p.stdin!.write(`${JSON.stringify(o)}\n`);
+  }
+
+  async may(): Promise<May> {
+    return (await this.ask({ do: 'may' })).may!;
+  }
+  /** macOS puts its question on the screen, once. After that this only says what the answer was. */
+  async askToLook(): Promise<May> {
+    return (await this.ask({ do: 'ask' }, { patient: true })).may!;
+  }
+  /** Everything taken between two moments, in seconds since 1970. */
+  async list(from: number, until: number, heard?: (have: number, of: number) => void, signal?: AbortSignal) {
+    const items: Item[] = [];
+    await this.ask(
+      { do: 'list', from, until },
+      {
+        signal,
+        heard: (a) => {
+          items.push(...(a.items || []));
+          heard?.(items.length, a.of || 0);
+        },
+      },
+    );
+    return items;
+  }
+  /** What this Mac calls the items that every Mac calls `cloud`. */
+  async here(cloud: string[]) {
+    const { ids = {}, several = [] } = await this.ask({ do: 'here', cloud });
+    return { ids, several };
+  }
+  async small(id: string, edge: number, to: string, net: boolean, signal?: AbortSignal) {
+    await this.ask({ do: 'small', id, edge, to, net }, { signal });
+  }
+  async original(id: string, to: string, net: boolean, heard?: (part: number) => void, signal?: AbortSignal) {
+    await this.ask({ do: 'original', id, to, net }, { signal, heard: (a) => a.part !== undefined && heard?.(a.part) });
+  }
+  stop() {
+    this.helper?.stdin?.end();
+  }
+}
