@@ -1,0 +1,149 @@
+// Finds which item in a Photos library is which file of the family's. It only says "this one" when the
+// name, the time and the size agree and nothing else fits as well. Anything less is for a person to
+// look at. docs/photos-library.md describes the rules and why they are these.
+
+/** A photo or video of the family's, as its file told us. */
+export interface Wanted {
+  name: string;
+  kind: 'photo' | 'video';
+  /** Pixels, either way up. Left out where the file didn't say. */
+  size?: [number, number];
+  /** Where it was taken, if it said. */
+  at?: [number, number];
+}
+/** An item in the Photos library. */
+export interface Asset {
+  id: string;
+  /** The name it had when it came in, such as IMG_0041.HEIC. */
+  name: string;
+  kind: 'photo' | 'video';
+  /** Seconds since 1970, in universal time. */
+  taken: number | null;
+  size?: [number, number];
+  at?: [number, number];
+  edited?: boolean;
+}
+export type Why = 'two' | 'size' | 'name' | 'time';
+export interface Near {
+  id: string;
+  /** What doesn't agree. "two" is that more than one fits. */
+  why: Why;
+}
+export interface Matches {
+  sure: Map<string, string>;
+  /** Best first, and never more than six. */
+  near: Map<string, Near[]>;
+  none: string[];
+}
+
+const STAMP = /^(\d{4}-\d\d-\d\d) (\d\d)\.(\d\d)\.(\d\d) (.+)$/;
+/** The camera's own name: without the date in front, the ending, or the mark of a second copy or an edited one. */
+export function cameraStem(name: string) {
+  const own = STAMP.exec(name)?.[5] ?? name;
+  return own
+    .replace(/\.\w+$/, '')
+    .replace(/(?: \(\d+\)|_\d)$/, '')
+    .replace(/^IMG_E(?=\d)/i, 'IMG_')
+    .toLowerCase();
+}
+const ending = (name: string) => (/\.(\w+)$/.exec(name)?.[1] || '').toLowerCase().replace('jpeg', 'jpg');
+/** The time in the file's name, which is the time on the clock where it was taken. */
+export const clock = (name: string) => {
+  const t = STAMP.exec(name);
+  return t && Date.parse(`${t[1]}T${t[2]}:${t[3]}:${t[4]}Z`) / 1000;
+};
+const QUARTER = 900;
+/** Photos knows the moment and the file knows the clock, so they may differ by a time zone: whole quarter hours. */
+export function sameMoment(wall: number | null, taken: number | null) {
+  if (wall === null || taken === null) return false;
+  const apart = Math.abs(wall - taken);
+  const over = apart % QUARTER;
+  return apart <= 14 * 3600 + 2 && Math.min(over, QUARTER - over) <= 2;
+}
+/** true or false, or null where one of them didn't say. */
+function sameSize(a?: [number, number], b?: [number, number]) {
+  if (!a || !b) return null;
+  return Math.max(...a) === Math.max(...b) && Math.min(...a) === Math.min(...b);
+}
+/** Further apart than a town. */
+const farApart = (a?: [number, number], b?: [number, number]) =>
+  !!a && !!b && Math.hypot(a[0] - b[0], (a[1] - b[1]) * Math.cos((a[0] * Math.PI) / 180)) > 0.05;
+
+function group<T, K>(list: T[], key: (x: T) => K) {
+  const out = new Map<K, T[]>();
+  for (const x of list) {
+    const k = key(x);
+    const some = out.get(k);
+    if (some) some.push(x);
+    else out.set(k, [x]);
+  }
+  return out;
+}
+
+export function match(wanted: Wanted[], assets: Asset[]): Matches {
+  const byStem = group(assets, (a) => cameraStem(a.name));
+  // By the second within a quarter of an hour, which a time zone leaves alone.
+  const beat = (t: number) => ((Math.round(t) % QUARTER) + QUARTER) % QUARTER;
+  const byBeat = group(
+    assets.filter((a) => a.taken !== null),
+    (a) => beat(a.taken!),
+  );
+  const fits = new Map<string, Asset[]>();
+  const near = new Map<string, Near[]>();
+  const none: string[] = [];
+  for (const w of wanted) {
+    const wall = clock(w.name);
+    const named = (byStem.get(cameraStem(w.name)) || []).filter((a) => a.kind === w.kind);
+    const whole = named.filter(
+      (a) => sameMoment(wall, a.taken) && sameSize(w.size, a.size) === true && !farApart(w.at, a.at),
+    );
+    // The same picture saved as HEIC and as JPG: each file goes with the one like it.
+    const alike = whole.filter((a) => ending(a.name) === ending(w.name));
+    fits.set(w.name, alike.length ? alike : whole);
+
+    const maybe: Near[] = [];
+    const add = (some: Asset[], why: Why) => {
+      for (const a of some) if (!maybe.some((m) => m.id === a.id)) maybe.push({ id: a.id, why });
+    };
+    add(whole, 'two');
+    add(
+      named.filter((a) => sameMoment(wall, a.taken)),
+      'size',
+    );
+    if (wall !== null) {
+      const timed = [-2, -1, 0, 1, 2]
+        .flatMap((d) => byBeat.get(beat(wall + d)) || [])
+        .filter((a) => a.kind === w.kind && sameMoment(wall, a.taken) && sameSize(w.size, a.size) !== false);
+      // Without a name to go by, only ones from about the same hours.
+      add(timed, 'name');
+    }
+    add(
+      named.filter((a) => sameSize(w.size, a.size) === true && (wall === null || a.taken === null)),
+      'time',
+    );
+    near.set(w.name, maybe.slice(0, 6));
+  }
+
+  // One item for one file. If two files fit the same item, neither gets it.
+  const claims = new Map<string, number>();
+  for (const some of fits.values()) for (const a of some) claims.set(a.id, (claims.get(a.id) || 0) + 1);
+  const sure = new Map<string, string>();
+  for (const w of wanted) {
+    const some = fits.get(w.name)!;
+    if (some.length === 1 && claims.get(some[0].id) === 1) {
+      sure.set(w.name, some[0].id);
+      near.delete(w.name);
+    }
+  }
+  // What is spoken for isn't offered to others, unless it fits them just as well.
+  const taken = new Set(sure.values());
+  for (const [name, some] of near) {
+    const left = some.filter((n) => n.why === 'two' || !taken.has(n.id));
+    if (left.length) near.set(name, left);
+    else {
+      near.delete(name);
+      none.push(name);
+    }
+  }
+  return { sure, near, none };
+}
