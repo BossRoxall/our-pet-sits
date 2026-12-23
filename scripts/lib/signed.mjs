@@ -34,6 +34,8 @@ export function lookAtSignatures(app) {
     if (!/^Timestamp=/m.test(text)) wrong.push(`${name}: no secure timestamp`);
     if (!/flags=0x\w+\([^)]*runtime/.test(text)) wrong.push(`${name}: not hardened`);
     const { text: may } = say('--display', '--entitlements', '-', '--xml', file);
+    if (path.basename(file) === 'photos-helper' && !may.includes('personal-information.photos-library'))
+      wrong.push(`${name}: may not ask for Photos`);
     if (/get-task-allow|disable-library-validation|allow-dyld|disable-executable-page/.test(may))
       wrong.push(`${name}: may do more than it should`);
   }

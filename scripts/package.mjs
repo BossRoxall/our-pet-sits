@@ -19,6 +19,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { packager } from '@electron/packager';
 import { makeDmg } from './lib/dmg.mjs';
+import { HELPER, makePhotosHelper, WHY } from './lib/photos-helper.mjs';
 import { lookAtSignatures } from './lib/signed.mjs';
 
 process.chdir(path.join(import.meta.dirname, '..'));
@@ -56,6 +57,7 @@ function notarize(file, to = file) {
 for (const target of targets) {
   const [platform, arch] = target.split('-');
   if (platform !== 'darwin') throw new Error(`Only Mac builds are set up, not ${target}.`);
+  const photosHelper = makePhotosHelper(arch, id);
   const [dir] = await packager({
     dir: '.',
     out: how.out,
@@ -63,6 +65,7 @@ for (const target of targets) {
     platform,
     arch,
     asar: true,
+    extraResource: photosHelper,
     prune: false,
     // Everything the app needs is in dist/.
     ignore: (file) => file !== '' && !/^\/(dist($|\/)|package\.json$)/.test(file),
@@ -70,6 +73,7 @@ for (const target of targets) {
     appBundleId: id,
     appCategoryType: 'public.app-category.lifestyle',
     extendInfo: {
+      NSPhotoLibraryUsageDescription: WHY,
       NSDocumentsFolderUsageDescription: 'Our Pet Sits reads and saves the stories and photos in your PetSits folder.',
       NSDesktopFolderUsageDescription: 'Our Pet Sits can save an offline copy on your Desktop.',
       NSDownloadsFolderUsageDescription: 'Our Pet Sits can add photos you choose from your Downloads.',
@@ -81,6 +85,7 @@ for (const target of targets) {
           optionsForFile: (file) => ({
             hardenedRuntime: true,
             ...(file.endsWith(`${productName}.app`) && { entitlements: 'build/entitlements.plist' }),
+            ...(path.basename(file) === HELPER && { entitlements: 'build/entitlements.photos.plist' }),
             ...(file.endsWith('(Plugin).app') && { entitlements: 'build/entitlements.helper.plist' }),
           }),
         }

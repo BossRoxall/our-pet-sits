@@ -25,3 +25,4 @@ places.json
 
 # where this copy's releases go, written by "npm run updates:setup"
 .release.json
+dist-photos/

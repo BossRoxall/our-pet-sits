@@ -305,8 +305,11 @@ const photosApp = () => {
 };
 async function photosState(ask = false): Promise<PhotosState> {
   const photos = fromPhotos.photos;
-  const may = photos && (await (ask ? photos.askToLook() : photos.may()).catch(() => null));
-  return { may, light: await isLight(lib()), ...(await connect.linkCounts(lib())) };
+  const [light, counts] = [await isLight(lib()), await connect.linkCounts(lib())];
+  // A full folder has no use for Photos, so there it isn't even asked whether it may look.
+  const may =
+    photos && (light || counts.all) ? await (ask ? photos.askToLook() : photos.may()).catch(() => null) : null;
+  return { may, light, ...counts };
 }
 ipcMain.handle('photos-state', () => photosState());
 ipcMain.handle('photos-ask', () => photosState(true));

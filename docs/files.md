@@ -1,8 +1,8 @@
 # The family's files
 
-Everything the app knows is in the PetSits folder, in files that other programs can open. This page describes the marks for what is private, and the two files that hold what people say about their photos. Neither file exists until someone saves something that belongs in it.
+Everything the app knows is in the PetSits folder, in files that other programs can open. This page describes the marks for what is private, and the files that hold what is known about their photos. None of them exists until someone saves something that belongs in it.
 
-Both are JSON, in UTF-8, indented so that a person can read them. The app keeps anything in them that it doesn't recognise, so a file can go back and forth between an older version and a newer one. A file that can't be read is reported and left alone.
+All are JSON, in UTF-8, indented so that a person can read them. The app keeps anything in them that it doesn't recognise, so a file can go back and forth between an older version and a newer one. A file that can't be read is reported and left alone.
 
 ## Just for us
 
@@ -81,3 +81,7 @@ The Pets column of `timeline.csv` still says which pets were at a sit. Each pet 
 ## Backups
 
 Before the app changes either file it puts a copy in `Backups`. Small changes tend to come in a row, so a file is copied once in any ten minutes of changes and not at every one.
+
+## Photos library.json
+
+In an entry's folder, when some of its photos are in the Photos library of a Mac and have no file here. It lists them under the names their files had, so `Photo details.json` works for them as for any other photo. A light folder has them, and `Light folder.json` beside `timeline.csv` marks it as one. [photos-library.md](photos-library.md) describes both.

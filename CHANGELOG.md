@@ -2,6 +2,15 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- Make a light folder, in Settings: a copy of the PetSits folder for a Mac that has the same photos in its Photos app. It has the stories, captions, tags, pets and selected photos, and small pictures of all the others.
+- Connect to Photos, in Settings, for a light folder. The app finds the photos in Photos by name, time and size. Where it isn't sure it shows the likely ones side by side, and someone chooses.
+- A photo that is only in Photos opens at full size from there, or from iCloud. If it can't be had, its small picture is shown and the app says why. Selecting one brings the original into the folder.
+- Find in Photos, on the Edit page of an entry: the photos taken on those days, with the ones near the place first.
+- The app only looks in Photos. It has nothing that could add, change or delete anything there.
+- For the developer: building the app now needs Xcode's command line tools. See docs/photos-library.md.
+
 ## 0.8.1
 
 - Uses less memory with a large library. A story that was closed while its small pictures were still being made used to stay in memory, sometimes many at once.
