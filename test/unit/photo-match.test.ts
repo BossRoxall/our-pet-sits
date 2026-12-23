@@ -44,7 +44,7 @@ test('anything less is for a person', () => {
   // The camera started again at 0001, years later or the same afternoon.
   assert.equal(one(want(W), item('a', 'IMG_0041.HEIC', '2033-02-04T17:31:00')), 'none');
   assert.equal(one(want(W), item('a', 'IMG_0041.HEIC', '2030-02-04T18:07:00')), 'none');
-  // Cropped in Photos.
+  // Another size, and Photos says nobody edited it.
   assert.equal(one(want(W), item('a', 'IMG_0041.HEIC', '2030-02-04T17:31:00', { size: [2000, 1500] })), 'size a');
   // A size nobody knows isn't an agreement.
   assert.equal(one(want(W, { size: undefined }), item('a', 'IMG_0041.HEIC', '2030-02-04T17:31:00')), 'size a');
@@ -57,6 +57,49 @@ test('anything less is for a person', () => {
   );
   // A video is never a photo.
   assert.equal(one(want(W), item('a', 'IMG_0041.MOV', '2030-02-04T17:31:00')), 'none');
+});
+
+test('an edited photo is known by the size it has now, or had, or by its name and time alone', () => {
+  const small: [number, number] = [2000, 1500];
+  const cropped = (more: Partial<Asset> = {}) =>
+    item('a', 'IMG_0041.HEIC', '2030-02-04T17:31:00', { size: small, before: [4032, 3024], edited: true, ...more });
+  assert.equal(one(want(W, { size: small }), cropped()), 'a');
+  assert.equal(one(want(W), cropped()), 'a'); // the file is from before the crop
+  assert.equal(one(want(W, { size: [3000, 3000] }), cropped()), 'a'); // cropped again since then
+  // The edited one came as a JPG, from a camera that says JPEG or HEIC.
+  assert.equal(one(want('2030-02-04 17.31.00 IMG_0041.JPG', { size: small }), cropped()), 'a');
+  assert.equal(one(want('2030-02-04 17.31.00 IMG_0041.JPEG'), item('a', 'IMG_0041.JPG', '2030-02-05T01:31:00')), 'a');
+  // Still not without the time, and not from another place.
+  assert.equal(one(want(W, { size: [3000, 3000] }), cropped({ taken: at('2030-02-04T18:07:00') })), 'none');
+  assert.equal(one(want(W, { size: small, at: [51.5, 0] }), cropped({ at: [36.1, -115.1] })), 'size a');
+  // Two of that name and time, and the size says neither.
+  assert.equal(
+    one(want(W, { size: [3000, 3000] }), cropped(), item('b', 'IMG_0041.HEIC', '2030-02-04T17:31:00')),
+    'size a,size b',
+  );
+});
+
+test('a photo and its cropped copy each find their own', () => {
+  const copy = W.replace('.HEIC', ' (2).HEIC');
+  const items = [
+    item('crop', 'IMG_0041.HEIC', '2030-02-04T17:31:00', { size: [2000, 1500], before: [4032, 3024], edited: true }),
+    item('whole', 'IMG_0041.HEIC', '2030-02-04T17:31:00'),
+  ];
+  const m = match([want(W), want(copy, { size: [2000, 1500] })], items);
+  assert.equal(m.sure.get(W), 'whole');
+  assert.equal(m.sure.get(copy), 'crop');
+});
+
+test('marks and odd characters in a name make no difference, unless they tell two apart', () => {
+  const t = '2030-02-04T17:31:00';
+  assert.equal(one(want(W.replace('.HEIC', ' (2).HEIC')), item('a', 'IMG_0041.HEIC', t)), 'a');
+  // Photos has "(1)" in its own name for it, and the download added another.
+  assert.equal(one(want(W.replace('.HEIC', ' (1) (2).HEIC')), item('a', 'IMG_0041 (1).HEIC', t)), 'a');
+  assert.equal(one(want('2030-02-04 17.31.00 Cafe\u0301_ 5_31.JPG'), item('a', 'Caf\u00e9: 5/31.JPG', t)), 'a');
+  const second = W.replace('.HEIC', ' (1).HEIC');
+  const m = match([want(W), want(second)], [item('b', 'IMG_0041 (1).HEIC', t), item('a', 'IMG_0041.HEIC', t)]);
+  assert.equal(m.sure.get(W), 'a');
+  assert.equal(m.sure.get(second), 'b');
 });
 
 test('two that fit are both shown and neither is chosen', () => {

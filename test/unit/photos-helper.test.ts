@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { FromPhotos } from '../../src/main/from-photos.ts';
+import type * as L from '../../src/main/library.ts';
 import { Photos } from '../../src/main/photos.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
@@ -44,6 +46,40 @@ test('the helper lists, finds and hands over, many at once', async (t) => {
   assert.deepEqual(heard, [200, 400, 410, 410]);
   assert.deepEqual(ids, { 'all-3': 'here-3' });
   assert.equal(fs.readFileSync(to, 'utf8'), 'a picture');
+});
+
+test('a whole library is looked up in lots', async (t) => {
+  const { photos, dir } = library(t);
+  const { ids } = await photos.here(Array.from({ length: 1200 }, (_, i) => `all-${i}`));
+  assert.equal(Object.keys(ids).length, 450);
+  assert.equal(fs.readFileSync(path.join(dir, 'asked.txt'), 'utf8').trim().split('\n').length, 3);
+});
+
+test('a HEIC in Photos that has the name of a JPG here is handed over as a JPG', async (t) => {
+  const { photos, dir } = library(t);
+  fs.copyFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'picture-5.heic'), path.join(dir, 'one.jpg'));
+  photos.stop();
+  const entry = path.join(dir, 'lib', 'Timeline', 'x');
+  fs.mkdirSync(entry, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'lib', 'timeline.csv'), 'Order\r\n');
+  fs.writeFileSync(
+    path.join(entry, 'Photos library.json'),
+    JSON.stringify({ photos: { 'a.JPG': { cloud: 'all-1' }, 'a.HEIC': { cloud: 'all-2' } } }),
+  );
+  let made = 0;
+  const from = new FromPhotos([process.execPath, FAKE, dir], path.join(dir, 'cache'), undefined, async (heic, to) => {
+    made++;
+    assert.match(heic, /\.heic$/);
+    fs.writeFileSync(to, 'a jpeg');
+  });
+  t.after(() => from.photos!.stop());
+  const lib: L.Library = { root: path.join(dir, 'lib'), timeline: path.join(dir, 'lib', 'Timeline') };
+  const jpg = await from.original(lib, 'x', 'a.JPG');
+  assert.equal(fs.readFileSync(jpg, 'utf8'), 'a jpeg');
+  assert.match(jpg, /\.jpg$/);
+  assert.match(await from.original(lib, 'x', 'a.HEIC'), /\.heic$/);
+  assert.equal(made, 1);
+  assert.equal(fs.readdirSync(path.join(dir, 'cache')).length, 2); // nothing left over
 });
 
 test('every way it can go wrong has a name', async (t) => {

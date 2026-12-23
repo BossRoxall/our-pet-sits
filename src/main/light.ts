@@ -20,6 +20,15 @@ interface How {
   signal?: AbortSignal;
 }
 const round = (n: number) => Math.round(n * 100) / 100;
+/** Whether the program with that number has ended. */
+const gone = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+};
 const inside = (a: string, b: string) => !path.relative(b, a).startsWith('..') && !path.isAbsolute(path.relative(b, a));
 
 /** What a light folder would have in it, and about how large it would be. */
@@ -66,6 +75,15 @@ export async function makeLight(library: L.Library, to: string, { small, heard, 
   const without: string[] = [];
   let done = 0;
   try {
+    // What was left when the app or the Mac went off half way. The name says that it's from here.
+    const left = `.${path.basename(to)}.`;
+    for (const name of await fsp.readdir(path.dirname(to)))
+      if (
+        name.startsWith(left) &&
+        /^\d+-\d{13}\.tmp$/.test(name.slice(left.length)) &&
+        gone(Number.parseInt(name.slice(left.length), 10))
+      )
+        await fsp.rm(path.join(path.dirname(to), name), { recursive: true, force: true });
     await fsp.mkdir(making);
     const list = L.csvPath(library);
     // Only files that are known: other things may be kept in the folder that shouldn't travel.

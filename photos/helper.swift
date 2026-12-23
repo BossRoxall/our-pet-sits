@@ -94,8 +94,10 @@ func list(_ n: Int, _ from: Double, _ to: Double) {
           // Apple says this is never missing, and it sometimes is.
           let name: String? = r.originalFilename
           if let name { x["name"] = name }
-          // The size before any cropping, which is the size of the file the family has.
-          if r.pixelWidth > 0 { x["size"] = [r.pixelWidth, r.pixelHeight] }
+          // Before any cropping. The family's files are the edited ones, and may be older than the last edit.
+          if r.pixelWidth > 0 && (r.pixelWidth != a.pixelWidth || r.pixelHeight != a.pixelHeight) {
+            x["before"] = [r.pixelWidth, r.pixelHeight]
+          }
         }
         if let d = a.creationDate { x["taken"] = d.timeIntervalSince1970 }
         if let l = a.location { x["at"] = [l.coordinate.latitude, l.coordinate.longitude] }
@@ -190,7 +192,7 @@ func answer(_ line: String) {
   case "list": slow.async { list(n, q["from"] as? Double ?? 0, q["until"] as? Double ?? 0) }
   case "here": slow.async { here(n, q["cloud"] as? [String] ?? []) }
   case "small": small(n, id, q["edge"] as? Double ?? 560, to, net)
-  case "original": original(n, id, to, net, q["edited"] as? Bool ?? false)
+  case "original": original(n, id, to, net, q["edited"] as? Bool ?? true)
   default: say(["n": n, "error": "unknown"])
   }
 }

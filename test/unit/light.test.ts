@@ -98,6 +98,15 @@ test('stopping, or a place that is taken, leaves nothing behind', async (t) => {
   await assert.rejects(makeLight(f.library, path.join(f.root, 'New'), { small: async () => small }), /outside/);
 });
 
+test('what was left when the Mac went off half way is cleared up, and nothing else', async (t) => {
+  const { f, home, small, to } = await family(t);
+  // No program has a number this high. This one is still running.
+  const names = ['.PetSits.99999999-1900000000000.tmp', `.PetSits.${process.pid}-1900000000000.tmp`, '.PetSits.mine'];
+  for (const n of names) fs.mkdirSync(path.join(home, n));
+  await makeLight(f.library, to, { small: async () => small });
+  assert.deepEqual(fs.readdirSync(home).sort(), [...names.slice(1), 'PetSits', 'small.jpg'].sort());
+});
+
 test('files say how large they are, videos too', async () => {
   assert.deepEqual((await facts(path.join(FIXTURES, 'clip.mp4'))).size?.length, 2);
   assert.ok((await facts(path.join(FIXTURES, 'picture-1.jpg'))).size);

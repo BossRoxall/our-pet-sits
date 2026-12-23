@@ -130,7 +130,14 @@ export class Photos {
   }
   /** What this Mac calls the items that every Mac calls `cloud`. */
   async here(cloud: string[]) {
-    const { ids = {}, several = [] } = await this.ask({ do: 'here', cloud });
+    const ids: Record<string, string> = {};
+    const several: string[] = [];
+    // Apple says this is slow, and a whole library in one go could look as if it were stuck.
+    for (let at = 0; at < cloud.length; at += 500) {
+      const some = await this.ask({ do: 'here', cloud: cloud.slice(at, at + 500) });
+      Object.assign(ids, some.ids);
+      several.push(...(some.several || []));
+    }
     return { ids, several };
   }
   async small(id: string, edge: number, to: string, net: boolean, signal?: AbortSignal) {

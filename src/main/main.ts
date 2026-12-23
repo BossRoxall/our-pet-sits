@@ -137,9 +137,14 @@ const helper = app.isPackaged
     ? (JSON.parse(process.env.PETSITS_PHOTOS) as string[])
     : null;
 let brought = 0;
-const fromPhotos = new FromPhotos(helper, path.join(app.getPath('userData'), 'photos'), () => {
-  if (++brought % 50 === 0) tidyUp();
-});
+const fromPhotos = new FromPhotos(
+  helper,
+  path.join(app.getPath('userData'), 'photos'),
+  () => {
+    if (++brought % 50 === 0) tidyUp();
+  },
+  heicToJpeg,
+);
 /** The file itself, or a JPEG made from it if it's a HEIC. */
 async function viewable(file: string) {
   if (!/\.hei[cf]$/i.test(file)) return file;

@@ -19,7 +19,9 @@ export interface Asset {
   kind: 'photo' | 'video';
   /** Seconds since 1970, in universal time. */
   taken: number | null;
+  /** As it looks now, and as the camera made it if that was another size. */
   size?: [number, number];
+  before?: [number, number];
   at?: [number, number];
   edited?: boolean;
 }
@@ -37,15 +39,19 @@ export interface Matches {
 }
 
 const STAMP = /^(\d{4}-\d\d-\d\d) (\d\d)\.(\d\d)\.(\d\d) (.+)$/;
-/** The camera's own name: without the date in front, the ending, or the mark of a second copy or an edited one. */
+/** What Photos calls it, as a file's name could have it. */
+const plain = (name: string) =>
+  name
+    .replace(/^IMG_E(?=\d)/i, 'IMG_')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}.]+/gu, '-');
+/** The camera's own name: without the date in front, the ending, or the marks of a second copy or an edited one. */
 export function cameraStem(name = '') {
   const own = STAMP.exec(name)?.[5] ?? name;
-  return own
-    .replace(/\.\w+$/, '')
-    .replace(/(?: \(\d+\)|_\d)$/, '')
-    .replace(/^IMG_E(?=\d)/i, 'IMG_')
-    .toLowerCase();
+  return plain(own.replace(/\.\w+$/, '').replace(/(?: \(\d+\)|_\d)+$/, ''));
 }
+const stemAsIs = (name = '') => plain((STAMP.exec(name)?.[5] ?? name).replace(/\.\w+$/, ''));
 const ending = (name = '') => (/\.(\w+)$/.exec(name)?.[1] || '').toLowerCase().replace('jpeg', 'jpg');
 /** The time in the file's name, which is the time on the clock where it was taken. */
 export const clock = (name: string) => {
@@ -94,33 +100,44 @@ export function match(wanted: Wanted[], assets: Asset[]): Matches {
   for (const w of wanted) {
     const wall = clock(w.name);
     const named = (byStem.get(cameraStem(w.name)) || []).filter((a) => a.kind === w.kind);
-    const whole = named.filter(
-      (a) => sameMoment(wall, a.taken) && sameSize(w.size, a.size) === true && !farApart(w.at, a.at),
-    );
-    // The same picture saved as HEIC and as JPG: each file goes with the one like it.
-    const alike = whole.filter((a) => ending(a.name) === ending(w.name));
-    fits.set(w.name, alike.length ? alike : whole);
+    const then = named.filter((a) => sameMoment(wall, a.taken));
+    const could = then.filter((a) => !farApart(w.at, a.at));
+    // The family's files are the edited ones, so how it looks now comes before how it was.
+    let whole = could.filter((a) => sameSize(w.size, a.size));
+    if (!whole.length) whole = could.filter((a) => sameSize(w.size, a.before));
+    // Edited again since then, perhaps. With nothing else of that name and time it can only be this one.
+    if (!whole.length && w.size && then.length === 1) whole = could.filter((a) => a.edited);
+    // Two copies, or one picture saved as HEIC and as JPG: each file goes with the one like it.
+    let best = whole;
+    for (const like of [
+      (a: Asset) => stemAsIs(a.name) === stemAsIs(w.name),
+      (a: Asset) => ending(a.name) === ending(w.name),
+    ])
+      if (best.length > 1 && best.some(like)) best = best.filter(like);
+    fits.set(w.name, best);
 
     const maybe: Near[] = [];
     const add = (some: Asset[], why: Why) => {
       for (const a of some) if (!maybe.some((m) => m.id === a.id)) maybe.push({ id: a.id, why });
     };
     add(whole, 'two');
-    add(
-      named.filter((a) => sameMoment(wall, a.taken)),
-      'size',
-    );
+    add(then, 'size');
     if (wall !== null) {
       const timed = [-2, -1, 0, 1, 2]
         .flatMap((d) => byBeat.get(beat(wall + d)) || [])
         .filter(
-          (a) => a.kind === w.kind && sameMoment(wall, a.taken) && (!w.size || sameSize(w.size, a.size) === true),
+          (a) =>
+            a.kind === w.kind &&
+            sameMoment(wall, a.taken) &&
+            (!w.size || sameSize(w.size, a.size) || sameSize(w.size, a.before)),
         );
       // Among hundreds of photos some have the same second by chance, so the size has to agree.
       add(timed, 'name');
     }
     add(
-      named.filter((a) => sameSize(w.size, a.size) === true && (wall === null || a.taken === null)),
+      named.filter(
+        (a) => (sameSize(w.size, a.size) || sameSize(w.size, a.before)) && (wall === null || a.taken === null),
+      ),
       'time',
     );
     near.set(w.name, maybe.slice(0, 6));

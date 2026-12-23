@@ -6,18 +6,35 @@ import * as L from './library.ts';
 import { readLinks, smallOf } from './links.ts';
 import { Photos, PhotosError, type Trouble } from './photos.ts';
 
+async function isHeic(file: string) {
+  const h = await fsp.open(file);
+  try {
+    const { buffer } = await h.read(Buffer.alloc(12), 0, 12, 0);
+    return /^ftyp(hei|hev|mif|msf)/.test(buffer.toString('latin1', 4, 12));
+  } finally {
+    await h.close();
+  }
+}
+
 export class FromPhotos {
   readonly photos: Photos | null;
   private readonly cache: string;
   private readonly fetched: () => void;
+  private readonly toJpeg: (from: string, to: string) => Promise<void>;
   /** What this Mac calls the ones that were looked up. */
   private local = new Map<string, string>();
   private coming = new Map<string, Promise<string>>();
   private troubles = new Map<string, Trouble | 'unmatched'>();
-  constructor(command: string[] | null, cache: string, fetched = () => {}) {
+  constructor(
+    command: string[] | null,
+    cache: string,
+    fetched = () => {},
+    toJpeg: (from: string, to: string) => Promise<void> = (from, to) => fsp.copyFile(from, to),
+  ) {
     this.photos = command && new Photos(command);
     this.cache = cache;
     this.fetched = fetched;
+    this.toJpeg = toJpeg;
   }
 
   why(folder: string, name: string) {
@@ -39,14 +56,27 @@ export class FromPhotos {
     return { id, cloud };
   }
 
-  /** The original, from this app's cache or from Photos. */
+  /** The full photo as it looks in Photos, with any edits, from this app's cache or from there. */
   async original(library: L.Library, folder: string, name: string): Promise<string> {
     const dir = L.entryDir(library, folder);
     return this.get(folder, name, 'full', async () => {
       const found = await this.idOf(dir, name);
       if (!found) return null;
-      const out = this.place(found.cloud, 'full', path.extname(name));
-      if (!(await L.exists(out))) await this.fetch(out, (to) => this.photos!.original(found.id, to, true));
+      const out = this.place(found.cloud, 'edited', path.extname(name));
+      if (!(await L.exists(out)))
+        await this.fetch(out, async (to) => {
+          await this.photos!.original(found.id, to, true);
+          // A file that came as a JPG may be a HEIC in Photos, which the window can't show under that name.
+          if (/\.jpe?g$/i.test(name) && (await isHeic(to))) {
+            const heic = `${to}.heic`;
+            await fsp.rename(to, heic);
+            try {
+              await this.toJpeg(heic, to);
+            } finally {
+              await fsp.rm(heic, { force: true });
+            }
+          }
+        });
       return out;
     });
   }
