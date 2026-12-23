@@ -30,6 +30,7 @@ import { writeSafely } from './safely.ts';
 import * as save from './save.ts';
 import * as settings from './settings.ts';
 import * as share from './share.ts';
+import { LIMITS, tidy } from './tidy-cache.ts';
 import { offerToMove, startUpdates } from './updates.ts';
 
 const BACKGROUND = settings.trial || process.env.PETSITS_BACKGROUND;
@@ -118,6 +119,11 @@ async function cached(kind: 'thumbs' | 'converted', file: string) {
   return path.join(app.getPath('userData'), kind, `${key}.jpg`);
 }
 const converting = new Map<string, Promise<void>>();
+let converted = 0;
+const tidyUp = () => {
+  for (const [kind, most] of Object.entries(LIMITS))
+    tidy(path.join(app.getPath('userData'), kind), most).catch((e) => console.info('tidying:', e.message));
+};
 /** The file itself, or a JPEG made from it if it's a HEIC. */
 async function viewable(file: string) {
   if (!/\.hei[cf]$/i.test(file)) return file;
@@ -125,9 +131,15 @@ async function viewable(file: string) {
   if (await L.exists(out)) return out;
   if (!converting.has(out)) {
     const work = async () => {
-      const jpeg = await heicToJpeg(await fsp.readFile(file));
       await fsp.mkdir(path.dirname(out), { recursive: true });
-      await writeSafely(out, jpeg);
+      const making = `${out}.${crypto.randomUUID()}.tmp`;
+      try {
+        await heicToJpeg(file, making);
+        await fsp.rename(making, out);
+      } finally {
+        await fsp.rm(making, { force: true });
+      }
+      if (++converted % 200 === 0) tidyUp();
     };
     converting.set(
       out,
@@ -291,7 +303,7 @@ ipcMain.handle('share-start', async () => {
 });
 ipcMain.handle('share-photo', (_e, name: string, bytes: Uint8Array) => share.addPhoto(name, bytes));
 ipcMain.handle('share-video', (_e, name: string, folder: string, sub: string, original: string) =>
-  share.addVideo(name, L.mediaPath(lib(), folder, sub, original)),
+  share.addVideo(name, L.mediaPath(lib(), folder, sub, original), path.join(app.getPath('temp'), 'our-pet-sits')),
 );
 ipcMain.handle('share-finish', async (_e, data: ShareData) => {
   const page = await share.finish(path.join(DIST, 'shared'), data);
@@ -299,7 +311,7 @@ ipcMain.handle('share-finish', async (_e, data: ShareData) => {
 });
 ipcMain.handle('share-cancel', share.cancel);
 
-ipcMain.handle('photo-sizes', (_e, folder: string) => save.photoSizes(lib(), folder, viewable));
+ipcMain.handle('photo-sizes', (_e, folder: string) => save.photoSizes(lib(), folder));
 ipcMain.handle('book-start', async (_e, title: string, bleed: number) => {
   let to = process.env.PETSITS_BOOK_TO;
   if (!to) {
@@ -451,6 +463,7 @@ else {
   });
   app.whenReady().then(async () => {
     if (await offerToMove()) return;
+    setTimeout(tidyUp, 120_000);
     protocol.handle('petsits', handle);
     // OpenFreeMap asks apps to say which app they are.
     session.defaultSession.webRequest.onBeforeSendHeaders(

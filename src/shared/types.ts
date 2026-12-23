@@ -35,6 +35,8 @@ export interface MediaItem extends PhotoDetails {
   time: string | null;
   selected: boolean;
   from: MediaFolder;
+  /** The second or two of video that a phone saved with a Live Photo. It isn't listed by itself. */
+  clip?: string;
   /** Only in a shared copy: names of the copied files. */
   file?: string;
   thumb?: string;

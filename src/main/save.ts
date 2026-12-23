@@ -293,10 +293,30 @@ function jpegSize(buf: Buffer): { w: number; h: number } | null {
   return null;
 }
 
+/** The size of a HEIC as it is shown. It is saved in tiles, so the largest size in there is the whole photo. */
+function heicSize(buf: Buffer): { w: number; h: number } | null {
+  let best: { w: number; h: number } | null = null;
+  const head = buf.subarray(0, 512 * 1024);
+  if (head.toString('latin1', 4, 8) !== 'ftyp') return null;
+  for (let p = head.indexOf('ispe'); p > 0 && p + 16 <= head.length; p = head.indexOf('ispe', p + 4)) {
+    const size = { w: head.readUInt32BE(p + 8), h: head.readUInt32BE(p + 12) };
+    if (!best || size.w * size.h > best.w * best.h) best = size;
+  }
+  const turn = head.indexOf('irot');
+  return best && turn > 0 && head[turn + 4] & 1 ? { w: best.h, h: best.w } : best;
+}
+const pixels = async (file: string) => {
+  if (/\.jpe?g$/i.test(file)) return jpegSize(await headAndTail(file));
+  return /\.hei[cf]$/i.test(file) ? heicSize(await headAndTail(file)) : null;
+};
+
 /** The "date taken" tag, or the plain date tag if there isn't one. */
 function exifTaken(buf: Buffer): string {
-  const base = buf.indexOf('Exif\0\0', 0, 'latin1') + 6;
-  if (base < 6) return '';
+  // A HEIC has the same word earlier on as well, in its list of contents.
+  let base = 0;
+  for (let p = buf.indexOf('Exif\0\0', 0, 'latin1'); p >= 0 && !base; p = buf.indexOf('Exif\0\0', p + 6, 'latin1'))
+    if (/^(II|MM)$/.test(buf.toString('latin1', p + 6, p + 8))) base = p + 6;
+  if (!base) return '';
   const little = buf.toString('latin1', base, base + 2) === 'II';
   const u16 = (p: number) => (little ? buf.readUInt16LE(base + p) : buf.readUInt16BE(base + p));
   const u32 = (p: number) => (little ? buf.readUInt32LE(base + p) : buf.readUInt32BE(base + p));
@@ -394,6 +414,7 @@ async function trashAll(
 ) {
   const done: string[] = [],
     failed: Failure[] = [];
+  const before = await L.readMedia(L.entryDir(library, folder));
   for (const name of names) {
     try {
       if (keeper === name) throw new Error('This is the one to keep.');
@@ -409,19 +430,24 @@ async function trashAll(
       failed.push({ name, why: (e as Error).message });
     }
   }
+  // The moving part of a Live Photo goes with the last picture it belongs to.
+  const left = before.filter((m) => !done.includes(m.name));
+  for (const clip of new Set(before.filter((m) => done.includes(m.name) && m.clip).map((m) => m.clip!)))
+    if (!left.some((m) => m.clip === clip || m.name === clip))
+      await trash(L.mediaPath(library, folder, L.ALL, clip)).catch((e: Error) =>
+        failed.push({ name: clip, why: e.message }),
+      );
   return { done, failed };
 }
 
 /** Sizes, and groups of files whose contents are exactly the same. */
 /** How many pixels each photo has, where that can be read without opening it. */
-export async function photoSizes(library: Library, folder: string, seen: (file: string) => Promise<string>) {
+export async function photoSizes(library: Library, folder: string) {
   const dir = L.entryDir(library, folder);
   const sizes: Record<string, { w: number; h: number }> = {};
   for (const n of await fsp.readdir(path.join(dir, L.SELECTED)).catch((): string[] => [])) {
     if (L.mediaKind(n) !== 'photo') continue;
-    const size = await seen(path.join(dir, L.SELECTED, n))
-      .then(async (f) => jpegSize(await headAndTail(f)))
-      .catch(() => null);
+    const size = await pixels(path.join(dir, L.SELECTED, n)).catch(() => null);
     if (size) sizes[n] = size;
   }
   return sizes;
@@ -437,7 +463,7 @@ export async function compareFiles(library: Library, folder: string): Promise<Co
   for (const [name, file] of Object.entries(where)) {
     const { size } = await fsp.stat(file);
     info[name] = { size };
-    if (/\.jpe?g$/i.test(name)) Object.assign(info[name], jpegSize(await headAndTail(file)));
+    Object.assign(info[name], await pixels(file).catch(() => null));
     bySize.set(size, [...(bySize.get(size) || []), name]);
   }
   const exact: string[][] = [];

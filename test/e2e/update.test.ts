@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { UpdateState } from '../../src/shared/updates.ts';
-import { F1, faults, type Running, start } from './app.ts';
+import { F1, faults, openStory, type Running, start } from './app.ts';
 
 const say = (r: Running, s: UpdateState) =>
   r.app.evaluate(({ BrowserWindow }, state) => BrowserWindow.getAllWindows()[0].webContents.send('update', state), s);
@@ -19,8 +19,8 @@ test('a new version waits for a quiet moment, and Later means later', async (t) 
   assert.deepEqual(await faults(r.page), []);
 
   // Someone starts to write: it goes away, and comes back when they are done.
-  await r.page.evaluate((f) => (location.hash = `#/story/${encodeURIComponent(f)}`), F1);
-  await r.button(/^Edit/).first().click();
+  await openStory(r);
+  await r.button('Edit').click();
   await r.page.locator('form').waitFor();
   await notice(r).waitFor({ state: 'detached' });
   await r.page.waitForTimeout(2500);

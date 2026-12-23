@@ -108,11 +108,45 @@ async function listMedia(dir: string) {
   }
 }
 
+const STAMP = /^(\d{4}-\d\d-\d\d) (\d\d)\.(\d\d)\.(\d\d) /;
+/** A name only a phone's camera gives: a photo and a video that share one are a Live Photo. */
+const CAMERA = /^(?:IMG|MVIMG|PXL)_?[\w-]*\d{3}[\w-]*$/i;
+const cameraName = (name: string) => {
+  const stem = name.replace(STAMP, '').replace(/\.\w+$/, '');
+  return CAMERA.test(stem) ? stem.toLowerCase() : null;
+};
+const seconds = (name: string) => {
+  const t = STAMP.exec(name);
+  return t && Date.parse(`${t[1]}T${t[2]}:${t[3]}:${t[4]}Z`) / 1000;
+};
+/** Taken together. The two can be written in different time zones, so whole half hours between them don't count. */
+function together(a: string, b: string): boolean {
+  const [x, y] = [seconds(a), seconds(b)];
+  if (x === null || y === null) return x === y;
+  const apart = Math.abs(x - y);
+  const over = apart % 1800;
+  return apart <= 26 * 3600 && Math.min(over, 1800 - over) <= 5;
+}
+/** Puts the moving part of each Live Photo with its picture. One that someone selected stays a video of its own. */
+export function joinLive(list: MediaItem[]): MediaItem[] {
+  const photos = new Map<string, MediaItem[]>();
+  for (const m of list) {
+    const c = m.kind === 'photo' && cameraName(m.name);
+    if (c) photos.set(c, [...(photos.get(c) || []), m]);
+  }
+  return list.filter((m) => {
+    if (m.kind !== 'video' || m.selected) return true;
+    const own = photos.get(cameraName(m.name) || '')?.filter((p) => together(p.name, m.name));
+    for (const p of own || []) p.clip = m.name;
+    return !own?.length;
+  });
+}
+
 export async function readMedia(dir: string): Promise<MediaItem[]> {
   const [all, selected] = await Promise.all([listMedia(path.join(dir, ALL)), listMedia(path.join(dir, SELECTED))]);
   const chosen = new Set(selected);
   const inAll = new Set(all);
-  return [...all, ...selected.filter((n) => !inAll.has(n))].sort().map((name) => {
+  const list = [...all, ...selected.filter((n) => !inAll.has(n))].sort().map((name): MediaItem => {
     const t = /^(\d{4}-\d\d-\d\d) (\d\d)\.(\d\d)\.\d\d /.exec(name);
     return {
       name,
@@ -123,6 +157,7 @@ export async function readMedia(dir: string): Promise<MediaItem[]> {
       from: inAll.has(name) ? ALL : SELECTED,
     };
   });
+  return joinLive(list);
 }
 
 const petsText = (raw: string) => (/^(none|house only)/i.test(raw) ? 'House only, no pets' : raw);

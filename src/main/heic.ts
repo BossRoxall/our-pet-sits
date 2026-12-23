@@ -1,5 +1,8 @@
 // Browsers can't show iPhone HEIC photos. They are converted to JPEG in the app's
 // own cache the first time they are needed; the photo in the folder is never changed.
+// macOS does it, quickly and with the right colours. libheif is there for when it can't.
+import { execFile } from 'node:child_process';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { nativeImage } from 'electron';
@@ -37,7 +40,22 @@ function start() {
   return w;
 }
 
-export async function heicToJpeg(data: Uint8Array): Promise<Buffer> {
+const SIPS = '/usr/bin/sips'; // part of macOS
+const run = (args: string[]) =>
+  new Promise<void>((ok, no) => {
+    execFile(SIPS, args, { timeout: 60_000 }, (e) => (e ? no(e) : ok()));
+  });
+/** Makes a JPEG of a HEIC at `to`, which is somewhere of the app's own. */
+export async function heicToJpeg(from: string, to: string): Promise<void> {
+  try {
+    if (process.platform !== 'darwin') throw new Error('not a Mac');
+    await run(['-s', 'format', 'jpeg', '-s', 'formatOptions', '88', from, '--out', to]);
+    if (!(await fsp.stat(to)).size) throw new Error('nothing was made');
+  } catch {
+    await fsp.writeFile(to, await decode(await fsp.readFile(from)));
+  }
+}
+async function decode(data: Uint8Array): Promise<Buffer> {
   clearTimeout(quiet);
   worker ||= start();
   const id = ++n;
