@@ -64,6 +64,14 @@ export class FromPhotos {
     });
   }
 
+  /** A small picture of anything in the library, for choosing between likely ones. */
+  async smallById(id: string, edge: number) {
+    if (!this.photos) throw new PhotosError('failed');
+    const out = this.place(id, `here-${edge}`, '.jpg');
+    if (!(await L.exists(out))) await this.fetch(out, (to) => this.photos!.small(id, edge, to, true));
+    return out;
+  }
+
   private place(cloud: string, what: string, ext: string) {
     const key = crypto.createHash('sha1').update(`${cloud}|${what}`).digest('hex');
     return path.join(this.cache, key + ext.toLowerCase());

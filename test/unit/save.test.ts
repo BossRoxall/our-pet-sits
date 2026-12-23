@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { parse, serialize } from '../../src/main/csv.ts';
+import { takenAt } from '../../src/main/facts.ts';
 import { readLibrary } from '../../src/main/library.ts';
 import { writeSafely } from '../../src/main/safely.ts';
-import { addPhotos, compareFiles, removeEntry, saveEntry, takenAt, trashPhotos } from '../../src/main/save.ts';
+import { addPhotos, compareFiles, removeEntry, saveEntry, trashPhotos } from '../../src/main/save.ts';
 import type { OwnedEntry, SaveResult } from '../../src/shared/types.ts';
 import { CSV, F1, F2, makeFamily } from './family.ts';
 

@@ -11,6 +11,9 @@ import { follow, identify } from '../shared/who.ts';
 import * as C from './csv.ts';
 import * as D from './details.ts';
 import { LINKS, type Linked, PHOTOS, readLinks } from './links.ts';
+import { exists } from './safely.ts';
+
+export { exists };
 
 export interface Library {
   root: string;
@@ -72,11 +75,6 @@ export const mediaKind = (name: string) => {
   const ext = path.extname(name).toLowerCase();
   return PHOTO_EXT.has(ext) ? 'photo' : VIDEO_EXT.has(ext) ? 'video' : null;
 };
-export const exists = (p: string) =>
-  fsp.access(p).then(
-    () => true,
-    () => false,
-  );
 export const hash = (buf: Uint8Array) => crypto.createHash('sha1').update(buf).digest('hex');
 
 /** Where the list lives: inside Timeline if someone put it there, else beside it. */

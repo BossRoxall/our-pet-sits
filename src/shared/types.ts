@@ -43,6 +43,48 @@ export interface MediaItem extends PhotoDetails {
   thumb?: string;
 }
 
+export interface LightDone {
+  photos: number;
+  selected: number;
+  /** How many have no small picture, because nothing could be made of the file. */
+  without: number;
+}
+export interface PhotosState {
+  /** Null where the app can't reach Photos at all, as on Windows. */
+  may: 'yes' | 'some' | 'no' | 'restricted' | 'ask' | null;
+  light: boolean;
+  /** Photos that are only known by name, and how many of them have been found in Photos. */
+  all: number;
+  found: number;
+}
+/** One that wasn't sure, and what it might be. */
+export interface NearPhoto {
+  folder: string;
+  name: string;
+  like: {
+    id: string;
+    cloud: string;
+    name: string;
+    taken: number | null;
+    size?: [number, number];
+    why: 'two' | 'size' | 'name' | 'time';
+  }[];
+}
+export interface MatchResult {
+  found: number;
+  near: NearPhoto[];
+  none: number;
+}
+export interface Suggested {
+  id: string;
+  cloud: string;
+  name: string;
+  kind: 'photo' | 'video';
+  size?: [number, number];
+  at?: [number, number];
+  /** Taken near the entry's place. Null if either doesn't say where it is. */
+  near: boolean | null;
+}
 export type PhotoTrouble =
   | 'denied'
   | 'offline'
@@ -196,6 +238,21 @@ export interface Api {
   chooseFolder(): Promise<LoadResult | null>;
   getPrefs(): Promise<Partial<Prefs>>;
   setPrefs(prefs: Prefs): Promise<void>;
+  photosState(): Promise<PhotosState>;
+  /** macOS asks its question, the first time. */
+  photosAsk(): Promise<PhotosState>;
+  photosSettings(): Promise<void>;
+  /** Looks for everything that hasn't been found, or for `only` so many. Null if it was stopped. */
+  photosMatch(only?: number): Promise<MatchResult | null>;
+  photosDecide(folder: string, name: string, cloud: string | null): Promise<void>;
+  photosSuggest(folder: string): Promise<Suggested[]>;
+  photosAdd(folder: string, some: Suggested[]): Promise<string[]>;
+  lightPlan(): Promise<{ photos: number; selected: number; bytes: number }>;
+  /** Asks where. Null if they changed their mind, then or later. */
+  lightMake(): Promise<LightDone | null>;
+  /** Stops making a light folder, or looking for photos. */
+  photosStop(): Promise<void>;
+  onPhotosProgress(fn: (done: number, of: number) => void): void;
   /** Why a photo that is kept in Photos couldn't be had, or null. */
   photoTrouble(folder: string, name: string): Promise<PhotoTrouble | null>;
   setSelected(folder: string, name: string, on: boolean): Promise<void>;

@@ -16,6 +16,20 @@ const api: Api = {
   getPrefs: call('get-prefs'),
   setPrefs: call('set-prefs'),
   photoTrouble: call('photo-trouble'),
+  photosState: call('photos-state'),
+  photosAsk: call('photos-ask'),
+  photosSettings: call('photos-settings'),
+  photosMatch: call('photos-match'),
+  photosDecide: call('photos-decide'),
+  photosSuggest: call('photos-suggest'),
+  photosAdd: call('photos-add'),
+  lightPlan: call('light-plan'),
+  lightMake: call('light-make'),
+  photosStop: call('photos-stop'),
+  onPhotosProgress: (fn) => {
+    ipcRenderer.removeAllListeners('photos-progress');
+    ipcRenderer.on('photos-progress', (_e, done: number, of: number) => fn(done, of));
+  },
   setSelected: call('set-selected'),
   saveThumb: call('save-thumb'),
   showFolder: call('show-folder'),

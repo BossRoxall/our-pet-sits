@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { takenAt } from '../../src/main/facts.ts';
 import { ALL, readMedia, SELECTED } from '../../src/main/library.ts';
-import { compareFiles, photoSizes, takenAt, trashPhotos } from '../../src/main/save.ts';
+import { compareFiles, photoSizes, trashPhotos } from '../../src/main/save.ts';
 import { tidy } from '../../src/main/tidy-cache.ts';
 import { F1, makeFamily } from './family.ts';
 

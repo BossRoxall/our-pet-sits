@@ -1,6 +1,5 @@
 // Reads and writes "Photos library.json", one in each entry's folder: which of its photos are kept in
 // the Photos library and not here. docs/photos-library.md describes it.
-import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { MediaFolder } from '../shared/types.ts';
 import * as D from './details.ts';
@@ -19,6 +18,8 @@ export interface Linked {
   at?: [number, number];
   /** Someone took it out of this entry. It is still in Photos. */
   out?: boolean;
+  /** Someone looked at the likely ones and it was none of them. */
+  none?: boolean;
 }
 const pair = (v: unknown): v is [number, number] =>
   Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
@@ -36,6 +37,7 @@ export function linkedIn(o: D.Opened): Map<string, Linked> {
                 ...(pair(r.size) && { size: r.size }),
                 ...(pair(r.at) && { at: r.at }),
                 ...(r.out === true && { out: true }),
+                ...(r.none === true && { none: true }),
               },
             ],
           ]
@@ -46,18 +48,30 @@ export function linkedIn(o: D.Opened): Map<string, Linked> {
 export const readLinks = async (dir: string) => linkedIn(await D.open(path.join(dir, LINKS)));
 export const smallOf = (dir: string, name: string) => path.join(dir, SMALL, `${name}.jpg`);
 
-/** Changes what is known about some photos and leaves everything else in the file as it was. */
-export async function putLinksNow(root: string, dir: string, changes: Map<string, Linked>) {
-  const o = await D.open(path.join(dir, LINKS));
-  const photos = D.photosIn(o);
-  for (const [name, link] of changes) photos[name] = { ...photos[name], ...link };
-  const now = await read(o.file);
-  if (o.before ? !now?.equals(o.before) : now)
-    throw new Error('This was changed somewhere else just now. Please try again.');
-  if (D.text(o) === o.before?.toString('utf8')) return;
-  if (o.before) await backup(root, [[`${path.basename(dir)} - ${LINKS}`, o.before]]);
-  await fsp.mkdir(dir, { recursive: true });
-  await writeSafely(o.file, D.text(o));
+/**
+ * Changes what is known about some photos, by the folder of their entry, and leaves everything else in
+ * the files as it was. One backup holds all of them.
+ */
+export async function putLinksNow(root: string, all: Map<string, Map<string, Linked>>) {
+  const files: D.Opened[] = [];
+  for (const [dir, changes] of all) {
+    const o = await D.open(path.join(dir, LINKS));
+    const photos = D.photosIn(o);
+    for (const [name, link] of changes) photos[name] = { ...photos[name], ...link };
+    if (D.text(o) !== o.before?.toString('utf8')) files.push(o);
+  }
+  const old = files.filter((o) => o.before);
+  if (old.length)
+    await backup(
+      root,
+      old.map((o) => [`${path.basename(path.dirname(o.file))} - ${LINKS}`, o.before!]),
+    );
+  for (const o of files) {
+    const now = await read(o.file);
+    if (o.before ? !now?.equals(o.before) : now)
+      throw new Error('This was changed somewhere else just now. Please try again.');
+    await writeSafely(o.file, D.text(o));
+  }
 }
 /** The same, waiting for its turn. */
 export const putLinks = oneAtATime(putLinksNow);

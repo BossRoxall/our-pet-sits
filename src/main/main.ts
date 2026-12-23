@@ -19,12 +19,14 @@ import { readPrefs } from '../shared/prefs.ts';
 import type { Source } from '../shared/site.ts';
 import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
-import type { LoadResult, PhotoChange, SaveRequest, ShareData, Was } from '../shared/types.ts';
+import type { LoadResult, PhotoChange, PhotosState, SaveRequest, ShareData, Suggested, Was } from '../shared/types.ts';
 import * as book from './book.ts';
 import * as details from './change-details.ts';
+import * as connect from './connect.ts';
 import { FromPhotos } from './from-photos.ts';
 import { heicToJpeg } from './heic.ts';
 import * as L from './library.ts';
+import { isLight, makeLight, planLight } from './light.ts';
 import { PHOTOS } from './links.ts';
 import { previewFile, startOnline } from './online.ts';
 import { findPlaces } from './places.ts';
@@ -241,6 +243,8 @@ async function handle(request: Request) {
       const file = L.mediaPath(library, parts[1], parts[2], parts[3]);
       return await serveFile(parts[0] === 'media' ? await viewable(file) : await thumb(file), request);
     }
+    if (parts[0] === 'asset' && parts.length === 2)
+      return await serveFile(await fromPhotos.smallById(parts[1], EDGE), request);
     if (parts[0] === 'book') {
       const bytes = book.photo(parts[1]);
       return new Response((bytes as BodyInit) || null, {
@@ -277,6 +281,74 @@ ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
 });
 ipcMain.handle('get-prefs', () => settings.getPrefs());
 ipcMain.handle('set-prefs', (_e, prefs) => settings.setPrefs(readPrefs(prefs)));
+let photosWork = new AbortController();
+/** Long work that can be stopped. Null if it was. */
+async function stoppable<T>(work: (signal: AbortSignal, heard: (done: number, of: number) => void) => Promise<T>) {
+  photosWork.abort();
+  photosWork = new AbortController();
+  const { signal } = photosWork;
+  let last = 0;
+  try {
+    return await work(signal, (done, of) => {
+      if (done < of && Date.now() - last < 100) return;
+      last = Date.now();
+      win?.webContents.send('photos-progress', done, of);
+    });
+  } catch (e) {
+    if (signal.aborted) return null;
+    throw e;
+  }
+}
+const photosApp = () => {
+  if (!fromPhotos.photos) throw new Error('This computer can’t show photos from Photos.');
+  return fromPhotos.photos;
+};
+async function photosState(ask = false): Promise<PhotosState> {
+  const photos = fromPhotos.photos;
+  const may = photos && (await (ask ? photos.askToLook() : photos.may()).catch(() => null));
+  return { may, light: await isLight(lib()), ...(await connect.linkCounts(lib())) };
+}
+ipcMain.handle('photos-state', () => photosState());
+ipcMain.handle('photos-ask', () => photosState(true));
+ipcMain.handle('photos-settings', () =>
+  shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Photos'),
+);
+ipcMain.handle('photos-match', (_e, only?: number) =>
+  stoppable((signal, heard) => connect.matchAll(lib(), photosApp(), { only, heard, signal })),
+);
+ipcMain.handle('photos-decide', (_e, folder: string, name: string, cloud: string | null) =>
+  connect.decide(lib(), folder, name, cloud),
+);
+ipcMain.handle('photos-suggest', (_e, folder: string) => connect.suggest(lib(), photosApp(), folder));
+ipcMain.handle('photos-add', (_e, folder: string, some: Suggested[]) => connect.addFromPhotos(lib(), folder, some));
+ipcMain.handle('photos-stop', () => photosWork.abort());
+ipcMain.handle('light-plan', () => planLight(lib()));
+ipcMain.handle('light-make', async () => {
+  let to = process.env.PETSITS_LIGHT_TO;
+  if (!to) {
+    const r = await dialog.showSaveDialog(win!, {
+      title: 'Make a light folder',
+      buttonLabel: 'Make folder',
+      defaultPath: path.join(app.getPath('desktop'), 'PetSits'),
+      properties: ['createDirectory'],
+    });
+    if (r.canceled) return null;
+    to = r.filePath;
+  }
+  const at = to;
+  const done = await stoppable((signal, heard) =>
+    makeLight(lib(), at, {
+      signal,
+      heard,
+      small: async (file) => {
+        const out = await thumb(file);
+        return (await L.exists(out)) ? out : null;
+      },
+    }),
+  );
+  if (done && !process.env.PETSITS_LIGHT_TO) shell.showItemInFolder(at);
+  return done;
+});
 ipcMain.handle('photo-trouble', (_e, folder: string, name: string) => fromPhotos.why(folder, name));
 ipcMain.handle('set-selected', (_e, folder: string, name: string, on: boolean) =>
   L.setSelected(lib(), folder, name, on, () => fromPhotos.original(lib(), folder, name)),

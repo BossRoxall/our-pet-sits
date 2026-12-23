@@ -1,7 +1,12 @@
 // Changing files without risk: one change at a time, whole files only, and a copy of what was there.
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { exists } from './library.ts';
+
+export const exists = (p: string) =>
+  fsp.access(p).then(
+    () => true,
+    () => false,
+  );
 
 let last: Promise<unknown> = Promise.resolve();
 /** One change at a time, so two quick presses can't cross. */
