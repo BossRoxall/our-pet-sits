@@ -1,6 +1,6 @@
 # Photos from the Photos library
 
-Status: built, and tested with an invented library. Nothing here has run against a real Photos library yet.
+Status: built, and tried once on the Mac with the library, with version 0.9.0. macOS asked for permission and named the app. It found 97% of the photos and videos, wasn't sure of 2%, and didn't find 1%.
 
 The family's photos live in one person's iCloud Photos library, and come to more than 100 GB. The person who uses the app most has that library on their own Mac, where a second full copy won't fit. So the app shows photos from the library itself, and the PetSits folder keeps only what Photos doesn't have: the stories, the list, which photos were selected, captions, tags and pets.
 
@@ -55,17 +55,24 @@ The files in the folder were downloaded from the same library, so nearly all of 
 - photo or video
 - the place, where both have one: within about 5 km
 
-It's a match only if all of these agree, no other item fits, and no other file fits the same item. A size or time that is missing isn't an agreement. The one exception is an edited photo that is alone in having that name and time: it's a match whatever its size, because it may have been edited again since the file was downloaded. The camera starts again at `IMG_0001` after 9,999 photos, so a name alone says little.
+It's a match only if all of these agree, no other item fits, and no other file fits the same item. A size or time that is missing isn't an agreement. There are two exceptions, both for a camera's own kind of name:
+
+- An item that is alone in having that name and time is a match whatever its size, because it was probably cropped or made smaller. No other file may be waiting for it.
+- Items with the same name, second and size, none of them edited, are copies of one photo. Which one is taken makes no difference.
+
+ The camera starts again at `IMG_0001` after 9,999 photos, so a name alone says little.
 
 Everything else is listed for a person, with the likely ones side by side:
 
 | | Usual reason |
 | --- | --- |
-| More than one fits | The photo is in the library twice |
-| The size is different, and Photos doesn't say that it was edited | It was made smaller somewhere, or the edit was undone |
+| More than one fits, and they differ | The photo is in the library twice, and one was edited |
+| The size is different, and the name isn't one a camera gives | It was made smaller somewhere |
 | The name is different, and the size is the same | It came by message or from another app |
 | There is no time to compare | A scan, or a photo that lost its date |
 | Nothing fits | It was deleted from the library, or is in someone else's |
+
+Those with one likely item come first, twelve on a page, to be ticked and connected together. Those with several come one at a time, with Back to undo the last answer. "None of these" can be taken back later too: Connect to Photos says how many there are and offers to ask again.
 
 Nobody has to work through that list. An unmatched photo still has its small picture, caption and tags, and says that it hasn't been found in Photos when it's opened. If the original only exists in the full folder, it can be carried across as a file.
 
@@ -91,7 +98,7 @@ Each entry's folder gets a file, `Photos library.json`, beside `Photo details.js
 
 The name is the one the file had, so captions, tags, pets and the selection carry on without any change to `Photo details.json`. `cloud` is there once the photo is matched. It is Apple's cloud identifier, which means the same item on every Mac that shares the library. The identifier that a Mac uses for itself is only kept in the app's cache and looked up again when it's missing.
 
-Two more marks can be there. `none` means that someone looked at the likely ones and it was none of them, so it isn't asked again. `out` means that someone took the photo out of the entry, which changes nothing in Photos.
+Two more marks can be there. `none` means that someone looked at the likely ones and it was none of them, so it isn't asked again unless they want it to be. `out` means that someone took the photo out of the entry, which changes nothing in Photos.
 
 Small pictures are in the folder `Small pictures`, each called what the photo is called with `.jpg` after it.
 
@@ -101,22 +108,27 @@ The place is rounded to about a kilometre. It stays in the family's folder: noth
 
 ## A folder to carry
 
-"Make a light folder" in Settings makes a new PetSits folder, called `OurPetSits` unless another name is chosen, for a Mac that has the library. It holds the stories, the list, details, pets, selected originals, small pictures and the links, still without identifiers. The full folder isn't changed. The matching then happens on the other Mac, because only that one can see the library.
+"Make a light folder" in Settings makes a new PetSits folder, called `OurPetSits` unless another name is chosen, for a Mac that has the library. It holds the stories, the list, details, pets, selected originals, small pictures and the links, still without identifiers. Text files and documents in other folders beside the sits, such as an introduction, are copied too. The app doesn't show those. The full folder isn't changed. The matching then happens on the other Mac, because only that one can see the library.
 
 From then on the light folder is the one to write in. Changes made in both would have to be put together by hand, and the app says so before it makes one. `Light folder.json` marks a light folder, with the date it was made. The full one gets no mark, because nothing in it is changed. The full folder is still the family's complete copy of the originals. It should be kept, and backed up.
 
 ## A folder that iCloud Drive looks after
 
-Status: planned for the next version. Worked out from the code and Apple's documentation, and not tried.
+Status: built, and tested with an invented iCloud Drive. Not tried in a real one.
 
-A Mac can keep Documents in iCloud Drive. macOS may then remove the contents of files it thinks aren't needed, and fetch them again when something reads them. A light folder in there would be affected like this:
+A Mac can keep Desktop and Documents in iCloud Drive. macOS may then remove the contents of files it thinks aren't needed, and fetch them again when something reads them. Reading waits for the download, and without the internet it can wait for minutes.
 
-- Reading waits for the download, and only a few files are read at once, so the app can seem stuck.
-- If a story or the list can't be fetched, the whole folder doesn't open. For a small or selected picture, only that picture is missing.
+So the light folder belongs in the home folder, beside Documents, where iCloud Drive doesn't reach. The app looks for `OurPetSits` there by itself.
+
+If the folder is in iCloud Drive all the same:
+
+- The helper asks macOS whether it is, which needs no permission. The app only asks about a folder in Desktop, Documents or iCloud Drive's own folder.
+- One window says so, with the steps for moving it. "Not now" leaves it until the app is next opened, and "Leave it there" until another folder is chosen. Settings has the same window. The app never moves the folder or changes an iCloud setting.
+- Before the app reads the folder, the helper looks for stories, lists and details that aren't on this Mac, without opening them, and asks macOS to fetch them. If they take more than eight seconds, a page says how many are still to come and opens the folder when they are here.
+- A picture that isn't here is fetched when it's shown. Its place stays empty if that fails.
 - Every save reads the old file first and stops if it can't, so nothing is overwritten unseen.
-- The folder takes about 3 GB of iCloud storage, and a second Mac on the same account would have it too.
 
-The app should ask macOS whether the folder is in iCloud Drive, through the helper, when it opens and when one is chosen. If it is, one message says so and suggests moving the folder to the home folder, outside Documents, and then choosing it again. It offers to continue anyway, and doesn't ask twice for the same folder. The app never moves the folder or changes an iCloud setting. A story that can't be fetched should be reported by name, with the rest of the folder still open and that story locked against editing.
+The folder takes about 3 GB of iCloud storage there, and a second Mac on the same account would have it too.
 
 ## New sits
 
@@ -126,12 +138,10 @@ Photos knows the moment a photo was taken, and doesn't say in which time zone. T
 
 ## What could go wrong
 
-1. The permission has only been worked out from documentation. If macOS doesn't connect the helper with the app, it refuses without asking. The way out is to give the helper a small app bundle of its own.
-2. How many files match is unknown until it's tried on the real library. Downloads from iCloud may have lost their place, or been made from edited versions with another size.
-3. Cloud identifiers are Apple's to change. That is why name, size and place are kept beside them.
-4. Originals from iCloud can take many seconds each on a slow connection. The app shows the small picture at once and the full one when it comes.
-5. Deleting a photo from Photos deletes it everywhere, including for this app. Only selected ones are safe in the folder. The full folder has the rest.
-6. Two folders can drift apart, as above.
+1. Cloud identifiers are Apple's to change. That is why name, size and place are kept beside them.
+2. Originals from iCloud can take many seconds each on a slow connection. The app shows the small picture at once and the full one when it comes.
+3. Deleting a photo from Photos deletes it everywhere, including for this app. Only selected ones are safe in the folder. The full folder has the rest.
+4. Two folders can drift apart, as above.
 
 ## In order
 
@@ -140,6 +150,7 @@ Photos knows the moment a photo was taken, and doesn't say in which time zone. T
 3. The light folder. Done.
 4. Connecting, matching and the list of near misses. Done.
 5. Suggestions for new sits. Done.
-6. A trial on the Mac with the library: ten photos first, then everything.
+6. A trial on the Mac with the library. Done.
+7. The folder that stays, made with the version after the trial.
 
 Sources: Apple on [PHCloudIdentifier](https://developer.apple.com/documentation/photos/phcloudidentifier), [the entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.personal-information.photos-library), [asking for access](https://developer.apple.com/documentation/photokit/delivering-an-enhanced-privacy-experience-in-your-photos-app), [Photos permissions on a Mac](https://support.apple.com/guide/mac-help/mchl244f2895/mac) and [how macOS recognises an updated app](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements); Apple's engineers on [helpers inside an app](https://developer.apple.com/forums/thread/751802) and [local availability](https://developer.apple.com/forums/thread/833066).

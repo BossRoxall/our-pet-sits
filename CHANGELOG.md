@@ -2,8 +2,15 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.10.0
 
+- The version is under the app's name. Pointing at it shows the day it was first opened on this Mac, and clicking it checks for updates.
+- "Videos" beside All and Selected in a sit shows only its videos.
+- Fewer photos have to be sorted by hand after Connect to Photos. Copies that are exactly alike no longer need a choice, and neither does a cropped or smaller photo when nothing else has its name and time.
+- The rest are easier to sort: pages of twelve pairs to tick, a Back button, and a way to be asked again about photos you said weren't there. It can all be left for another day, or for good.
+- If the PetSits folder is in iCloud Drive, the app says so, and how to move it to the home folder. While stories are still in iCloud, it says how many are on their way and opens when they are here.
+- The app finds a folder called OurPetSits in the home folder by itself.
+- A light folder also has the text files and documents that are beside the sits, such as an introduction.
 - Edited and cropped photos are found in Photos without asking, by the size they have now or had before. So are photos with two marks such as "(1) (2)" in their name, and names with characters that a file can't have.
 - A photo from Photos opens, and is kept when it's selected, with its edits. It used to be the one from before them.
 - A HEIC in Photos that has the name of a JPG here can be opened.

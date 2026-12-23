@@ -54,7 +54,7 @@ There is no way to take a version back from people who have it. If something is 
 
 Open the address in a browser and download the disk image for that Mac: "Apple chip" or "Intel", which About This Mac in the Apple menu says. It needs macOS 13 or later. Open the disk image, drag the app onto Applications, and open it from there. An app that is opened from somewhere else offers to move itself.
 
-Then it asks for the PetSits folder. If that came on an external drive, copy the folder into Documents first. A folder on a drive works too, as long as the drive is connected.
+Then it asks for the PetSits folder. If that came on an external drive, copy the folder into the home folder first, beside Documents. In Documents it may end up in iCloud Drive, and be slow to open. A folder on a drive works too, as long as the drive is connected.
 
 If whoever uses the Mac isn't an administrator on it, updates can't replace the app in Applications. Put it in an Applications folder inside their home folder instead.
 
