@@ -49,7 +49,7 @@ const config = path.join(work, 'wrangler.jsonc');
 function writeConfig() {
   let s = fs.readFileSync(path.join(root, 'site', 'wrangler.jsonc'), 'utf8');
   for (const [from, to] of [
-    ['"name": "our-pet-sits"', `"name": "${NAME}"`],
+    ['"name": "pet-sits"', `"name": "${NAME}"`],
     ['"bucket_name": "our-pet-sits"', `"bucket_name": "${NAME}"`],
     ['"src/worker.ts"', JSON.stringify(path.join(root, 'site', 'src', 'worker.ts'))],
     ['"../node_modules/wrangler/config-schema.json"', '""'],
@@ -57,7 +57,7 @@ function writeConfig() {
     if (s.split(from).length !== 2) throw new Error(`site/wrangler.jsonc has changed: ${from}`);
     s = s.replace(from, to);
   }
-  if (s.includes('"our-pet-sits"')) throw new Error('The real name is still in there.');
+  if (/"(our-)?pet-sits"/.test(s)) throw new Error('The real name is still in there.');
   fs.writeFileSync(config, s, { mode: 0o600 });
 }
 const bucketThere = () => {

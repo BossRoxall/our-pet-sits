@@ -17,7 +17,7 @@ Allow about half an hour. Steps 1 and 2 are on Cloudflare's own pages.
    npm run site:setup
    ```
 
-   The browser opens to sign in to Cloudflare. Press Allow. If the terminal asks to register a workers.dev subdomain, say yes and choose a name: it becomes part of the link, as in `our-pet-sits.<name>.workers.dev`, and friends will see it.
+   The browser opens to sign in to Cloudflare. Press Allow. If the terminal asks to register a workers.dev subdomain, say yes and choose a name: it becomes part of the link, as in `pet-sits.<name>.workers.dev`, and friends will see it.
 
    The command makes the private storage, puts up the site and finishes by printing the address and the publish key. The key is shown once. Save both in a password manager.
 4. In Our Pet Sits press Publish, paste in the address and the key, and press Connect. The app then suggests a password for friends.
@@ -52,6 +52,10 @@ The More menu has the rest:
 | Connection | The address and the key, for connecting again. |
 
 A photo that is taken out can't be opened by friends once the new version is up. Its file stays in the private storage until the publish after that, so that going back still works. Nothing can recall a photo that a friend has already saved, and a browser may keep what it has shown until the friend next opens the link.
+
+## Changing the address
+
+Do this before sending friends the link, because the old one stops working. In the Cloudflare dashboard, under Workers & Pages, Change next to "Your subdomain" sets the second part of the address. The first part is the Worker's name: rename the Worker in the dashboard, then put the same name in `site/wrangler.jsonc`. Changing only the file would make a second site at the next `npm run site:setup`. Afterwards, connect the app again with the new address.
 
 ## If the key stops working, or gets out
 
@@ -111,7 +115,7 @@ Storage is the only part that could ever cost money. Above 10 GB it is about 2 c
 
 ## Taking it all away
 
-In the app: Publish, More, Take the site offline. Then, in the Cloudflare dashboard, delete the Worker `our-pet-sits` and the R2 bucket `our-pet-sits`. Turning off R2, or closing the account, removes the card.
+In the app: Publish, More, Take the site offline. Then, in the Cloudflare dashboard, delete the Worker `pet-sits` and the R2 bucket `our-pet-sits`. Turning off R2, or closing the account, removes the card.
 
 ## Working on the site
 

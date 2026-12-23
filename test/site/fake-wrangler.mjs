@@ -21,7 +21,7 @@ else if (args.startsWith('r2 bucket create')) {
   a.deploys++;
   fs.writeFileSync(
     process.env.WRANGLER_OUTPUT_FILE_PATH,
-    `{"type":"wrangler-session"}\n{"type":"deploy","targets":["https://our-pet-sits.example.workers.dev"]}\n`,
+    `{"type":"wrangler-session"}\n{"type":"deploy","targets":["https://pet-sits.example.workers.dev"]}\n`,
   );
 } else if (args.startsWith('secret list'))
   console.log(JSON.stringify(Object.keys(a.secrets).map((name) => ({ name, type: 'secret_text' }))));

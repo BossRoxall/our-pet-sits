@@ -36,7 +36,7 @@ test('setting up: stops where a person is needed, and running it again keeps the
 
   const second = run();
   assert.equal(second.code, 0, second.text);
-  assert.match(second.text, /https:\/\/our-pet-sits\.example\.workers\.dev/);
+  assert.match(second.text, /https:\/\/pet-sits\.example\.workers\.dev/);
   assert.equal(account().secrets.PUBLISH_KEY_HASH, sha(second.key!));
   assert.ok(!JSON.stringify(account()).includes(second.key!), 'the key itself never goes to Cloudflare');
 

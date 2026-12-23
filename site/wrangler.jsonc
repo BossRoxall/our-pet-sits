@@ -1,7 +1,8 @@
 // The web site for friends. "npm run site:setup" does everything; see docs/publishing.md.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "our-pet-sits",
+  // The first part of the address. To change it, see "Changing the address" in docs/publishing.md.
+  "name": "pet-sits",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-22",
   "send_metrics": false,
