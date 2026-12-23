@@ -19,6 +19,13 @@ Versions follow [Semantic Versioning](https://semver.org).
 - What friends see fits a telephone. A finger across a photo turns to the next one.
 - On the web the map loads in pieces, and the first page needs about 0.5 MB.
 
+- A folder that isn't in `timeline.csv` is left out of the site, offline copies and the book until someone opens the entry and saves it.
+
+### Fixed
+
+- Videos in shared copies lose the separate location track that action cameras and drones record.
+- An entry whose folder is gone no longer takes over the folder of another entry with the same dates.
+
 ### Note
 
 - Version 0.5.1 and older show `[[Just for us: ...]]` as ordinary words and would share them. Don't go back to one once a story has such words in it.
