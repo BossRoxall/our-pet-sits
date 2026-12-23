@@ -23,6 +23,8 @@ export interface Library {
 export const ALL: MediaFolder = 'All images';
 export const SELECTED: MediaFolder = 'Selected images';
 export const STORY = 'Our story.txt';
+/** What a light folder is called, unless someone calls it something else. */
+export const LIGHT = 'OurPetSits';
 const PHOTO_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic', '.heif']);
 const VIDEO_EXT = new Set(['.mov', '.mp4', '.m4v']);
 const code = (e: unknown) => (e as NodeJS.ErrnoException).code;
@@ -42,7 +44,7 @@ export function findTimeline(root: string): string | null {
 /** The PetSits folder, from what someone picked: that, the Timeline inside it, or the drive or folder it is in. */
 export function findRoot(picked: string): string | null {
   if (path.basename(picked) === 'Timeline' && findTimeline(picked)) return path.dirname(picked);
-  return [picked, path.join(picked, 'PetSits')].find(findTimeline) || null;
+  return [picked, path.join(picked, 'PetSits'), path.join(picked, LIGHT)].find(findTimeline) || null;
 }
 /** The drive a path is on, if it is one that isn't connected. */
 export function missingDrive(root: string): string | undefined {

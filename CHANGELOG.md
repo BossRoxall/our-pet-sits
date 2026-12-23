@@ -8,6 +8,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 - A photo from Photos opens, and is kept when it's selected, with its edits. It used to be the one from before them.
 - A HEIC in Photos that has the name of a JPG here can be opened.
 - Half a light folder, left when the Mac went off, is cleared up the next time one is made in the same place.
+- A light folder is called OurPetSits unless you choose another name, and the app finds one of that name in a folder you pick.
+- The space a light folder needs is no longer guessed too low.
 
 ## 0.9.0
 

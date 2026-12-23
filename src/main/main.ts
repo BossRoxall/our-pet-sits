@@ -337,7 +337,7 @@ ipcMain.handle('light-make', async () => {
     const r = await dialog.showSaveDialog(win!, {
       title: 'Make a light folder',
       buttonLabel: 'Make folder',
-      defaultPath: path.join(app.getPath('desktop'), 'PetSits'),
+      defaultPath: path.join(app.getPath('desktop'), L.LIGHT),
       properties: ['createDirectory'],
     });
     if (r.canceled) return null;

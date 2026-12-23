@@ -10,7 +10,7 @@ import * as L from './library.ts';
 import { LINKS, type Linked, readLinks, SMALL, smallOf } from './links.ts';
 
 export const MARK = 'Light folder.json';
-const EACH = 60_000; // bytes for a small picture, with some to spare
+const EACH = 110_000; // bytes for a small picture, with some to spare: 28,000 real ones came to 95 KB each
 const SPARE = 200e6;
 
 interface How {

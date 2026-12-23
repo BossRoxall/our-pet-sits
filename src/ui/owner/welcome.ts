@@ -50,7 +50,7 @@ function words({
       'That isn’t the PetSits folder',
       [
         `There are no stories in “${where.split(/[\\/]/).pop()}”.`,
-        'Look for the folder called PetSits. It has one called Timeline inside it.',
+        'Look for the folder called PetSits or OurPetSits. It has one called Timeline inside it.',
       ],
       false,
     ];

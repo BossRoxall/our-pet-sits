@@ -10,10 +10,10 @@ The family's photos live in one person's iCloud Photos library, and come to more
 | --- | --- | --- |
 | Stories, list, captions, tags, pets | Yes | |
 | Selected photos and videos | Yes, the original file | |
-| Small pictures of all the others | Yes, 560 pixels, about 50 KB each | If one is missing |
+| Small pictures of all the others | Yes, 560 pixels, about 95 KB each | If one is missing |
 | All the others at full size | | When someone opens one |
 
-Stories, publishing, the book and offline copies use selected photos, so none of them ever waits for Photos or needs the internet. With the small pictures in the folder, every page also looks complete when Photos can't be reached. Thirty thousand of them come to about 1.5 GB.
+Stories, publishing, the book and offline copies use selected photos, so none of them ever waits for Photos or needs the internet. With the small pictures in the folder, every page also looks complete when Photos can't be reached. Thirty thousand of them come to about 3 GB.
 
 A selected photo keeps its original file and not a smaller one. It has the file name its caption is stored under, the right ending, its date, and enough pixels for a full page in the book.
 
@@ -101,9 +101,22 @@ The place is rounded to about a kilometre. It stays in the family's folder: noth
 
 ## A folder to carry
 
-"Make a light folder" in Settings makes a new PetSits folder beside the old one, for a Mac that has the library. It holds the stories, the list, details, pets, selected originals, small pictures and the links, still without identifiers. The full folder isn't changed. The matching then happens on the other Mac, because only that one can see the library.
+"Make a light folder" in Settings makes a new PetSits folder, called `OurPetSits` unless another name is chosen, for a Mac that has the library. It holds the stories, the list, details, pets, selected originals, small pictures and the links, still without identifiers. The full folder isn't changed. The matching then happens on the other Mac, because only that one can see the library.
 
 From then on the light folder is the one to write in. Changes made in both would have to be put together by hand, and the app says so before it makes one. `Light folder.json` marks a light folder, with the date it was made. The full one gets no mark, because nothing in it is changed. The full folder is still the family's complete copy of the originals. It should be kept, and backed up.
+
+## A folder that iCloud Drive looks after
+
+Status: planned for the next version. Worked out from the code and Apple's documentation, and not tried.
+
+A Mac can keep Documents in iCloud Drive. macOS may then remove the contents of files it thinks aren't needed, and fetch them again when something reads them. A light folder in there would be affected like this:
+
+- Reading waits for the download, and only a few files are read at once, so the app can seem stuck.
+- If a story or the list can't be fetched, the whole folder doesn't open. For a small or selected picture, only that picture is missing.
+- Every save reads the old file first and stops if it can't, so nothing is overwritten unseen.
+- The folder takes about 3 GB of iCloud storage, and a second Mac on the same account would have it too.
+
+The app should ask macOS whether the folder is in iCloud Drive, through the helper, when it opens and when one is chosen. If it is, one message says so and suggests moving the folder to the home folder, outside Documents, and then choosing it again. It offers to continue anyway, and doesn't ask twice for the same folder. The app never moves the folder or changes an iCloud setting. A story that can't be fetched should be reported by name, with the rest of the folder still open and that story locked against editing.
 
 ## New sits
 

@@ -61,6 +61,8 @@ test('the PetSits folder is found from what someone is likely to pick', (t) => {
   assert.equal(findRoot(drive), null);
   fs.cpSync(f.root, path.join(drive, 'PetSits'), { recursive: true });
   assert.equal(findRoot(drive), path.join(drive, 'PetSits'));
+  fs.renameSync(path.join(drive, 'PetSits'), path.join(drive, 'OurPetSits'));
+  assert.equal(findRoot(drive), path.join(drive, 'OurPetSits'));
   assert.equal(missingDrive('/Volumes/No such drive 4711/PetSits'), 'No such drive 4711');
   assert.equal(missingDrive(f.root), undefined);
 });
