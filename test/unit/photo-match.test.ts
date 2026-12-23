@@ -44,10 +44,10 @@ test('anything less is for a person', () => {
   // The camera started again at 0001, years later or the same afternoon.
   assert.equal(one(want(W), item('a', 'IMG_0041.HEIC', '2033-02-04T17:31:00')), 'none');
   assert.equal(one(want(W), item('a', 'IMG_0041.HEIC', '2030-02-04T18:07:00')), 'none');
-  // Another size, and Photos says nobody edited it.
-  assert.equal(one(want(W), item('a', 'IMG_0041.HEIC', '2030-02-04T17:31:00', { size: [2000, 1500] })), 'size a');
-  // A size nobody knows isn't an agreement.
-  assert.equal(one(want(W, { size: undefined }), item('a', 'IMG_0041.HEIC', '2030-02-04T17:31:00')), 'size a');
+  // Another size or none, and a name that many photos could have.
+  const saved = '2030-02-04 17.31.00 image.jpg';
+  assert.equal(one(want(saved), item('a', 'image.jpg', '2030-02-04T17:31:00', { size: [2000, 1500] })), 'size a');
+  assert.equal(one(want(saved, { size: undefined }), item('a', 'image.jpg', '2030-02-04T17:31:00')), 'size a');
   // Another name: from a message, for one.
   assert.equal(one(want(W), item('a', 'B7E1.HEIC', '2030-02-04T17:31:00')), 'name a');
   // Another place altogether.
@@ -102,13 +102,38 @@ test('marks and odd characters in a name make no difference, unless they tell tw
   assert.equal(m.sure.get(second), 'b');
 });
 
-test('two that fit are both shown and neither is chosen', () => {
-  const [a, b] = ['a', 'b'].map((id) => item(id, 'IMG_0041.HEIC', '2030-02-04T17:31:00'));
-  assert.equal(one(want(W), a, b), 'two a,two b');
-  // And two files for one item.
-  const m = match([want(W), want('2030-02-04 17.31.00 IMG_0041 (1).HEIC')], [a]);
-  assert.equal(m.sure.size, 0);
-  assert.equal(m.near.size, 2);
+test('with a camera’s own name and time, another size is still the same photo', () => {
+  const small = item('a', 'IMG_0041.HEIC', '2030-02-04T17:31:00', { size: [2000, 1500] });
+  assert.equal(one(want(W), small), 'a');
+  assert.equal(one(want(W, { size: undefined }), small), 'a');
+  // Not if it fits another file exactly: that one gets it, and the other isn't there.
+  const crop = '2030-02-04 17.31.00 IMG_0041 (2).HEIC';
+  const m = match([want(W, { size: [2000, 1500] }), want(crop)], [small]);
+  assert.equal(m.sure.get(W), 'a');
+  assert.deepEqual(m.none, [crop]);
+});
+
+test('the same photo twice in Photos is no question, and two that only look alike are', () => {
+  const t = '2030-02-04T17:31:00';
+  const second = '2030-02-04 17.31.00 IMG_0041 (1).HEIC';
+  const [a, b] = ['a', 'b'].map((id) => item(id, 'IMG_0041.HEIC', t));
+  assert.equal(one(want(W), a, b), 'a');
+  assert.deepEqual(
+    [...match([want(second), want(W)], [b, a]).sure].sort(),
+    [
+      [second, 'b'],
+      [W, 'a'],
+    ].sort(),
+  );
+  // Twice here and once there: the first has it, and the other is asked about.
+  const m = match([want(second), want(W)], [a]);
+  assert.deepEqual([...m.sure], [[W, 'a']]);
+  assert.deepEqual([...m.near.keys()], [second]);
+  // One of them was edited, so they may not look the same.
+  assert.equal(one(want(W), a, { ...b, edited: true }), 'two a,two b');
+  // From a message: several saved in one second have the same name, and are different pictures.
+  const [x, y] = ['x', 'y'].map((id) => item(id, 'image.jpg', t));
+  assert.equal(one(want('2030-02-04 17.31.00 image.jpg'), x, y), 'two x,two y');
 });
 
 test('a HEIC and a JPG of one picture each find their own', () => {
