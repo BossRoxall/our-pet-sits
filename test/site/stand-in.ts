@@ -2,22 +2,31 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { DurableObjectNamespace, R2Bucket } from '@cloudflare/workers-types';
 import { createTestHarness } from 'wrangler';
-import type { Manifest, SiteStatus, Stored } from '../../src/shared/site.ts';
+import { type Manifest, type SiteStatus, type Stored, squeezed } from '../../src/shared/site.ts';
 
 interface Env {
   FILES: R2Bucket;
   GUESSES: DurableObjectNamespace;
 }
 const root = path.join(import.meta.dirname, '..', '..');
-export const KEY = 'test-key-that-only-works-on-this-computer';
+/**
+ * scripts/live-test.mjs sets these, to try the same things on Cloudflare itself. Only ever on the
+ * temporary site that it makes: any other address is refused.
+ */
+const LIVE = process.env.PETSITS_LIVE_SITE || '';
+assert.ok(!LIVE || /^https:\/\/our-pet-sits-test\.[\w-]+\.workers\.dev$/.test(LIVE), 'only the temporary test site');
+export const live = !!LIVE;
+export const KEY = (live && process.env.PETSITS_LIVE_KEY) || 'test-key-that-only-works-on-this-computer';
 export const PHRASE = 'copper lantern window otter';
 export const sha = (b: string | Uint8Array) => crypto.createHash('sha256').update(b).digest('hex');
 
 export async function standIn() {
+  if (live) return onCloudflare();
   const server = createTestHarness({
     root,
     workers: [{ configPath: path.join(root, 'site/wrangler.jsonc'), secrets: { PUBLISH_KEY_HASH: sha(KEY) } }],
@@ -26,6 +35,19 @@ export async function standIn() {
   assert.match(url.hostname, /^(localhost|127\.0\.0\.1)$/, 'tests must stay on this computer');
   const env = await server.getWorker<Env>().getEnv();
   return { env, at: url.origin, stop: () => server.close() };
+}
+/** The same, for the temporary site. What is stored can only be read through the publish orders there. */
+function onCloudflare() {
+  const FILES = {
+    list: async () => ({ objects: (await stored(LIVE)).map((f) => ({ key: `files/${f}` })) }),
+    get: async (key: string) => {
+      const file = key.slice('files/'.length);
+      const { status, body } = await order(LIVE, `GET /file?path=${encodeURIComponent(file)}`);
+      assert.equal(status, 200, key);
+      return { arrayBuffer: async () => body, httpMetadata: { contentEncoding: squeezed(file) ? 'gzip' : undefined } };
+    },
+  };
+  return { env: { FILES } as unknown as Env, at: LIVE, stop: async () => {} };
 }
 export type StandIn = Awaited<ReturnType<typeof standIn>>;
 
@@ -42,16 +64,25 @@ export function ask(
   o: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; ip?: string } = {},
 ): Promise<Answer> {
   return new Promise((ok, no) => {
-    const headers = { ...(o.ip && { 'cf-connecting-ip': o.ip }), ...o.headers };
-    const r = http.request(new URL(at), { method: o.method || 'GET', path: to, headers }, (a) => {
-      const parts: Buffer[] = [];
-      a.on('data', (b) => parts.push(b));
-      a.on('error', no);
-      a.on('end', () => {
-        const body = Buffer.concat(parts);
-        ok({ status: a.statusCode!, headers: a.headers, body, text: body.toString() });
-      });
-    });
+    // Cloudflare says itself where a request comes from, and turns away anyone who says it for them.
+    const headers = {
+      'user-agent': 'OurPetSits/test',
+      ...(o.ip && !live && { 'cf-connecting-ip': o.ip }),
+      ...o.headers,
+    };
+    const r = (at.startsWith('https:') ? https : http).request(
+      new URL(at),
+      { method: o.method || 'GET', path: to, headers },
+      (a) => {
+        const parts: Buffer[] = [];
+        a.on('data', (b) => parts.push(b));
+        a.on('error', no);
+        a.on('end', () => {
+          const body = Buffer.concat(parts);
+          ok({ status: a.statusCode!, headers: a.headers, body, text: body.toString() });
+        });
+      },
+    );
     r.on('error', no);
     r.end(o.body);
   });

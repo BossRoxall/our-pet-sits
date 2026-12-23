@@ -116,3 +116,5 @@ In the app: Publish, More, Take the site offline. Then, in the Cloudflare dashbo
 ## Working on the site
 
 `npm run test:site` runs the site and the setup command against a stand-in on this computer. It needs no account and sends nothing to the internet.
+
+`node scripts/live-test.mjs` says how to try everything on Cloudflare itself. With `--go` it makes a second, temporary site called `our-pet-sits-test` with invented data, runs the app and a friend's browser against it, reports how long requests took, and deletes it again. It never touches the real site. If it is interrupted, `--clean` deletes what is left. Set `PETSITS_APP` to test a packaged app.
