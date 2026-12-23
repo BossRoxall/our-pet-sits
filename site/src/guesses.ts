@@ -4,6 +4,8 @@ import type { Env } from './env.ts';
 const MINUTE = 60_000;
 /** Wrong passwords from one place in 15 minutes. */
 export const EACH = 10;
+/** From one neighbourhood of the internet in an hour, so that one person with many addresses can't use up the rest. */
+export const NEAR = 60;
 /** And from everywhere in an hour. High, so that a stranger can't easily shut everyone else out. */
 export const ALL = 600;
 
@@ -15,21 +17,22 @@ export class Guesses extends DurableObject<Env> {
   sql = this.ctx.storage.sql;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.sql.exec('CREATE TABLE IF NOT EXISTS tries (who TEXT, at INTEGER)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS tries (who TEXT, near TEXT, at INTEGER)');
   }
   /** Counts a try before anyone looks at whether it is right. False if there have been too many. */
-  async attempt(who: string): Promise<boolean> {
+  async attempt(who: string, near: string): Promise<boolean> {
     const now = Date.now();
     this.sql.exec('DELETE FROM tries WHERE at < ?', now - 60 * MINUTE);
-    const { mine, all } = this.sql
-      .exec<{ mine: number; all: number }>(
-        'SELECT COUNT(*) AS "all", COALESCE(SUM(who = ? AND at > ?), 0) AS mine FROM tries',
+    const { mine, close, all } = this.sql
+      .exec<{ mine: number; close: number; all: number }>(
+        'SELECT COUNT(*) AS "all", COALESCE(SUM(who = ? AND at > ?), 0) AS mine, COALESCE(SUM(near = ?), 0) AS close FROM tries',
         who,
         now - 15 * MINUTE,
+        near,
       )
       .one();
-    if (mine >= EACH || all >= ALL) return false;
-    this.sql.exec('INSERT INTO tries VALUES (?, ?)', who, now);
+    if (mine >= EACH || close >= NEAR || all >= ALL) return false;
+    this.sql.exec('INSERT INTO tries VALUES (?, ?, ?)', who, near, now);
     await this.ctx.storage.setAlarm(now + 61 * MINUTE);
     return true;
   }

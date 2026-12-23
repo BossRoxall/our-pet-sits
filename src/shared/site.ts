@@ -41,6 +41,8 @@ export interface SiteStatus {
   api: number;
   online: boolean;
   hasPassword: boolean;
+  /** Changes with the password, and says nothing about it. */
+  passwordId: string;
   current: Version | null;
   previous: Version | null;
 }

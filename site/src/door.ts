@@ -43,27 +43,32 @@ export async function known(r: Request, state: State): Promise<'no' | 'yes' | 's
 }
 
 /** One home, not one computer: a whole IPv6 network belongs to one customer. */
-export function network(ip: string) {
-  if (!ip.includes(':')) return ip;
+export function network(ip: string, wide = false) {
+  if (!ip.includes(':')) return wide ? ip.split('.').slice(0, 3).join('.') : ip;
   const [head, tail = ''] = ip.split('::');
   const a = head.split(':').filter(Boolean);
   const b = tail.split(':').filter(Boolean);
   const all = ip.includes('::') ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a;
   return all
-    .slice(0, 4)
+    .slice(0, wide ? 3 : 4)
     .map((x) => parseInt(x, 16).toString(16))
     .join(':');
 }
 /** 'late' when there have been too many tries. Errors count as that too: nobody gets in while tries can't be counted. */
 export async function knock(r: Request, env: Env, state: State): Promise<'right' | 'wrong' | 'late'> {
   if (!state.password) return 'wrong';
-  const text = await r.text();
-  const phrase = text.length < 2000 ? new URLSearchParams(text).get('password') || '' : '';
+  // A browser always says how long it is. Anything longer isn't a password, and isn't read.
+  const length = Number(r.headers.get('content-length') || Number.NaN);
+  if (!(length <= 2000)) return 'wrong';
+  const phrase = new URLSearchParams(await r.text()).get('password') || '';
   if (!phrase.trim() || phrase.length > 200) return 'wrong';
-  const who = (await sha256(`${state.signKey} ${network(r.headers.get('cf-connecting-ip') || '')}`)).slice(0, 32);
+  const ip = r.headers.get('cf-connecting-ip') || '';
+  const [who, near] = await Promise.all(
+    [network(ip), network(ip, true)].map(async (x) => (await sha256(`${state.signKey} ${x}`)).slice(0, 32)),
+  );
   const counter = env.GUESSES.get(env.GUESSES.idFromName('door'));
   try {
-    if (!(await counter.attempt(who))) return 'late';
+    if (!(await counter.attempt(who, near))) return 'late';
   } catch {
     return 'late';
   }

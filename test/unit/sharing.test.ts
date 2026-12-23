@@ -19,7 +19,7 @@ const entry = (part: Partial<OwnedEntry>): OwnedEntry => ({
   media: [],
   who: [],
   folder: null,
-  row: null,
+  row: { i: 1, raw: '' },
   storyHash: null,
   ours: false,
   ...part,
@@ -49,4 +49,22 @@ test('a damaged mark is reported, unless its story isn’t going anywhere', () =
   assert.equal(outgoing([bad]).entries.length, 0);
   assert.equal(outgoing([bad], { stories: false }).entries[0].story, '');
   assert.equal(outgoing([{ ...bad, ours: true }]).broken.length, 0);
+});
+
+test('a folder without a row, and marks outside a story, are never shared', () => {
+  const lost = entry({ row: null });
+  assert.deepEqual([outgoing([lost]).stray, outgoing([lost]).entries], [[lost], []]);
+  const mark = '[[Just for us: zebraquartz]]';
+  const photo = { name: 'a.jpg', kind: 'photo', day: '', time: '', selected: true, from: 'Selected images' } as const;
+  for (const e of [
+    entry({ place: mark }),
+    entry({ pets: mark }),
+    entry({ who: [{ id: 'p', type: 'Dog', name: mark, breed: '', count: 1 }] }),
+    entry({ media: [{ ...photo, caption: `Tea ${mark}` }] }),
+    entry({ media: [{ ...photo, tags: [mark] }] }),
+  ])
+    for (const stories of [true, false]) {
+      const out = outgoing([e], { stories });
+      assert.deepEqual([out.entries.length, out.broken.length], [0, 1]);
+    }
 });

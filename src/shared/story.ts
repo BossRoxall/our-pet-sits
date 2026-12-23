@@ -233,6 +233,8 @@ export const plainStory = (story: string) =>
 
 /** Something left in plain sight that looks like part of the marks. */
 const BROKEN = /\[\s*\[|\]\s*\]|[[{]\s*just\s+for\s+us\b|\bjust\s+for\s+us\s*:/i;
+/** For words outside a story, where the marks mean nothing and so hide nothing. */
+export const looksPrivate = (words: string) => BROKEN.test(words);
 const text = (line: Span[]) => line.map((s) => s.text).join('');
 
 /** Lines where the marks around private words are damaged, so nobody can tell what was meant to be private. */

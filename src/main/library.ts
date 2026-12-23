@@ -153,16 +153,21 @@ export async function readLibrary(root: string): Promise<Read | null> {
     .filter((d) => d.isDirectory() && parseFolder(d.name))
     .map((d) => d.name);
   const byName = new Map(folders.map((f) => [f.normalize('NFC'), f]));
-  const byDates = new Map(folders.map((f) => [f.slice(0, 24), f]));
 
   const file = csvPath(library);
   const rows = file ? (await readList(await fsp.readFile(file))).rows : [];
+  // If someone tidied a folder's name, its dates still identify it. Not if it is another row's,
+  // or if two have those dates: then its story could end up under the wrong row, and be shared.
+  const named = new Set(rows.map(({ v }) => byName.get((v.Folder || '').normalize('NFC'))));
+  const byDates = (dates: string) => {
+    const some = folders.filter((f) => f.slice(0, 24) === dates && !named.has(f));
+    return some.length === 1 ? some[0] : null;
+  };
   const places = await readPlaces(root);
   const used = new Set<string>();
   type Listed = Omit<OwnedEntry, 'id' | 'story' | 'storyHash' | 'media' | 'who'>;
   const listed: Listed[] = rows.map(({ i, raw, v, start, end }) => {
-    // If someone tidied a folder's name, its dates still identify it.
-    const folder = v.Folder ? byName.get(v.Folder.normalize('NFC')) || byDates.get(`${start} to ${end}`) || null : null;
+    const folder = v.Folder ? byName.get(v.Folder.normalize('NFC')) || byDates(`${start} to ${end}`) : null;
     if (folder) used.add(folder);
     return {
       type: (['Sit', 'Between', 'Home'].includes(v.Type) ? v.Type : 'Between') as EntryType,

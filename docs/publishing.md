@@ -33,13 +33,14 @@ Publish shows what has been added, changed and taken out since last time. Previe
 
 These never leave the Mac:
 
-- words marked "Just for us", and entries marked to be kept out
+- words in a story marked "Just for us", and entries marked to be kept out
+- folders that aren't in `timeline.csv`, because the row is what says whether an entry is private
 - photos that aren't selected
 - owners' names from the list, though a name written in a story stays in it
-- the place, camera and other details stored inside photos and videos
+- the place, camera and other details stored inside photos and videos, including the separate location track that action cameras and drones record
 - by default, any sit that hasn't ended yet, so nobody can tell when the house is empty
 
-If a "Just for us" mark is damaged, publishing stops and says which story to look at.
+If a "Just for us" mark is damaged, or turns up in a caption, tag, place or pet's name, where it can't hide anything, publishing stops and says where to look.
 
 The More menu has the rest:
 
@@ -101,7 +102,7 @@ Storage is the only part that could ever cost money. Above 10 GB it is about 2 c
 ## How it is protected
 
 - Every request goes through one small program, `site/src`. The storage behind it has no public address.
-- Friends' password: words are suggested, and weak ones are refused. Ten wrong tries in 15 minutes from one place, or 600 in an hour from everywhere, and the site stops accepting tries for a while. Friends who are already in aren't affected.
+- Friends' password: words are suggested, and weak ones are refused. After ten wrong tries in 15 minutes from one home, 60 in an hour from one part of the internet, or 600 in an hour from everywhere, the site stops accepting tries for a while. Someone determined could use that to keep new friends out for a time. Friends who are already in aren't affected.
 - A friend stays signed in for about 90 days, through a cookie that pages can't read.
 - Search engines are told to stay away, and can't see past the password in any case.
 - Cloudflare holds a fingerprint of the publish key and a salted hash of the password.

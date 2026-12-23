@@ -5,7 +5,7 @@ import { h, problem } from '../../core/dom.ts';
 import { ask, buttons, dialog } from '../../core/overlay.ts';
 import { app } from '../../core/state.ts';
 import { chosen, plural } from '../../core/words.ts';
-import { stopIfBroken } from '../broken.ts';
+import { stopIfBroken, strayText } from '../broken.ts';
 import { api, own } from '../owner.ts';
 import { shrink } from '../thumbs.ts';
 
@@ -13,7 +13,8 @@ export async function copyDialog() {
   if (!(await app.mayLeave())) return;
   const all = app.entries.map(own);
   const picksFrom = (entries: Entry[]) => entries.flatMap((e, i) => chosen(e).map((m, n) => ({ e, i, m, n })));
-  const picks = picksFrom(outgoing(all, { stories: false }).entries);
+  const could = outgoing(all, { stories: false });
+  const picks = picksFrom(could.entries);
   const places = new Set(picks.map((p) => p.i)).size;
   const only = h('input', { type: 'checkbox', checked: places > 0, disabled: !places });
   const stories = h('input', { type: 'checkbox', checked: true });
@@ -58,6 +59,7 @@ export async function copyDialog() {
         {},
         'Anything marked Just for us is left out. Owners’ names from the list and the exact spots where photos were taken are left out too. Captions, tags and pets’ names go with the photos, and names written in the stories stay.',
       ),
+      could.stray.length > 0 && h('p', { class: 'hint' }, `Left out: ${strayText(could)}`),
       nothing,
       buttons(
         h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),

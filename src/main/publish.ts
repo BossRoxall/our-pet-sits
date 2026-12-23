@@ -147,6 +147,8 @@ export class Publishing {
   }
   async finish(viewer: string, data: ShareData): Promise<{ status: SiteStatus; manifest: Manifest }> {
     const { front, files } = await pages(viewer, data);
+    // Looked at again: something else may have been clearing up since this began.
+    this.stored = await this.site.files();
     for (const [p, body] of files) if (!this.has(p)) this.stored.set(p, await this.site.put(p, body));
     const photos = data.entries.flatMap((e) => e.media).flatMap((m) => [`photos/${m.file}`, `photos/${m.thumb}`]);
     const used = [...new Set([...files.keys(), ...photos])];

@@ -1,3 +1,4 @@
+import { looksPrivate } from './story.ts';
 import type { Entry, MediaItem, PetRecord, ShareData } from './types.ts';
 import { petList } from './who.ts';
 
@@ -57,6 +58,7 @@ export function shareData(
   // Only the pets that are in this copy, by name.
   data.pets = [...numbers].map(([id, n]) => {
     const { type, name, breed } = known.get(id)!;
+    if ([type, name, breed].some(looksPrivate)) throw new Error('A pet’s name has “Just for us” in it.');
     return { id: n, type, name, breed };
   });
   return data;

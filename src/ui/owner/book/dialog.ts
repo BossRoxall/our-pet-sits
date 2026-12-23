@@ -10,7 +10,7 @@ import { photo } from '../../core/photos.ts';
 import { app, type Shot } from '../../core/state.ts';
 import { found } from '../../core/timeline-page.ts';
 import { chosen, dates, plural } from '../../core/words.ts';
-import { stopIfBroken } from '../broken.ts';
+import { stopIfBroken, strayText } from '../broken.ts';
 import { api, own } from '../owner.ts';
 import { shrink } from '../thumbs.ts';
 import { forgetShapes } from './maps.ts';
@@ -227,6 +227,7 @@ export async function bookDialog() {
     d.fill(
       'Make a book',
       h('p', {}, 'This makes a PDF that you can print at home, or send to a print service.'),
+      out.stray.length > 0 && h('p', { class: 'hint' }, `Left out: ${strayText(out)}`),
       part(
         'Title',
         h('input', {

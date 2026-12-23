@@ -200,10 +200,20 @@ test('guessing is counted, for one place and for everyone', async (t) => {
   assert.equal(six.filter((x) => x.r.status === 429).length, 2);
   // Getting it right again and again is never a problem.
   for (let i = 0; i < 14; i++) assert.equal((await enter(at, PHRASE, '192.0.2.9')).r.status, 303);
+  // One person with thousands of addresses close together uses up their own neighbourhood and no more.
+  const many = await Promise.all(
+    Array.from({ length: 80 }, (_, i) => enter(at, `wrong wrong wrong ${i}`, `2001:db8:9:${(i % 40) + 1}::1`)),
+  );
+  assert.equal(many.filter((x) => x.r.status === 401).length, 60);
+  assert.equal((await enter(at, PHRASE, '2001:db8:a:1::1')).r.status, 303, 'others still get in');
+  // Something huge isn't a password, and isn't read.
+  assert.equal((await enter(at, `${PHRASE}${' '.repeat(5000)}`, '192.0.2.10')).r.status, 401);
   // From everywhere at once.
   const counter = env.GUESSES;
-  const door = counter.get(counter.idFromName('door')) as unknown as { attempt(who: string): Promise<boolean> };
-  for (let i = 0; i < 700; i++) await door.attempt(`someone ${i}`);
+  const door = counter.get(counter.idFromName('door')) as unknown as {
+    attempt(who: string, near: string): Promise<boolean>;
+  };
+  for (let i = 0; i < 700; i++) await door.attempt(`someone ${i}`, `somewhere ${i}`);
   assert.equal((await enter(at, PHRASE, '198.51.100.1')).r.status, 429);
 });
 

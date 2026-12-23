@@ -23,6 +23,8 @@ interface Saved {
   /** Locked with a key that the Mac's own keychain keeps. Neither is ever written down as it is. */
   key?: string;
   phrase?: string;
+  /** Which password that is, so that an old one is never handed out. */
+  phraseId?: string;
   choices?: PublishChoices;
 }
 interface Seen {
@@ -129,12 +131,12 @@ export function startOnline(tools: Tools) {
       }
     });
   const online = async (s: Site, status: SiteStatus): Promise<Online> => {
-    const { phrase } = saved();
+    const { phrase, phraseId } = saved();
     return {
       at: s.at,
       status,
       data: await seen(s, status),
-      phrase: phrase && status.hasPassword ? await unlock(phrase) : '',
+      phrase: phrase && phraseId && phraseId === status.passwordId ? await unlock(phrase) : '',
     };
   };
 
@@ -165,7 +167,7 @@ export function startOnline(tools: Tools) {
     const s = await site();
     const locked = await lock(phrase);
     const status = await s.password(phrase);
-    await save({ phrase: locked });
+    await save({ phrase: locked, phraseId: status.passwordId });
     return online(s, status);
   });
   /** The name on the site for each photo and video, or null for one that can't be read. */
@@ -206,12 +208,18 @@ export function startOnline(tools: Tools) {
     awake = on ? powerSaveBlocker.start('prevent-app-suspension') : null;
   };
 
+  /** Clearing up goes on when its window is closed, and mustn't take away what is being sent. */
+  let clearing: Promise<unknown> = Promise.resolve();
+  let stops = 0;
   handle('publish-start', async (wanted: string[]) => {
     if (round) throw new SiteError('busy');
+    const before = stops;
+    await clearing.catch(() => {});
     const s = await site();
     const status = await s.status();
     const stored = await s.files();
     const going = new Publishing(s, status, stored, inApp('sending'));
+    if (stops !== before) throw new SiteError('stopped');
     round = { site: s, going };
     keepGoing(true);
     return {
@@ -239,10 +247,12 @@ export function startOnline(tools: Tools) {
     keepGoing(false);
     await writeJson('published.json', { id: manifest.id, made: manifest.made, data } satisfies Seen);
     // It is published. If the clearing up doesn't work now, the next time does it.
-    await going.tidy(status, manifest).catch(() => {});
+    clearing = going.tidy(status, manifest).catch(() => {});
+    await clearing;
     return online(s, status);
   });
   ipcMain.handle('publish-stop', () => {
+    stops++;
     round?.site.stop.abort();
     round = null;
     keepGoing(false);
@@ -253,7 +263,9 @@ export function startOnline(tools: Tools) {
   });
   handle('site-offline', async () => {
     const s = await site();
-    const status = await takeOffline(s, tools.tell);
+    const work = takeOffline(s, tools.tell);
+    clearing = work;
+    const status = await work;
     await fsp.rm(inApp('published.json'), { force: true });
     return online(s, status);
   });

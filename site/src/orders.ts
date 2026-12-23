@@ -43,6 +43,7 @@ const status = (s: State): SiteStatus => ({
   api: SITE_API,
   online: s.online,
   hasPassword: !!s.password,
+  passwordId: s.password?.salt.slice(0, 16) ?? '',
   current: s.current,
   previous: s.previous,
 });

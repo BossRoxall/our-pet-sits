@@ -6,7 +6,7 @@ import { h, icon, problem } from '../../core/dom.ts';
 import { ask, buttons, type Dialog, dialog } from '../../core/overlay.ts';
 import { app } from '../../core/state.ts';
 import { chosen, dates, plural } from '../../core/words.ts';
-import { stopIfBroken } from '../broken.ts';
+import { stopIfBroken, strayText } from '../broken.ts';
 import { api } from '../owner.ts';
 import { shrink } from '../thumbs.ts';
 import { copyDialog } from './copy.ts';
@@ -387,6 +387,7 @@ export async function publishDialog(connect = false) {
           ]
         : []),
       ...(out.ours.length ? [`${plural(out.ours.length, 'entry', 'entries')} marked Just for us`] : []),
+      ...(out.stray.length ? [strayText(out)] : []),
     ];
     return (
       !!lines.length &&

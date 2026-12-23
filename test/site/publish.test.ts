@@ -138,6 +138,16 @@ test('publishing: only what is new, nothing half done, and tidy afterwards', asy
   const stored = [...(await site().files()).keys()];
   assert.ok(stored.includes(`photos/${id('a')}.jpg`), 'the version before can still be brought back');
   await go(data('Four.', ['b', 'c', 'd']), ['b', 'c', 'd']);
+
+  // Another computer clears a photo away while this one is sending. The site stays as it was.
+  const slow = site();
+  const late = new Publishing(slow, await slow.status(), await slow.files(), dir);
+  await late.photo(id('z'), Buffer.from('large z'));
+  await late.photo(`${id('z')}-small`, Buffer.from('small z'));
+  await site().remove([`photos/${id('z')}.jpg`]);
+  await assert.rejects(late.finish(viewer, data('Five.', ['z'])), code('missing'));
+  assert.equal((await site().status()).current?.photos, 3);
+  await site().remove([`photos/${id('z')}-small.jpg`]);
   assert.ok(![...(await site().files()).keys()].includes(`photos/${id('a')}.jpg`), 'and then its photos go');
 
   // Two Macs at once.
