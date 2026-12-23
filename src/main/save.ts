@@ -19,6 +19,7 @@ import * as D from './change-details.ts';
 import * as C from './csv.ts';
 import type { Library } from './library.ts';
 import * as L from './library.ts';
+import { putLinksNow, readLinks } from './links.ts';
 import { backup, oneAtATime, read, two, writeSafely } from './safely.ts';
 
 export const COLUMNS = [
@@ -414,7 +415,9 @@ async function trashAll(
 ) {
   const done: string[] = [],
     failed: Failure[] = [];
-  const before = await L.readMedia(L.entryDir(library, folder));
+  const dir = L.entryDir(library, folder);
+  const before = await L.readMedia(dir);
+  const links = await readLinks(dir);
   for (const name of names) {
     try {
       if (keeper === name) throw new Error('This is the one to keep.');
@@ -425,6 +428,8 @@ async function trashAll(
       if (keeper) await D.joinPhotos(library, folder, keeper, name);
       if (await L.exists(all)) await trash(all);
       if (isChosen) await trash(chosen);
+      // Or it would be back at once, from Photos.
+      if (links.has(name)) await putLinksNow(library.root, dir, new Map([[name, { out: true }]]));
       done.push(name);
     } catch (e) {
       failed.push({ name, why: (e as Error).message });

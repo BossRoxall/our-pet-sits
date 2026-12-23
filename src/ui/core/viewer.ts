@@ -103,7 +103,8 @@ export function viewShots(
     loaded = false;
     controls?.begin();
     stage.querySelector('video')?.pause();
-    if (m.kind === 'video') {
+    if (app.owner?.isAway(m)) fetchAway(e, m);
+    else if (m.kind === 'video') {
       stage.replaceChildren(
         h('video', {
           src: app.mediaUrl(e, m),
@@ -147,6 +148,54 @@ export function viewShots(
     const after = list[(at + 1) % list.length];
     if (after?.m.kind === 'photo') new Image().src = app.mediaUrl(after.e, after.m);
     tick();
+  }
+  /** One that is kept in Photos: its small picture first, until the full one comes from there or from iCloud. */
+  function fetchAway(e: Entry, m: MediaItem) {
+    const still = () => list[at].m === m && full.isConnected;
+    const says = h('p', { class: 'getting', role: 'status' });
+    const small = h('img', { src: app.thumbUrl(e, m), alt: altText(e, m) });
+    small.onerror = () => small.remove();
+    const box = h('div', { class: 'away' }, small, says);
+    stage.replaceChildren(box);
+    // Most are here at once, and then there is nothing to say.
+    const slow = setTimeout(() => {
+      says.textContent = `Getting the full ${m.kind} from Photos`;
+    }, 700);
+    const ready = () => {
+      clearTimeout(slow);
+      if (!still()) return;
+      loaded = true;
+      tick();
+    };
+    const failed = async () => {
+      clearTimeout(slow);
+      const text = await app.owner!.whyAway(e, m);
+      if (still())
+        says.replaceChildren(text, h('button', { class: 'btn', onclick: () => fetchAway(e, m) }, 'Try again'));
+      ready(); // a slideshow goes on with the small one
+    };
+    if (m.kind === 'photo') {
+      const img = h('img', { alt: altText(e, m) });
+      img.src = app.mediaUrl(e, m);
+      img.decode().then(() => {
+        if (still()) stage.replaceChildren(img);
+        ready();
+      }, failed);
+      return;
+    }
+    const video = h('video', {
+      controls: true,
+      autoplay: running || !slides,
+      onloadeddata: () => {
+        if (still()) stage.replaceChildren(video);
+        ready();
+      },
+      onerror: () => failed().then(() => still() && running && move(1)),
+      onended: () => {
+        if (running) move(1);
+      },
+    });
+    video.src = app.mediaUrl(e, m);
   }
   function step(by: 1 | -1) {
     const to = slides ? (at + by + list.length) % list.length : at + by;

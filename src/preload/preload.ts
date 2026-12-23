@@ -15,6 +15,7 @@ const api: Api = {
   chooseFolder: call('choose-folder'),
   getPrefs: call('get-prefs'),
   setPrefs: call('set-prefs'),
+  photoTrouble: call('photo-trouble'),
   setSelected: call('set-selected'),
   saveThumb: call('save-thumb'),
   showFolder: call('show-folder'),

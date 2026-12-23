@@ -30,6 +30,7 @@ import { BROKEN_HELP, short } from './broken.ts';
 import { send } from './change.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { accept, api, own, trashWord } from './owner.ts';
+import { isAway } from './photos-library.ts';
 import { storyEditor } from './story-editor.ts';
 import { shrinkBlob } from './thumbs.ts';
 
@@ -440,7 +441,9 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     freshHead.textContent = adding.length ? `${plural(adding.length, 'new one')}, added when you press Save` : '';
     const n = e?.media.length || 0;
     trash.hidden = !marked.size;
-    trash.textContent = `Move ${plural(marked.size, 'photo')} to the ${trashWord}`;
+    trash.textContent = [...marked].every(isAway)
+      ? `Take ${plural(marked.size, 'photo')} out`
+      : `Move ${plural(marked.size, 'photo')} to the ${trashWord}`;
     oldHead.hidden = !n;
     oldHead.replaceChildren(
       h('h3', {}, `${plural(n, 'photo or video', 'photos and videos')} already here`),
@@ -489,19 +492,25 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   async function removeMarked() {
     if (!e?.folder) return;
     const names = [...marked].map((m) => m.name);
+    const away = [...marked].filter(isAway);
+    const all = away.length === names.length;
     const go = await ask(
-      `Move ${plural(names.length, 'photo')} to the ${trashWord}?`,
+      all
+        ? `Take ${plural(names.length, 'photo')} out of this entry?`
+        : `Move ${plural(names.length, 'photo')} to the ${trashWord}?`,
       [
         h(
           'ul',
           { class: 'names' },
           names.map((n) => h('li', {}, n)),
         ),
-        `You can get them back from the ${trashWord}. This happens now, before you press Save.`,
+        !all && `You can get them back from the ${trashWord}. This happens now, before you press Save.`,
+        away.length > 0 &&
+          `${all ? 'They are' : `${plural(away.length, 'photo')} of these ${away.length === 1 ? 'is' : 'are'}`} only in Photos, and nothing changes there. ${all ? 'They only leave this entry.' : 'Those only leave this entry.'}`,
       ],
       [
         { text: 'Cancel', value: '' },
-        { text: `Move to the ${trashWord}`, value: 'yes', main: true, danger: true },
+        { text: all ? 'Take out' : `Move to the ${trashWord}`, value: 'yes', main: true, danger: true },
       ],
     );
     if (go !== 'yes') return;
@@ -511,7 +520,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       marked.clear();
       drawOld();
       note(
-        `${plural(r.done.length, 'photo')} moved to the ${trashWord}.${r.failed.length ? ` Left in place: ${r.failed.map((f) => `${f.name}: ${f.why}`).join('; ')}` : ''}`,
+        `${plural(r.done.length, 'photo')} ${all ? 'taken out of this entry' : `moved to the ${trashWord}`}.${r.failed.length ? ` Left in place: ${r.failed.map((f) => `${f.name}: ${f.why}`).join('; ')}` : ''}`,
       );
     } catch (err) {
       problem(err);

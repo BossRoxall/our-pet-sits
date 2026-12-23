@@ -8,6 +8,7 @@ import { app } from '../core/state.ts';
 import { viewer } from '../core/viewer.ts';
 import { plural } from '../core/words.ts';
 import { api, reload, trashWord } from './owner.ts';
+import { isAway } from './photos-library.ts';
 import { saveThumb } from './thumbs.ts';
 
 async function look(e: OwnedEntry, m: MediaItem): Promise<Look> {
@@ -70,7 +71,7 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
     const { info, exact } = await api.compareFiles(e.folder!);
     const looks: Look[] = [];
     const sharp = new Map<string, number>();
-    const work = e.media.filter((m) => m.kind === 'photo');
+    const work = e.media.filter((m) => m.kind === 'photo' && !isAway(m));
     bar.max = work.length;
     await Promise.all(
       [0, 1, 2].map(async () => {

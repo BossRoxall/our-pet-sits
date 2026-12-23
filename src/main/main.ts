@@ -22,8 +22,10 @@ import { themeFor } from '../shared/themes.ts';
 import type { LoadResult, PhotoChange, SaveRequest, ShareData, Was } from '../shared/types.ts';
 import * as book from './book.ts';
 import * as details from './change-details.ts';
+import { FromPhotos } from './from-photos.ts';
 import { heicToJpeg } from './heic.ts';
 import * as L from './library.ts';
+import { PHOTOS } from './links.ts';
 import { previewFile, startOnline } from './online.ts';
 import { findPlaces } from './places.ts';
 import { writeSafely } from './safely.ts';
@@ -124,6 +126,18 @@ const tidyUp = () => {
   for (const [kind, most] of Object.entries(LIMITS))
     tidy(path.join(app.getPath('userData'), kind), most).catch((e) => console.info('tidying:', e.message));
 };
+/** In a packaged app the helper is beside it. While developing, a stand-in can be named. */
+const helper = app.isPackaged
+  ? process.platform === 'darwin'
+    ? [path.join(process.resourcesPath, 'photos-helper')]
+    : null
+  : process.env.PETSITS_PHOTOS
+    ? (JSON.parse(process.env.PETSITS_PHOTOS) as string[])
+    : null;
+let brought = 0;
+const fromPhotos = new FromPhotos(helper, path.join(app.getPath('userData'), 'photos'), () => {
+  if (++brought % 50 === 0) tidyUp();
+});
 /** The file itself, or a JPEG made from it if it's a HEIC. */
 async function viewable(file: string) {
   if (!/\.hei[cf]$/i.test(file)) return file;
@@ -217,6 +231,13 @@ async function handle(request: Request) {
     if (url.host === 'preview') return await previewFile(url, request, online);
     const parts = url.pathname.split('/').slice(1).map(decodeURIComponent);
     if ((parts[0] === 'media' || parts[0] === 'thumb') && parts.length === 4 && library) {
+      if (parts[2] === PHOTOS) {
+        const file =
+          parts[0] === 'media'
+            ? await viewable(await fromPhotos.original(library, parts[1], parts[3]))
+            : await fromPhotos.small(library, parts[1], parts[3], EDGE);
+        return await serveFile(file, request);
+      }
       const file = L.mediaPath(library, parts[1], parts[2], parts[3]);
       return await serveFile(parts[0] === 'media' ? await viewable(file) : await thumb(file), request);
     }
@@ -256,8 +277,9 @@ ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
 });
 ipcMain.handle('get-prefs', () => settings.getPrefs());
 ipcMain.handle('set-prefs', (_e, prefs) => settings.setPrefs(readPrefs(prefs)));
+ipcMain.handle('photo-trouble', (_e, folder: string, name: string) => fromPhotos.why(folder, name));
 ipcMain.handle('set-selected', (_e, folder: string, name: string, on: boolean) =>
-  L.setSelected(lib(), folder, name, on),
+  L.setSelected(lib(), folder, name, on, () => fromPhotos.original(lib(), folder, name)),
 );
 ipcMain.handle('save-thumb', async (_e, folder: string, sub: string, name: string, bytes: Uint8Array) => {
   const out = await cached('thumbs', L.mediaPath(lib(), folder, sub, name));

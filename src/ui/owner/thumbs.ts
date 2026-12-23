@@ -3,6 +3,7 @@ import workerText from 'jpeg-worker';
 import type { Entry, MediaItem } from '../../shared/types.ts';
 import { app } from '../core/state.ts';
 import { api, own } from './owner.ts';
+import { isAway } from './photos-library.ts';
 
 export const THUMB = { edge: 560, quality: 0.82 };
 
@@ -83,6 +84,12 @@ async function work() {
   work();
 }
 export function makeThumb(img: HTMLImageElement, e: Entry, m: MediaItem) {
+  // Photos was asked already. Making one here would fetch the whole photo.
+  if (isAway(m)) {
+    img.closest('.ph')?.classList.add('unreadable');
+    img.remove();
+    return;
+  }
   queue.push({
     img,
     run: async () => {

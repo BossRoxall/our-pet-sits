@@ -5,7 +5,8 @@ export type EntryType = 'Sit' | 'Between' | 'Home';
 export type Vehicle = 'Car' | 'Plane' | 'Train' | 'Ferry';
 /** Latitude, longitude. Town level: two decimal places. */
 export type Point = [number, number];
-export type MediaFolder = 'All images' | 'Selected images';
+/** The two folders a photo's file can be in. "Photos" is the Photos library: there is no file here. */
+export type MediaFolder = 'All images' | 'Selected images' | 'Photos';
 
 /** What someone has said about a photo. */
 export interface PhotoDetails {
@@ -41,6 +42,18 @@ export interface MediaItem extends PhotoDetails {
   file?: string;
   thumb?: string;
 }
+
+export type PhotoTrouble =
+  | 'denied'
+  | 'offline'
+  | 'away'
+  | 'gone'
+  | 'drive'
+  | 'disk'
+  | 'cancelled'
+  | 'failed'
+  /** Nobody has found it in the library yet. */
+  | 'unmatched';
 
 /** A pet at one sit. */
 export interface Here {
@@ -183,6 +196,8 @@ export interface Api {
   chooseFolder(): Promise<LoadResult | null>;
   getPrefs(): Promise<Partial<Prefs>>;
   setPrefs(prefs: Prefs): Promise<void>;
+  /** Why a photo that is kept in Photos couldn't be had, or null. */
+  photoTrouble(folder: string, name: string): Promise<PhotoTrouble | null>;
   setSelected(folder: string, name: string, on: boolean): Promise<void>;
   saveThumb(folder: string, sub: string, name: string, bytes: Uint8Array): Promise<void>;
   showFolder(folder: string): Promise<string>;

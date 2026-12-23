@@ -1,0 +1,105 @@
+// Pictures for the window that have to come from the Photos library, and why one couldn't.
+import crypto from 'node:crypto';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import * as L from './library.ts';
+import { readLinks, smallOf } from './links.ts';
+import { Photos, PhotosError, type Trouble } from './photos.ts';
+
+export class FromPhotos {
+  readonly photos: Photos | null;
+  private readonly cache: string;
+  private readonly fetched: () => void;
+  /** What this Mac calls the ones that were looked up. */
+  private local = new Map<string, string>();
+  private coming = new Map<string, Promise<string>>();
+  private troubles = new Map<string, Trouble | 'unmatched'>();
+  constructor(command: string[] | null, cache: string, fetched = () => {}) {
+    this.photos = command && new Photos(command);
+    this.cache = cache;
+    this.fetched = fetched;
+  }
+
+  why(folder: string, name: string) {
+    return this.troubles.get(`${folder}/${name}`) || null;
+  }
+
+  private async idOf(dir: string, name: string) {
+    const links = await readLinks(dir);
+    const cloud = links.get(name)?.cloud;
+    if (!cloud) return null;
+    if (!this.local.has(cloud)) {
+      // The whole entry at once: Apple says that asking is slow, however few it is for.
+      const all = [...links.values()].flatMap((l) => (l.cloud && !this.local.has(l.cloud) ? [l.cloud] : []));
+      const { ids } = await this.photos!.here(all);
+      for (const [c, id] of Object.entries(ids)) this.local.set(c, id);
+    }
+    const id = this.local.get(cloud);
+    if (!id) throw new PhotosError('gone');
+    return { id, cloud };
+  }
+
+  /** The original, from this app's cache or from Photos. */
+  async original(library: L.Library, folder: string, name: string): Promise<string> {
+    const dir = L.entryDir(library, folder);
+    return this.get(folder, name, 'full', async () => {
+      const found = await this.idOf(dir, name);
+      if (!found) return null;
+      const out = this.place(found.cloud, 'full', path.extname(name));
+      if (!(await L.exists(out))) await this.fetch(out, (to) => this.photos!.original(found.id, to, true));
+      return out;
+    });
+  }
+  /** A small picture: the one in the folder, or else one from Photos. */
+  async small(library: L.Library, folder: string, name: string, edge: number): Promise<string> {
+    const dir = L.entryDir(library, folder);
+    const kept = smallOf(dir, name);
+    if (await L.exists(kept)) return kept;
+    return this.get(folder, name, 'small', async () => {
+      const found = await this.idOf(dir, name);
+      if (!found) return null;
+      const out = this.place(found.cloud, `small-${edge}`, '.jpg');
+      if (!(await L.exists(out))) await this.fetch(out, (to) => this.photos!.small(found.id, edge, to, true));
+      return out;
+    });
+  }
+
+  private place(cloud: string, what: string, ext: string) {
+    const key = crypto.createHash('sha1').update(`${cloud}|${what}`).digest('hex');
+    return path.join(this.cache, key + ext.toLowerCase());
+  }
+  private async fetch(out: string, into: (to: string) => Promise<void>) {
+    await fsp.mkdir(this.cache, { recursive: true });
+    const making = `${out}.${crypto.randomUUID()}.tmp`;
+    try {
+      await into(making);
+      await fsp.rename(making, out);
+    } finally {
+      await fsp.rm(making, { force: true });
+    }
+    this.fetched();
+  }
+  private get(folder: string, name: string, what: string, how: () => Promise<string | null>) {
+    const key = `${folder}/${name}`;
+    let one = this.coming.get(`${what} ${key}`);
+    if (!one) {
+      one = (async () => {
+        try {
+          if (!this.photos) throw new PhotosError('failed');
+          const file = await how();
+          if (!file) {
+            this.troubles.set(key, 'unmatched');
+            throw new Error('unmatched');
+          }
+          this.troubles.delete(key);
+          return file;
+        } catch (e) {
+          if (e instanceof PhotosError) this.troubles.set(key, e.why);
+          throw e;
+        }
+      })().finally(() => this.coming.delete(`${what} ${key}`));
+      this.coming.set(`${what} ${key}`, one);
+    }
+    return one;
+  }
+}

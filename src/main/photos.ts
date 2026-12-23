@@ -2,12 +2,13 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import readline from 'node:readline';
 import type { Asset } from '../shared/photo-match.ts';
+import type { PhotoTrouble } from '../shared/types.ts';
 
 export type May = 'yes' | 'some' | 'no' | 'restricted' | 'ask';
 /** An item as the helper describes it. `cloud` is the same on every Mac that shares the library. */
 export type Item = Asset & { cloud?: string; live?: boolean };
 /** Why something couldn't be had. The words for people are in the window. */
-export type Trouble = 'denied' | 'offline' | 'away' | 'gone' | 'drive' | 'disk' | 'cancelled' | 'failed';
+export type Trouble = Exclude<PhotoTrouble, 'unmatched'>;
 export class PhotosError extends Error {
   readonly why: Trouble;
   constructor(why: Trouble) {

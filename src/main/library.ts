@@ -10,6 +10,7 @@ import type { EntryType, MediaFolder, MediaItem, OwnedEntry, PetRecord, Point } 
 import { follow, identify } from '../shared/who.ts';
 import * as C from './csv.ts';
 import * as D from './details.ts';
+import { LINKS, type Linked, PHOTOS, readLinks } from './links.ts';
 
 export interface Library {
   root: string;
@@ -143,10 +144,17 @@ export function joinLive(list: MediaItem[]): MediaItem[] {
 }
 
 export async function readMedia(dir: string): Promise<MediaItem[]> {
-  const [all, selected] = await Promise.all([listMedia(path.join(dir, ALL)), listMedia(path.join(dir, SELECTED))]);
+  const [all, selected, linked] = await Promise.all([
+    listMedia(path.join(dir, ALL)),
+    listMedia(path.join(dir, SELECTED)),
+    // One that can't be read is reported by readLibrary.
+    readLinks(dir).catch(() => new Map<string, Linked>()),
+  ]);
   const chosen = new Set(selected);
   const inAll = new Set(all);
-  const list = [...all, ...selected.filter((n) => !inAll.has(n))].sort().map((name): MediaItem => {
+  const here = new Set([...all, ...selected].map((n) => n.normalize('NFC')));
+  const away = [...linked].flatMap(([n, l]) => (!l.out && mediaKind(n) && !here.has(n.normalize('NFC')) ? [n] : []));
+  const list = [...all, ...selected.filter((n) => !inAll.has(n)), ...away].sort().map((name): MediaItem => {
     const t = /^(\d{4}-\d\d-\d\d) (\d\d)\.(\d\d)\.\d\d /.exec(name);
     return {
       name,
@@ -154,7 +162,7 @@ export async function readMedia(dir: string): Promise<MediaItem[]> {
       day: t ? t[1] : null,
       time: t ? `${t[2]}:${t[3]}` : null,
       selected: chosen.has(name),
-      from: inAll.has(name) ? ALL : SELECTED,
+      from: inAll.has(name) ? ALL : chosen.has(name) ? SELECTED : PHOTOS,
     };
   });
   return joinLive(list);
@@ -276,6 +284,7 @@ export async function readLibrary(root: string): Promise<Read | null> {
       }
       const dir = path.join(timeline, c.folder);
       entry.media = await readMedia(dir);
+      await opened(path.join(dir, LINKS));
       const details = await opened(path.join(dir, D.DETAILS));
       if (details) await D.apply(details, entry.media, (m) => path.join(dir, m.from, m.name));
       entry.who = identify(c.petsRaw, details ? D.linksIn(details) : [], entry.id).map((h) => ({
@@ -312,14 +321,29 @@ export function mediaPath(library: Library, folder: string, sub: string, name: s
   return path.join(dir, sub, name);
 }
 
-export async function setSelected(library: Library, folder: string, name: string, on: boolean): Promise<void> {
+/** `fetched` gets a photo that has no file here. */
+export async function setSelected(
+  library: Library,
+  folder: string,
+  name: string,
+  on: boolean,
+  fetched?: () => Promise<string>,
+): Promise<void> {
   const original = mediaPath(library, folder, ALL, name);
   const chosen = mediaPath(library, folder, SELECTED, name);
   if (on) {
     if (await exists(chosen)) return;
     await fsp.mkdir(path.dirname(chosen), { recursive: true });
     // FICLONE: where the disk allows it, the copy shares its storage with the original.
-    await fsp.copyFile(original, chosen, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
+    const from = fetched && !(await exists(original)) ? await fetched() : original;
+    // Under another name until all of it is there: a copy from the cache may be on another disk.
+    const making = path.join(path.dirname(chosen), `.${name}.${process.pid}.tmp`);
+    try {
+      await fsp.copyFile(from, making, fs.constants.COPYFILE_FICLONE);
+      if (!(await exists(chosen))) await fsp.rename(making, chosen);
+    } finally {
+      await fsp.rm(making, { force: true });
+    }
     return;
   }
   if (!(await exists(chosen))) return;

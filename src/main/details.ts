@@ -41,6 +41,7 @@ export async function open(file: string): Promise<Opened> {
 
 const ABOUT: Record<string, string> = {
   [DETAILS]: 'Captions, tags and pets for the photos in this folder. Made by Our Pet Sits.',
+  'Photos library.json': 'Photos of this entry that are in the Photos library. Made by Our Pet Sits.',
   [PETS]: 'The pets the app has been told about. Made by Our Pet Sits.',
 };
 export const text = ({ file, data }: Opened) =>

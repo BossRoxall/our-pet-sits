@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 
 const GB = 1e9;
-export const LIMITS = { thumbs: 4 * GB, converted: 2 * GB };
+export const LIMITS = { thumbs: 4 * GB, converted: 2 * GB, photos: 4 * GB };
 
 /** Removes the pictures that were looked at longest ago, until what is left fits well inside `most` bytes. */
 export async function tidy(dir: string, most: number): Promise<number> {

@@ -7,6 +7,7 @@ import { bookDialog } from './book/dialog.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
 import { labels } from './labels.ts';
+import { isAway, whyAway } from './photos-library.ts';
 import { publishDialog, startPublishing } from './publish/dialog.ts';
 import { publishButton, recount } from './publish/since.ts';
 import { notThisPet, petTools, pictureButton, sameQuestion } from './same-pets.ts';
@@ -147,6 +148,8 @@ export function startOwner() {
     form: formPage,
     makeThumb,
     letGo: api.letGo,
+    isAway,
+    whyAway,
   };
   // Pick up stories saved in another program and photos moved by hand. Never
   // while something is open that a redraw would throw away.

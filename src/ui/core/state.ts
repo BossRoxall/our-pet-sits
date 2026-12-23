@@ -51,6 +51,10 @@ export interface Owner {
   notThisPet(p: Pet, e: Entry): Node | '';
   pictureButton(p: Pet, shot: Shot, changed: () => void): Node;
   form(main: HTMLElement, e: Entry | null): () => void;
+  /** It has no file here, only a place in Photos. */
+  isAway(m: MediaItem): boolean;
+  /** Why it couldn't be had from there, in words. */
+  whyAway(e: Entry, m: MediaItem): Promise<string>;
   /** Lets go of the pictures of the page that was left. */
   letGo(): void;
   /** Makes a missing small picture. */
