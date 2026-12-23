@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.9.0
 
 - Make a light folder, in Settings: a copy of the PetSits folder for a Mac that has the same photos in its Photos app. It has the stories, captions, tags, pets and selected photos, and small pictures of all the others.
 - Connect to Photos, in Settings, for a light folder. The app finds the photos in Photos by name, time and size. Where it isn't sure it shows the likely ones side by side, and someone chooses.
