@@ -96,6 +96,15 @@ test('keys work as soon as something is opened with the mouse', async (t) => {
     await press('ArrowLeft', name);
     await title('Little Marrow');
   }
+  await button('Larger map').click();
+  await page.locator('dialog .maplibregl-canvas').waitFor();
+  await press('+', 'larger map');
+  await press('Escape', 'larger map');
+  await gone('dialog');
+  await press('ArrowRight', 'after the larger map');
+  await title('North Coast, Denbury');
+  await press('ArrowLeft', 'after the larger map');
+  await title('Little Marrow');
   await button('Find duplicates').click();
   await page.locator('dialog[open]').waitFor();
   await press('Escape', 'duplicates');

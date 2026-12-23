@@ -57,7 +57,7 @@ There is no UI framework. `src/ui/core/dom.ts` has a small `h()` helper, and eac
 
 Publishing is in `src/main/publish.ts` (what is sent) and `src/main/site.ts` (how). Files are named by a hash of what is in them, so only new ones are sent. A version is a list of files, and the last step of publishing points the site at the new list. That makes the change happen all at once, and lets an interrupted one carry on.
 
-The story editor is ProseMirror, and is only in the family's app. The globe is MapLibre GL JS. Pins, routes, labels and the vehicle are drawn on a canvas above it. The simple map is drawn from Natural Earth shapes inside the app and works offline. Street tiles come from OpenFreeMap and satellite tiles from EOX; if either stops answering, the simple map takes over. MapLibre's worker is bundled as text and started from a Blob, because browsers refuse to load a worker file from `file://`.
+The story editor is ProseMirror, and is only in the family's app. The globe, and the map at the top of each story, are MapLibre GL JS. Pins, routes, labels and the vehicle are drawn on a canvas above it. The simple map is drawn from Natural Earth shapes inside the app and works offline. Street tiles come from OpenFreeMap and satellite tiles from EOX; if either stops answering, the simple map takes over. MapLibre's worker is bundled as text and started from a Blob, because browsers refuse to load a worker file from `file://`.
 
 iPhone HEIC photos are converted by libheif (WebAssembly) in a worker thread, and the JPEG is kept in the app's cache. The original is never changed.
 

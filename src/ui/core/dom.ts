@@ -49,6 +49,7 @@ const PATHS = {
   up: 'M12 19V6M6 11.5L12 5.5l6 6',
   undo: 'M8 5L4 9l4 4M4 9h10a5.5 5.5 0 010 11h-3',
   redo: 'M16 5l4 4-4 4M20 9H10a5.5 5.5 0 000 11h3',
+  larger: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
   settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
 };
 export function icon(name: keyof typeof PATHS) {

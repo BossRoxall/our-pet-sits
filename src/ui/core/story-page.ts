@@ -4,6 +4,7 @@ import { choice, h, icon, note } from './dom.ts';
 import { useKeys } from './keys.ts';
 import { pets } from './pets.ts';
 import { altText, photo } from './photos.ts';
+import { leaveStrip, placeStrip } from './place-map.ts';
 import { reader } from './read-aloud.ts';
 import { STORY_VIEWS } from './settings.ts';
 import { app, go, indexOf, setPrefs } from './state.ts';
@@ -91,6 +92,8 @@ export function storyPage(main: HTMLElement): () => void {
   const photos = h('section', { class: 'photos' });
   const voice = view === 'reader' ? reader(spoken(words)) : null;
 
+  const where = placeStrip(e);
+  const map = where?.box || '';
   const scroller = (...kids: (Node | string)[]) => h('div', { class: 'scroller', tabindex: '-1' }, ...kids);
   main.append(
     h(
@@ -112,13 +115,14 @@ export function storyPage(main: HTMLElement): () => void {
   );
   if (view === 'side')
     main.append(
-      h('div', { class: 'scroller words', tabindex: '-1' }, h('article', {}, heading, story)),
+      h('div', { class: 'scroller words', tabindex: '-1' }, map, h('article', {}, heading, story)),
       scroller(photos),
     );
-  else if (view === 'gallery') main.append(scroller(h('article', { class: 'chapter' }, heading, photos)));
+  else if (view === 'gallery') main.append(scroller(map, h('article', { class: 'chapter' }, heading, photos)));
   else if (view === 'reader')
     main.append(
       scroller(
+        map,
         h(
           'article',
           { class: 'chapter easy' },
@@ -141,7 +145,9 @@ export function storyPage(main: HTMLElement): () => void {
         ),
       ),
     );
-  else main.append(scroller(h('article', { class: 'chapter' }, heading, story, photos)));
+  else main.append(scroller(map, h('article', { class: 'chapter' }, heading, story, photos)));
+
+  where?.show();
 
   // ---------- photos ----------
   const marked = new Set<MediaItem>();
@@ -347,5 +353,6 @@ export function storyPage(main: HTMLElement): () => void {
   return () => {
     voice?.stop();
     release();
+    leaveStrip();
   };
 }

@@ -433,6 +433,7 @@ test('without a map the rest of the app still works', async (t) => {
   await page.locator('.card h2', { hasText: 'Little Marrow' }).waitFor();
   await page.keyboard.press('Escape');
   await openStory(r);
+  assert.equal(await page.locator('.place-map').isVisible(), false, 'no empty box where the map would be');
   await button('Edit').click();
   await page.getByText('The map can’t be drawn on this computer').waitFor();
   await button('Save').click();

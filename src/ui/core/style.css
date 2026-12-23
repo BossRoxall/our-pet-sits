@@ -22,6 +22,7 @@
   --control: 2.6rem;
   --control-small: 2.35rem;
   --control-side: 1rem;
+  --map-strip: 10.5rem;
 }
 :root[data-spacing="compact"] {
   --s1: 0.1rem;
@@ -33,6 +34,7 @@
   --control: 2rem;
   --control-small: 1.75rem;
   --control-side: 0.8rem;
+  --map-strip: 8rem;
 }
 :root[data-text="large"] {
   font-size: 19.5px;
@@ -334,6 +336,7 @@ main.globe-page {
   container-type: size;
 }
 .globe-wrap,
+.place-map,
 .pin-map {
   position: relative;
   min-width: 0;
@@ -475,6 +478,55 @@ main.globe-page {
   .key {
     display: none;
   }
+}
+
+/* Where a sit was, at the top of its story. All of it opens the larger map, and none of it moves. */
+.place-map {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  height: var(--map-strip);
+  padding: 0.8rem;
+  background: var(--space);
+  border-bottom: 1px solid var(--line);
+}
+.place-map[hidden] {
+  display: none;
+}
+.place-map .map-holder,
+.place-map .maplibregl-canvas-container {
+  pointer-events: none;
+}
+.place-map .btn {
+  z-index: 1; /* over the map, without a position of its own, so that what follows covers all of the strip */
+}
+.place-map .btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.place-map .credit {
+  z-index: 2;
+}
+.words > .place-map {
+  margin: calc(-1 * var(--s5)) -2rem var(--s5);
+}
+dialog.map-dialog {
+  width: min(84rem, 94vw);
+  height: min(58rem, 90vh);
+  overflow: hidden;
+}
+dialog.map-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.map-dialog .globe-wrap {
+  border: 1.5px solid var(--edge);
+  border-radius: 6px;
+  background: var(--space);
+}
+.map-dialog .actions {
+  margin-top: var(--s4);
 }
 
 /* ---------- the bar for things that move on by themselves ---------- */
@@ -2005,6 +2057,9 @@ dialog progress {
 
 /* On a short window the name matters more than a tall photo. */
 @media (max-height: 760px) {
+  .place-map {
+    height: min(var(--map-strip), 8.5rem);
+  }
   .card .carousel {
     height: 9rem;
   }

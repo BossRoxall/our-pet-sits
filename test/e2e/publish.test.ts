@@ -65,6 +65,7 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   await preview.getByRole('button', { name: 'Timeline', exact: true }).click();
   await preview.locator('button.row').click();
   await preview.waitForFunction(() => document.querySelector<HTMLImageElement>('.tile img')?.naturalWidth);
+  await preview.getByRole('button', { name: 'Larger map' }).waitFor();
   assert.equal(await preview.getByRole('button', { name: /Edit|Publish/ }).count(), 0);
   await preview.close();
 

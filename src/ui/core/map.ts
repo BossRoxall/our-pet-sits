@@ -6,7 +6,7 @@ import workerText from 'maplibre-worker';
 import labels from '../../generated/labels.json';
 import { vehicle } from '../../shared/journey.ts';
 import type { Entry, MapType, Point, Vehicle } from '../../shared/types.ts';
-import { besideThis, closer, credits, styleFor, ZOOM } from './basemaps.ts';
+import { besideThis, closer, credits, REGION, styleFor, ZOOM } from './basemaps.ts';
 import { calm, h } from './dom.ts';
 import { app, onPrefs, theme } from './state.ts';
 import { drawVehicle } from './vehicles.ts';
@@ -59,6 +59,8 @@ export function makeMap(
   options: { center: LngLat; zoom: number },
   notice: (text: string) => void,
   wanted = () => app.prefs.mapType,
+  /** Only a picture: nothing on it moves, and it is always flat, as a globe seen through a narrow strip looks bent. */
+  still = false,
 ) {
   const credit = h('p', { class: 'credit' });
   const holder = h('div', { class: 'map-holder' });
@@ -75,19 +77,19 @@ export function makeMap(
     fadeDuration: 0,
     maxTileCacheSize: 24, // the usual number is far more than anyone comes back to
     refreshExpiredTiles: false,
-    keyboard: true,
+    interactive: !still,
   });
   // MapLibre ignores a change of size that comes before its first frame.
   const settle = requestAnimationFrame(() => map.resize());
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
-  const flat = () => app.prefs.mapShape === 'flat';
+  const flat = () => still || app.prefs.mapShape === 'flat';
   const projection = () => ({ type: flat() ? 'mercator' : 'globe' }) as const;
   /** The same map, so what is in the middle stays there at the same size. */
   function bend() {
     // Side by side copies of a flat world would have no pins on them.
     map.setRenderWorldCopies(!flat());
-    box.dataset.shape = app.prefs.mapShape;
+    box.dataset.shape = flat() ? 'flat' : 'globe';
     if (map.getProjection()?.type !== projection().type) map.setProjection(projection());
   }
   let ready = false; // a style that is still on its way can't be bent
@@ -105,7 +107,7 @@ export function makeMap(
     const mine = ++turn;
     failures = 0;
     try {
-      if (want === 'simple') closer(map);
+      if (want === 'simple' && !still) closer(map);
       const style = await styleFor(want, theme());
       if (mine !== turn) return;
       shown = key;
@@ -122,10 +124,10 @@ export function makeMap(
       await use('simple');
     }
   }
-  map.on('zoom', () => type === 'simple' && closer(map));
+  if (!still) map.on('zoom', () => type === 'simple' && closer(map));
   // Better in a quiet moment than in the middle of the first flight, where it would show.
   // On the web site it is a large file, so it waits until someone goes close.
-  if (!ON_THE_WEB) map.on('idle', () => type === 'simple' && closer(map, true));
+  if (!ON_THE_WEB && !still) map.on('idle', () => type === 'simple' && closer(map, true));
   map.on('data', (e) => {
     if ('tile' in e && e.tile) failures = 0;
   });
@@ -156,15 +158,24 @@ export function makeMap(
 }
 
 export const NO_MAP = 'The map can’t be drawn on this computer just now. Restarting the computer may bring it back.';
-type SitMapLike = Pick<SitMap, 'held' | 'destroy' | 'show' | 'zoomBy' | 'overview' | 'goTo' | 'travel' | 'stopTrip'>;
+type SitMapLike = Pick<
+  SitMap,
+  'held' | 'destroy' | 'show' | 'zoomBy' | 'overview' | 'goTo' | 'place' | 'travel' | 'stopTrip'
+>;
+interface Look {
+  /** What a screen reader calls it. */
+  label: string;
+  still?: boolean;
+}
 /** The map, or, on a computer that can't draw one, a message in its place and everything else still working. */
 export function sitMap(
   box: HTMLElement,
   pick: (indexes: number[]) => void,
   notice: (text: string) => void,
+  look: Look,
 ): SitMapLike {
   try {
-    return new SitMap(box, pick, notice);
+    return new SitMap(box, pick, notice, look);
   } catch (e) {
     console.info(e);
     box.querySelectorAll('.map-holder, .credit, .zoom, .map-types, .key').forEach((x) => x.remove());
@@ -177,6 +188,7 @@ export function sitMap(
       zoomBy: nothing,
       overview: nothing,
       goTo: nothing,
+      place: nothing,
       stopTrip: nothing,
       travel: async () => true,
     };
@@ -203,14 +215,22 @@ class SitMap {
 
   private unwatch = () => {};
   private pick: (indexes: number[]) => void;
-  constructor(box: HTMLElement, pick: (indexes: number[]) => void, notice: (text: string) => void) {
+  private still: boolean;
+  constructor(
+    box: HTMLElement,
+    pick: (indexes: number[]) => void,
+    notice: (text: string) => void,
+    { label, still = false }: Look,
+  ) {
     this.pick = pick;
-    this.made = makeMap(box, { center: [-55, 40], zoom: 1.2 }, notice);
+    this.still = still;
+    this.made = makeMap(box, { center: [-55, 40], zoom: 1.2 }, notice, undefined, still);
     this.map = this.made.map;
     const holder = this.map.getCanvasContainer();
     holder.append(this.canvas);
     const el = this.map.getCanvas();
-    el.setAttribute('aria-label', 'Map of every sit. Arrow keys move it.');
+    if (still) this.map.getContainer().setAttribute('aria-hidden', 'true');
+    else el.setAttribute('aria-label', label);
     this.map.on('render', () => this.draw());
     this.map.on('resize', () => this.size());
     this.map.on('click', (e) => {
@@ -250,10 +270,20 @@ class SitMap {
   zoomBy(d: number) {
     this.map.easeTo({ zoom: this.map.getZoom() + d, duration: calm.matches ? 0 : 300 });
   }
-  overview() {
+  /** All of it. With a `center`, the stop that was chosen stays chosen. */
+  overview(center?: LngLat) {
     this.stopTrip();
-    this.current = -1;
-    this.move([-55, 40], this.worldZoom(), 1200);
+    if (!center) this.current = -1;
+    this.move(center || [-55, 40], this.worldZoom(), 1200);
+  }
+  /** Shows which part of the country a stop is in. */
+  place(i: number, slowly = false) {
+    this.stopTrip();
+    this.current = i;
+    const s = this.stops.find((x) => x.i === i);
+    if (!s) return;
+    if (slowly) this.move(s.p, REGION, 900);
+    else this.map.jumpTo({ center: s.p, zoom: REGION });
   }
   goTo(i: number) {
     this.stopTrip();
@@ -368,7 +398,7 @@ class SitMap {
     return lo;
   }
   private get flat() {
-    return app.prefs.mapShape === 'flat';
+    return this.still || app.prefs.mapShape === 'flat';
   }
   /** How wide the whole flat world is, in pixels. */
   private world(zoom = this.map.getZoom()) {
@@ -619,7 +649,13 @@ class SitMap {
     const boxes: [number, number, number, number][] = [];
     const label = (text: string, x: number, y: number, r: number, font: string, color: string, always = false) => {
       ctx.font = font;
-      const box: [number, number, number, number] = [x + r + 5, y - 10, ctx.measureText(text).width, 20];
+      const wide = ctx.measureText(text).width;
+      const box: [number, number, number, number] = [x + r + 5, y - 10, wide, 20];
+      // The one that has to be there goes under its pin where there is no room beside it.
+      if (always && box[0] + wide > w - 6 && x < w) {
+        box[0] = Math.max(6, Math.min(w - wide - 6, x - wide / 2));
+        box[1] = y + r + 6;
+      }
       if (
         !always &&
         (box[0] + box[2] > w ||
@@ -633,9 +669,9 @@ class SitMap {
       ctx.lineJoin = 'round';
       ctx.lineWidth = 4;
       ctx.strokeStyle = c.halo;
-      ctx.strokeText(text, box[0], y);
+      ctx.strokeText(text, box[0], box[1] + 10, w - 12);
       ctx.fillStyle = color;
-      ctx.fillText(text, box[0], y);
+      ctx.fillText(text, box[0], box[1] + 10, w - 12);
       return true;
     };
     for (const g of groups) {

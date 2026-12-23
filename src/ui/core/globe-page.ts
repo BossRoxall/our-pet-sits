@@ -2,13 +2,12 @@ import { byWords, nextIndex, vehicle } from '../../shared/journey.ts';
 import { inRange, type Range } from '../../shared/search.ts';
 import { openWords } from '../../shared/story.ts';
 import type { Entry } from '../../shared/types.ts';
-import { choice, h, icon, iconButton, note } from './dom.ts';
+import { h, icon, note } from './dom.ts';
 import { useKeys } from './keys.ts';
-import { sitMap } from './map.ts';
+import { mapView } from './map-view.ts';
 import { carousel } from './photos.ts';
 import { player } from './player.ts';
-import { MAP_SHAPES, MAP_TYPES } from './settings.ts';
-import { app, go, indexOf, onPrefs, setPrefs } from './state.ts';
+import { app, go, indexOf, onPrefs } from './state.ts';
 import { canOpen } from './story-page.ts';
 import { strip } from './strip.ts';
 import { viewer } from './viewer.ts';
@@ -23,33 +22,11 @@ export function globePage(main: HTMLElement): () => void {
   let at = indexOf(app.view.id);
   if (at >= 0 && !shown(entries[at])) at = -1;
 
-  const wrap = h('div', { class: 'globe-wrap' });
   const card = h('aside', { class: 'card', 'aria-label': 'This stop' });
-  const message = h('p', { class: 'map-note', role: 'status', hidden: true });
   // The one thing said aloud when the stop changes, rather than the whole card.
   const said = h('p', { class: 'sr', role: 'status' });
-  const types = choice(
-    'Map',
-    MAP_TYPES.map((x) => [...x]),
-    app.prefs.mapType,
-    (mapType) => setPrefs({ mapType }),
-  );
-  const shapes = choice(
-    'Shape of the map',
-    MAP_SHAPES.map((x) => [...x]),
-    app.prefs.mapShape,
-    (mapShape) => setPrefs({ mapShape }),
-  );
-  wrap.append(
-    h('div', { class: 'map-types' }, shapes, types),
-    message,
-    h(
-      'div',
-      { class: 'zoom' },
-      iconButton('plus', 'Zoom in', () => map.zoomBy(1), { class: '' }),
-      iconButton('minus', 'Zoom out', () => map.zoomBy(-1), { class: '' }),
-      h('button', { class: 'world', 'data-tip': 'All of the map', onclick: () => overview() }, 'All'),
-    ),
+  const view = mapView(
+    () => overview(),
     h(
       'div',
       { class: 'key' },
@@ -99,25 +76,18 @@ export function globePage(main: HTMLElement): () => void {
   );
   main.append(
     h('h1', { class: 'sr' }, 'Globe'),
-    wrap,
+    view.box,
     controls.box,
     card,
     h('div', { class: 'ribbon' }, line.track, line.side),
     said,
   );
   // Made last, so it knows the room it has.
-  const map = sitMap(
-    wrap,
-    (list) => {
-      stop();
-      if (list.length === 1) show(list[0]);
-      else showList(list);
-    },
-    (text) => {
-      message.textContent = text;
-      message.hidden = !text;
-    },
-  );
+  const map = view.start('Map of every sit. Arrow keys move it.', (list) => {
+    stop();
+    if (list.length === 1) show(list[0]);
+    else showList(list);
+  });
 
   const step = (from: number, d: 1 | -1, ok = shown) => nextIndex(entries, from, d, ok);
   function start() {
@@ -183,14 +153,7 @@ export function globePage(main: HTMLElement): () => void {
   });
   card.addEventListener('focusout', () => hold(card.matches(':hover')));
   document.addEventListener('visibilitychange', drawJourney);
-  const unwatch = onPrefs(() => {
-    drawJourney();
-    for (const b of [...shapes.children, ...types.children])
-      b.setAttribute(
-        'aria-pressed',
-        String([app.prefs.mapShape, app.prefs.mapType].some((x) => x === b.textContent!.toLowerCase())),
-      );
-  });
+  const unwatch = onPrefs(drawJourney);
 
   // ---------- the card ----------
   function filter() {
@@ -348,9 +311,7 @@ export function globePage(main: HTMLElement): () => void {
           stop();
         },
       },
-      { keys: ['+', '='], says: 'Zoom in', run: () => map.zoomBy(1) },
-      { keys: ['-'], says: 'Zoom out', run: () => map.zoomBy(-1) },
-      { keys: ['0'], says: 'Show the whole map', run: overview },
+      ...view.keys,
     ],
     // The arrow keys move a map that has the focus, except during a journey.
     { first: (): boolean => playing },
@@ -365,6 +326,6 @@ export function globePage(main: HTMLElement): () => void {
     unwatch();
     release();
     line.close();
-    map.destroy();
+    view.close();
   };
 }

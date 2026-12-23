@@ -67,6 +67,9 @@ There are two kinds, both made in `src/ui/core/overlay.ts`. Nothing else may ope
 ### The map
 
 - Globe and flat are one map with one place in the middle. Changing the shape or the kind never moves it.
+- There is one map in the code, `src/ui/core/map.ts`. The Globe page and the larger map of a story share their buttons too, in `src/ui/core/map-view.ts`.
+- The strip at the top of a story is a picture of where the place is. It is always flat, it never takes the mouse wheel or a finger from the page, and all of it is one button.
+- One strip serves every story and is moved from page to page, because a new map each time would flicker and browsers allow only a few at once.
 
 ### Keys
 

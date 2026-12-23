@@ -14,8 +14,8 @@ const walk = (dir: string): string[] =>
   });
 
 /** How much of the map is exactly this colour, from what is really on the screen. */
-async function share(page: Page, colour: string) {
-  const png = (await page.locator('.globe-wrap').screenshot()).toString('base64');
+async function share(page: Page, colour: string, where = '.globe-wrap') {
+  const png = (await page.locator(where).screenshot()).toString('base64');
   return page.evaluate(
     async ([data, want]) => {
       const img = new Image();
@@ -38,10 +38,10 @@ async function share(page: Page, colour: string) {
     [png, colour],
   );
 }
-async function covers(page: Page, colour: string, least: number, what: string) {
+async function covers(page: Page, colour: string, least: number, what: string, where?: string) {
   let part = 0;
   for (let i = 0; i < 40; i++) {
-    part = await share(page, colour);
+    part = await share(page, colour, where);
     if (part > least) return;
     await page.waitForTimeout(150);
   }
@@ -170,6 +170,10 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   await covers(friend, '--land', 0.2, 'land up close');
   await friend.getByRole('button', { name: 'Read the story' }).click();
   assert.match((await friend.locator('main').textContent()) || '', /Pip dug a hole/);
+  await covers(friend, '--land', 0.1, 'land at the top of the story', '.place-map');
+  await friend.getByRole('button', { name: 'Larger map' }).click();
+  await covers(friend, '--land', 0.1, 'land on the larger map');
+  await friend.keyboard.press('Escape');
   assert.equal(await friend.locator('.tile').count(), 3);
   assert.equal(await friend.locator('.tick').count(), 0);
   // On a Mac, filling the screen would leave the window without the keyboard, and a page can't ask for it back.

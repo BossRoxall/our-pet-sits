@@ -2,6 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.7.0 - 2026-12-22
+
+### Added
+
+- A map across the top of every story, with a pin and the name of the place. Clicking anywhere on it opens a larger one that can be moved and zoomed, with the same choices as the Globe page. An entry with no place on the map has no strip.
+
+### Changed
+
+- The name of the chosen place on a map goes under its pin where there is no room beside it.
+
 ## 0.6.0 - 2026-12-22
 
 ### Added

@@ -132,6 +132,8 @@ export function credits(type: MapType): (Node | string)[] {
     link('GeoNames', 'https://www.geonames.org'),
   ];
 }
+/** How far out to be to see which part of a country it is. Just under DETAIL, so it needs only the coarse shapes. */
+export const REGION = 3.9;
 /** How close to go for a town, and how close anyone can go. */
 export const ZOOM: Record<MapType, { town: number; max: number }> = {
   simple: { town: 8.2, max: 11 },

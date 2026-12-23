@@ -73,6 +73,9 @@ for (const [theme, spacing] of [
       await button(name).click();
       await check(name);
     }
+    await button('Larger map').click();
+    await check('larger map');
+    await shut();
     await page.locator('.tile .open').first().click();
     await check('photo');
     await shut();
