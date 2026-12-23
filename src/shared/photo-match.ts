@@ -14,8 +14,8 @@ export interface Wanted {
 /** An item in the Photos library. */
 export interface Asset {
   id: string;
-  /** The name it had when it came in, such as IMG_0041.HEIC. */
-  name: string;
+  /** The name it had when it came in, such as IMG_0041.HEIC. Now and then Photos has none. */
+  name?: string;
   kind: 'photo' | 'video';
   /** Seconds since 1970, in universal time. */
   taken: number | null;
@@ -38,7 +38,7 @@ export interface Matches {
 
 const STAMP = /^(\d{4}-\d\d-\d\d) (\d\d)\.(\d\d)\.(\d\d) (.+)$/;
 /** The camera's own name: without the date in front, the ending, or the mark of a second copy or an edited one. */
-export function cameraStem(name: string) {
+export function cameraStem(name = '') {
   const own = STAMP.exec(name)?.[5] ?? name;
   return own
     .replace(/\.\w+$/, '')
@@ -46,7 +46,7 @@ export function cameraStem(name: string) {
     .replace(/^IMG_E(?=\d)/i, 'IMG_')
     .toLowerCase();
 }
-const ending = (name: string) => (/\.(\w+)$/.exec(name)?.[1] || '').toLowerCase().replace('jpeg', 'jpg');
+const ending = (name = '') => (/\.(\w+)$/.exec(name)?.[1] || '').toLowerCase().replace('jpeg', 'jpg');
 /** The time in the file's name, which is the time on the clock where it was taken. */
 export const clock = (name: string) => {
   const t = STAMP.exec(name);

@@ -91,7 +91,9 @@ func list(_ n: Int, _ from: Double, _ to: Double) {
           "live": a.mediaSubtypes.contains(.photoLive),
         ]
         if let r = resource(a, edited: false) {
-          x["name"] = r.originalFilename
+          // Apple says this is never missing, and it sometimes is.
+          let name: String? = r.originalFilename
+          if let name { x["name"] = name }
           // The size before any cropping, which is the size of the file the family has.
           if r.pixelWidth > 0 { x["size"] = [r.pixelWidth, r.pixelHeight] }
         }
@@ -165,7 +167,7 @@ func original(_ n: Int, _ id: String, _ to: String, _ net: Bool, _ edited: Bool)
   } completionHandler: { e in
     work.ended(n)
     try? f.close()
-    if e == nil && !full { return say(["n": n, "done": true, "name": r.originalFilename]) }
+    if e == nil && !full { return say(["n": n, "done": true]) }
     try? FileManager.default.removeItem(at: url)
     say(["n": n, "error": full ? "disk" : problem(e)])
   }
