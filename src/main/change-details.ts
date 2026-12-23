@@ -3,10 +3,11 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { change, cleanTag, join, readDetails, tagKey, writeDetails } from '../shared/details.ts';
-import type { DetailsResult, OwnedEntry, PetRecord, PhotoChange, PhotoDetails } from '../shared/types.ts';
+import type { DetailsResult, MediaItem, OwnedEntry, PetRecord, PhotoChange, PhotoDetails } from '../shared/types.ts';
 import { follow, identify, isNew, type Link } from '../shared/who.ts';
 import * as D from './details.ts';
 import * as L from './library.ts';
+import { PHOTOS } from './links.ts';
 import { backup, oneAtATime, read, writeSafely } from './safely.ts';
 
 type Library = L.Library;
@@ -119,7 +120,7 @@ async function changeOne(
 ): Promise<DetailsResult> {
   const dir = L.entryDir(library, folder);
   const media = await L.readMedia(dir);
-  const fileOf = (m: { from: string; name: string }) => path.join(dir, m.from, m.name);
+  const fileOf = (m: MediaItem) => path.join(dir, m.from, m.name);
   const w = await work(library);
   const touched = [
     ...(asked.addPets || []),
@@ -162,17 +163,18 @@ async function changeOne(
       }),
     );
   }
-  const put = async (into: D.Opened, name: string, key: string | undefined, d: PhotoDetails, file: string) => {
+  const put = async (into: D.Opened, name: string, key: string | undefined, d: PhotoDetails, m: MediaItem) => {
     const records = D.photosIn(into);
     const record = key ? records[key] : {};
     if (key && key !== name) delete records[key];
     writeDetails(record, d);
-    record.file = await D.print(file);
+    // One that is only in Photos has no file to know it by. It keeps its name.
+    if (m.from !== PHOTOS) record.file = await D.print(fileOf(m));
     // Nothing left to say about it, unless there is something here this version doesn't know.
-    if (Object.keys(record).length > 1) records[name] = record;
+    if (Object.keys(record).some((k) => k !== 'file')) records[name] = record;
     else delete records[name];
   };
-  for (const [name, d] of now) await put(o, name, at.get(name), d, fileOf(media.find((m) => m.name === name)!));
+  for (const [name, d] of now) await put(o, name, at.get(name), d, media.find((m) => m.name === name)!);
 
   // A pet has one card photo, so choosing one lets go of the one before.
   const cards = real(asked.addCard);

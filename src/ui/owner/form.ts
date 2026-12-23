@@ -14,6 +14,7 @@ import type {
   Place,
   Point,
   SaveRequest,
+  Suggested,
 } from '../../shared/types.ts';
 import { ZOOM } from '../core/basemaps.ts';
 import { combo } from '../core/combo.ts';
@@ -59,6 +60,8 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   let type = basis.type as EntryType;
   let saving = false;
   const adding: { file: File; el: HTMLElement; caption: HTMLInputElement }[] = [];
+  /** From Photos. Like the files, they wait for Save. */
+  const picks: { from: Suggested; caption: HTMLInputElement }[] = [];
   const captions = new Map<MediaItem, HTMLInputElement>();
 
   // ---------- fields ----------
@@ -131,6 +134,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   start.addEventListener('change', () => {
     end.min = start.value;
     if (!end.value) end.value = start.value;
+    drawFind();
   });
   end.min = start.value;
 
@@ -346,41 +350,74 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   const marked = new Set<MediaItem>();
   const trash = h('button', { type: 'button', class: 'btn danger', onclick: removeMarked });
   const oldHead = h('div', { class: 'photos-head flat' });
-  const find = h(
-    'button',
-    {
-      type: 'button',
-      class: 'btn',
-      hidden: true,
-      onclick: async () => {
-        const added = await suggestDialog(e!);
-        if (!added.length) return;
-        e!.media.push(
-          ...added.map(
-            ({ name, kind }): MediaItem => ({
-              name,
-              kind,
-              day: name.slice(0, 10),
-              time: name.slice(11, 16).replace('.', ':'),
-              selected: false,
-              from: 'Photos',
-            }),
-          ),
-        );
-        e!.media.sort((a, b) => (a.name < b.name ? -1 : 1));
-        drawOld();
+  // ---------- photos that are in Photos ----------
+  const find = h('button', { type: 'button', class: 'btn', onclick: look }, 'Check for photos');
+  const findNote = h('span', { class: 'hint', role: 'status' });
+  const findRow = h('div', { class: 'row-tools', hidden: true }, find, findNote);
+  function drawFind() {
+    const { start, end } = values();
+    const wrongDays = !start || !end || !!check({ type: 'Home', start, end, place: '-' });
+    find.disabled = wrongDays;
+    findNote.textContent = wrongDays
+      ? 'Set the first and the last day to look in Photos.'
+      : picks.length
+        ? `${plural(picks.length, 'photo or video', 'photos and videos')} chosen, added when you press Save.`
+        : 'Looks in Photos for what was taken on those days.';
+  }
+  // A full folder has the photos as files, so there it isn't offered.
+  api
+    .photosState()
+    .then((s) => {
+      findRow.hidden = !s.may || !(s.light || s.found);
+    })
+    .catch(() => {});
+  async function look() {
+    const { start, end, place } = values();
+    const some = await suggestDialog(
+      { folder: e?.folder || null, start, end, at: point, place },
+      new Set(picks.map((p) => p.from.cloud)),
+    );
+    if (!main.isConnected) return;
+    for (const from of some) {
+      const caption = captionBox('', from.name);
+      const it = { from, caption };
+      const el = h(
+        'div',
+        { class: 'tile new' },
+        h(
+          'span',
+          { class: `ph ${from.kind}` },
+          h('img', { src: `/asset/${encodeURIComponent(from.id)}`, alt: from.name }),
+        ),
+        dont(() => {
+          picks.splice(picks.indexOf(it), 1);
+          el.remove();
+        }),
+        caption,
+      );
+      picks.push(it);
+      fresh.append(el);
+    }
+    if (some.length) {
+      drawPhotos();
+      touched();
+    }
+    find.focus();
+  }
+  const dont = (run: () => void) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'tick',
+        onclick: () => {
+          run();
+          drawPhotos();
+          touched();
+        },
       },
-    },
-    'Find in Photos',
-  );
-  // Where the photos live in Photos. In a full folder they are files.
-  if (e?.folder)
-    api
-      .photosState()
-      .then((s) => {
-        find.hidden = !s.may || !(s.light || s.found);
-      })
-      .catch(() => {});
+      'Don’t add',
+    );
   const drop = h(
     'div',
     { class: 'drop' },
@@ -391,7 +428,6 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       'Choose photos and videos',
     ),
     h('span', { class: 'hint' }, 'or drag them here'),
-    find,
   );
   /** Under each photo. Enter goes to the next one, so a whole row of them can be typed in one go. */
   const captionBox = (value: string, of: string) =>
@@ -441,23 +477,13 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
         'div',
         { class: 'tile new' },
         face,
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'tick',
-            onclick: () => {
-              adding.splice(
-                adding.findIndex((a) => a.file === file),
-                1,
-              );
-              el.remove();
-              drawPhotos();
-              touched();
-            },
-          },
-          'Don’t add',
-        ),
+        dont(() => {
+          adding.splice(
+            adding.findIndex((a) => a.file === file),
+            1,
+          );
+          el.remove();
+        }),
         caption,
       );
       adding.push({ file, el, caption });
@@ -475,7 +501,8 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   }
   const freshHead = h('h3', {});
   function drawPhotos() {
-    freshHead.textContent = adding.length ? `${plural(adding.length, 'new one')}, added when you press Save` : '';
+    const fresh = adding.length + picks.length;
+    freshHead.textContent = fresh ? `${plural(fresh, 'new one')}, added when you press Save` : '';
     const n = e?.media.length || 0;
     trash.hidden = !marked.size;
     trash.textContent = [...marked].every(isAway)
@@ -606,7 +633,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   const dirty = () => {
     const c = changes();
     return (
-      adding.length > 0 ||
+      adding.length + picks.length > 0 ||
       newCaptions().length > 0 ||
       c.story !== undefined ||
       (was ? Object.keys(c.fields).length > 0 : !!(place.value || start.value || petsTouched))
@@ -615,6 +642,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   function touched() {
     wrong.textContent = '';
     drawBroken();
+    drawFind();
     api.setUnsaved(dirty());
   }
   /** Says where a mark is damaged, since nothing can be shared until it is put right. */
@@ -667,13 +695,32 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     saveButton.textContent = 'Saving';
     try {
       const change = changes();
-      const r = await api.saveEntry({ was, ...change, needsFolder: adding.length > 0 });
+      const r = await api.saveEntry({ was, ...change, needsFolder: adding.length + picks.length > 0 });
       if (r.conflict) {
         await settle(r.conflict);
         return;
       }
       for (const [m, box] of newCaptions())
         await send(r.folder!, [m.name], { caption: box.value, captionWas: m.caption || '' });
+      if (r.folder && picks.length) {
+        saveButton.textContent = 'Adding photos';
+        try {
+          const names = await api.photosAdd(
+            r.folder,
+            picks.map((p) => p.from),
+          );
+          for (const [n, name] of names.entries()) {
+            const caption = picks[n].caption.value;
+            if (cleanCaption(caption)) await api.changePhotos(r.folder, [name], { caption });
+          }
+        } catch (err) {
+          await ask(
+            'The photos from Photos weren’t added',
+            [reason(err), 'Everything else was saved. You can choose them again from Edit.'],
+            [{ text: 'OK', value: '', main: true }],
+          );
+        }
+      }
       let added = 0;
       if (r.folder && adding.length) {
         // A few at a time, so the count moves.
@@ -911,6 +958,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
         {},
         h('h2', {}, 'When?'),
         h('div', { class: 'fields' }, field('First day', 'start', start), field('Last day', 'end', end)),
+        findRow,
       ),
       h(
         'section',
@@ -999,6 +1047,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   drawType();
   drawOld();
   drawBroken();
+  drawFind();
   if (!e) kinds.querySelector('button')?.focus();
   const release = useKeys(e ? 'Editing' : 'Adding', [{ keys: ['Mod+s'], says: 'Save', run: save }, ...story.keys]);
   return () => {

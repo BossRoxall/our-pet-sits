@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { changePhotos } from '../../src/main/change-details.ts';
 import {
   addFromPhotos,
   askAgain,
@@ -217,7 +218,9 @@ test('a light folder finds its photos, keeps what a person says, and offers what
   assert.equal((await linkCounts(library)).found, 3);
   set();
 
-  const offered = await suggest(library, photos, F1);
+  const entry = (await L.readLibrary(to))!.entries.find((e) => e.folder === F1)!;
+  const want = { folder: F1, start: entry.start, end: entry.end, at: entry.at || null };
+  const offered = await suggest(library, photos, want);
   assert.deepEqual(
     offered.map((o) => [o.cloud, o.near]),
     [
@@ -229,10 +232,83 @@ test('a light folder finds its photos, keeps what a person says, and offers what
   const media = await L.readMedia(L.entryDir(library, F1));
   assert.equal(media.find((m) => m.name === added)?.from, 'Photos');
   assert.deepEqual(
-    (await suggest(library, photos, F1)).map((o) => o.cloud),
+    (await suggest(library, photos, want)).map((o) => o.cloud),
     ['cd'],
   );
   await assert.rejects(addFromPhotos(library, F1, [{ ...offered[0], name: '../x.jpg' }]), /Unknown/);
+});
+
+test('a photo that is only in Photos can have a caption, a tag and a pet', async (t) => {
+  const { f, small, to } = await family(t);
+  await makeLight(f.library, to, { small: async () => small });
+  const library = { root: to, timeline: path.join(to, 'Timeline') };
+  const one = async () =>
+    (await L.readLibrary(to))!.entries
+      .find((e) => e.folder === F1)!
+      .media.find((m) => m.name.endsWith('IMG_0001.jpg'))!;
+  const { name, from } = await one();
+  assert.equal(from, 'Photos');
+  const [pet] = (await L.readLibrary(to))!.entries.find((e) => e.folder === F1)!.who;
+  await changePhotos(library, F1, [name], { caption: 'A deeper hole', addTags: ['Garden'], addPets: [pet.id] });
+  const now = await one();
+  assert.deepEqual([now.caption, now.tags, now.pets?.length], ['A deeper hole', ['Garden'], 1]);
+  await changePhotos(library, F1, [name], { caption: '', removeTags: ['Garden'], removePets: now.pets });
+  const file = path.join(to, 'Timeline', F1, 'Photo details.json');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).photos[name], undefined);
+});
+
+test('photos for the days on a form, saved or not', async (t) => {
+  const { f, home } = await family(t);
+  const lib = path.join(home, 'library');
+  fs.mkdirSync(lib);
+  const one = (id: string, when: string, more = {}) => ({
+    id,
+    cloud: `c-${id}`,
+    name: `${id}.JPG`,
+    kind: 'photo',
+    taken: Date.parse(when) / 1000,
+    ...more,
+  });
+  const japan: [number, number] = [35, 135];
+  const items = [
+    one('before', '2031-05-01T14:59:00Z', { at: japan }),
+    one('first', '2031-05-01T15:01:00Z', { at: japan }),
+    // Nothing says where, so the place of the entry does.
+    one('noplace', '2031-05-01T15:02:00Z'),
+    one('last', '2031-05-03T14:59:00Z', { at: japan }),
+    one('after', '2031-05-03T15:01:00Z', { at: japan }),
+    one('gave', '2030-02-03T12:00:00Z', { at: [52.31, -0.62] }),
+  ];
+  fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items }));
+  const photos = new Photos([process.execPath, FAKE, lib]);
+  t.after(() => photos.stop());
+  const ask = (start: string, end: string, more = {}) =>
+    suggest(f.library, photos, { folder: null, start, end, at: null, ...more });
+  assert.deepEqual(
+    (await ask('2031-05-02', '2031-05-03', { at: japan })).map((o) => [o.id, o.near]),
+    [
+      ['first', true],
+      ['last', true],
+      ['noplace', null],
+    ],
+  );
+  assert.deepEqual(await ask('2032-01-01', '2032-01-02'), []);
+  await assert.rejects(ask('2031-05-03', '2031-05-02'), /first and the last day/);
+  await assert.rejects(ask('', '2031-05-02'), /first and the last day/);
+  await assert.rejects(ask('2031-05-02', '2031-05-02', { folder: 'No such' }), /could not be found/);
+
+  // One that another entry has says so, and nothing is written by looking.
+  const before = all(f.root);
+  const [gave] = await ask('2030-02-03', '2030-02-03');
+  assert.equal(gave.other, undefined);
+  assert.deepEqual(all(f.root), before);
+  await addFromPhotos(f.library, F1, [gave]);
+  const { place } = (await L.readLibrary(f.root))!.entries.find((e) => e.folder === F1)!;
+  assert.deepEqual(
+    (await ask('2030-02-03', '2030-02-03')).map((o) => [o.id, o.other]),
+    [['gave', place]],
+  );
+  assert.deepEqual(await ask('2030-02-03', '2030-02-03', { folder: F1 }), []);
 });
 
 test('a new light folder takes the place of a trial one, with nothing left of the trial', async (t) => {

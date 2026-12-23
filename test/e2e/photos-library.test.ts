@@ -221,16 +221,21 @@ test('a light folder is made, connected, and given more photos', async (t) => {
 
   await openStory(r);
   await button('Edit').first().click();
-  await button('Find in Photos').click();
+  await button('Check for photos').click();
   await page.getByRole('heading', { name: 'Near Little Marrow (1)' }).waitFor();
   await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.offer img')?.naturalWidth);
   await page.getByRole('checkbox', { name: /^Photo, 4 February 2030/ }).check();
   await shot(page, 'suggest');
   assert.deepEqual(await faults(page), []);
   await button('Add 1 photo or video').click();
-  await page.getByText('1 photo or video added.').waitFor();
+  await page.getByText('1 photo or video chosen, added when you press Save.').waitFor();
+  assert.ok(!Object.keys(links()).some((n) => n.endsWith('IMG_9.JPG')));
+  await page.getByRole('textbox', { name: /^Caption for .*IMG_9/ }).fill('By the river');
+  await button('Save').click();
+  await page.locator('.story-page').waitFor();
   assert.ok(Object.keys(links()).some((n) => n.endsWith('IMG_9.JPG')));
-  await page.locator('.tile [aria-label$="IMG_9.JPG"]').first().waitFor();
+  const details = JSON.parse(fs.readFileSync(path.join(to, 'Timeline', F1, 'Photo details.json'), 'utf8')).photos;
+  assert.ok(Object.entries(details).some(([n, d]) => n.endsWith('IMG_9.JPG') && (d as { caption?: string }).caption));
 });
 
 test('many that might be there are sorted a page at a time, and a wrong answer can be taken back', async (t) => {
@@ -394,4 +399,124 @@ test('the version is under the name, and says since when', async (t) => {
   assert.equal(await page.evaluate(() => window.petsits!.versionSince()), '2030-01-05');
   set({ version: '0.0.1', on: '2030-01-05' });
   assert.equal(await page.evaluate(() => window.petsits!.versionSince()), today);
+});
+
+test('photos for a new entry are looked for on its days, and kept until it is saved', async (t) => {
+  const lib = invented(t);
+  const taken = (d: string) => Date.parse(`${d}T12:00:00Z`) / 1000;
+  const items: Extra[] = Array.from({ length: 450 }, (_, i) => ({
+    id: `n${i}`,
+    cloud: `n${i}`,
+    name: `IMG_${1000 + i}.JPG`,
+    kind: 'photo',
+    taken: taken('2031-05-02') + i,
+    file: 'picture-3.jpg',
+  }));
+  items.push({ ...items[0], id: 'far', cloud: 'far', name: 'IMG_9000.JPG', taken: taken('2031-05-09') });
+  // One that the sit in the family's list already has.
+  items.push({ ...items[0], id: 'h2', cloud: 'c2', name: 'IMG_0102.JPG', taken: taken('2030-02-03') });
+  lib.set({ may: 'ask', items });
+  const r = await start(t, lib.env);
+  const { page, button, family } = r;
+  fs.writeFileSync(path.join(family.dir, 'Photos library.json'), JSON.stringify({ photos: LINKS }));
+  await page.reload();
+  await page.waitForSelector('main.globe-page');
+  const folders = () => fs.readdirSync(family.timeline).sort();
+  const before = folders();
+
+  await button('Add new').click();
+  const check = button('Check for photos');
+  await page.getByText('Set the first and the last day to look in Photos.').waitFor();
+  assert.ok(await check.isDisabled());
+  await page.getByLabel('Town or village').fill('Nowhere Much');
+  await page.keyboard.press('Escape');
+  await page.getByLabel('First day').fill('2031-05-03');
+  await page.getByLabel('Last day').fill('2031-05-01');
+  assert.ok(await check.isDisabled(), 'the last day is before the first');
+  await page.getByLabel('First day').fill('2031-05-01');
+  await page.getByLabel('Last day').fill('2031-05-02');
+  await check.scrollIntoViewIfNeeded();
+  await shot(page, 'check');
+  assert.deepEqual(await faults(page), []);
+
+  // Not connected yet. Closing that changes nothing, and going through with it carries on here.
+  await check.click();
+  await page.getByText('What you typed on the page stays there.').waitFor();
+  await button('Cancel').last().click();
+  await check.click();
+  await page.locator('dialog').getByRole('button', { name: 'Connect to Photos' }).click();
+  await button('Not now').click();
+  await check.click();
+  await page.locator('dialog').getByRole('button', { name: 'Connect to Photos' }).click();
+  await button('Continue').waitFor();
+  lib.set({ items });
+  await button('Continue').click();
+  await page.getByRole('heading', { name: 'Taken on those days (450)' }).waitFor();
+  assert.equal(await page.locator('.offer').count(), 200);
+  await button('Show 200 more').click();
+  assert.equal(await page.locator('.offer').count(), 400);
+  await button('Show 50 more').click();
+  await button('Tick all').waitFor();
+  await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.offer img')?.naturalWidth);
+  await page.locator('.offer input').first().check();
+  await page.locator('.offer input').nth(1).check();
+  await shot(page, 'check-found');
+  assert.deepEqual(await faults(page), []);
+  await button('Add 2 photos and videos').click();
+  await page.getByText('2 photos and videos chosen, added when you press Save.').waitFor();
+  assert.equal(await page.getByLabel('Town or village').inputValue(), 'Nowhere Much', 'the form is as it was');
+  assert.deepEqual(folders(), before, 'nothing is made yet');
+
+  // Those that were chosen aren't offered again. Other days are other photos.
+  await check.click();
+  await page.getByRole('heading', { name: 'Taken on those days (448)' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Last day').fill('2032-01-02');
+  await page.getByLabel('First day').fill('2032-01-01');
+  await check.click();
+  await page.getByText('There are no photos in Photos from 1 to 2 January 2032.').waitFor();
+  await button('Close').last().click();
+  await page.getByLabel('First day').fill('2030-02-03');
+  await page.getByLabel('Last day').fill('2030-02-03');
+  await check.click();
+  await page.getByRole('heading', { name: 'Already in another entry (1)' }).waitFor();
+  await page.getByText('Also in Little Marrow').waitFor();
+  await page.keyboard.press('Escape');
+
+  // Leaving drops them.
+  await button('Cancel').last().click();
+  await button('Leave without saving').click();
+  await page.waitForSelector('main.globe-page');
+  assert.deepEqual(folders(), before);
+
+  // And saving keeps them.
+  await button('Add new').click();
+  await page.getByText('Set the first and the last day to look in Photos.').waitFor();
+  await page.getByLabel('First day').fill('2031-05-01');
+  await page.getByLabel('Last day').fill('2031-05-02');
+  await page.getByLabel('Town or village').fill('Nowhere Much');
+  await page.keyboard.press('Escape');
+  await page.locator('#country').fill('Wales');
+  await page.keyboard.press('Escape');
+  await check.click();
+  await page.locator('.offer input').first().check();
+  await page.locator('.offer input').nth(1).check();
+  await button('Add 2 photos and videos').click();
+  await button('Don’t add').first().click();
+  await page.getByText('1 photo or video chosen, added when you press Save.').waitFor();
+  await page.getByRole('textbox', { name: /^Caption for / }).fill('The gate');
+  await button('Save').click();
+  await page.locator('.story-page').waitFor();
+  const made = folders().filter((f) => !before.includes(f));
+  assert.deepEqual(made, ['2031-05-01 to 2031-05-02 - Wales - Nowhere Much']);
+  const kept = (f: string) =>
+    JSON.parse(fs.readFileSync(path.join(family.timeline, made[0], f), 'utf8')).photos as Record<string, Extra>;
+  assert.deepEqual(
+    Object.values(kept('Photos library.json')).map((l) => l.cloud),
+    ['n1'],
+  );
+  assert.deepEqual(
+    Object.values(kept('Photo details.json')).map((d) => d.caption),
+    ['The gate'],
+  );
 });

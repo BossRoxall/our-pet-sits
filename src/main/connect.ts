@@ -1,8 +1,9 @@
 // Finds the photos of a light folder in the Photos library, keeps what a person decided about the
 // rest, and says which photos in there might belong to an entry.
 import path from 'node:path';
+import { isDate } from '../shared/names.ts';
 import { clock, match, type Wanted } from '../shared/photo-match.ts';
-import type { MatchResult, NearPhoto, Point, Suggested } from '../shared/types.ts';
+import type { MatchResult, NearPhoto, Point, Suggested, Wanting } from '../shared/types.ts';
 import * as L from './library.ts';
 import { type Linked, putLinks, readLinks } from './links.ts';
 import type { Item, Photos } from './photos.ts';
@@ -142,35 +143,55 @@ const kmApart = (a: Point, b: [number, number]) =>
   111 * Math.hypot(a[0] - b[0], (a[1] - b[1]) * Math.cos((a[0] * Math.PI) / 180));
 
 /** Photos taken between two days that the entry doesn't have, the ones near its place first. */
-export async function suggest(library: L.Library, photos: Photos, folder: string): Promise<Suggested[]> {
-  const entry = (await L.readLibrary(library.root))!.entries.find((e) => e.folder === folder);
-  if (!entry) throw new Error('This entry’s folder could not be found.');
-  const links = await readLinks(L.entryDir(library, folder));
-  const from = Date.parse(`${entry.start}T00:00:00Z`) / 1000;
-  const until = Date.parse(`${entry.end}T00:00:00Z`) / 1000 + DAY;
+export async function suggest(library: L.Library, photos: Photos, want: Wanting): Promise<Suggested[]> {
+  const { folder, start, end, at } = want;
+  if (!isDate(start) || !isDate(end) || end < start) throw new Error('Choose the first and the last day.');
+  const { entries } = (await L.readLibrary(library.root))!;
+  if (folder && !entries.some((e) => e.folder === folder)) throw new Error('This entry’s folder could not be found.');
+  const from = Date.parse(`${start}T00:00:00Z`) / 1000;
+  const until = Date.parse(`${end}T00:00:00Z`) / 1000 + DAY;
+  // One that doesn't say where it was taken was most likely taken there, and there the clock may differ.
+  const named = (i: Item) => localName(i.at || !at ? i : { ...i, at });
   const items = (await photos.list(from - HOURS, until + HOURS)).filter((i) => {
-    const day = i.taken !== null && localName(i).slice(0, 10);
-    return i.cloud && day && day >= entry.start && day <= entry.end;
+    const day = i.taken !== null && named(i).slice(0, 10);
+    return i.cloud && day && day >= start && day <= end;
   });
-  const used = new Set([...links.values()].map((l) => l.cloud));
-  // Files that were added by hand are in there too, most likely.
-  const have = match(
-    entry.media.map((m) => ({ name: m.name, kind: m.kind, size: links.get(m.name)?.size })),
-    items,
-  );
-  for (const near of have.near.values())
-    for (const n of near) if (n.why === 'size' || n.why === 'two') used.add(items.find((i) => i.id === n.id)?.cloud);
-  for (const id of have.sure.values()) used.add(items.find((i) => i.id === id)?.cloud);
+  const cloudOf = new Map(items.map((i) => [i.id, i.cloud!]));
+  const here = new Set<string>();
+  const elsewhere = new Map<string, string>();
+  for (const e of entries) {
+    if (!e.folder) continue;
+    const own = e.folder === folder;
+    const links = await readLinks(L.entryDir(library, e.folder));
+    const has = (cloud: string) => {
+      if (own) here.add(cloud);
+      else if (!elsewhere.has(cloud)) elsewhere.set(cloud, e.place);
+    };
+    for (const l of links.values()) if (l.cloud && (own || !l.out)) has(l.cloud);
+    if (!own && (e.end < start || e.start > end)) continue;
+    // Files that were added by hand are in there too, most likely, and so are those nobody has connected yet.
+    const have = match(
+      e.media
+        .filter((m) => !links.get(m.name)?.cloud)
+        .map((m) => ({ name: m.name, kind: m.kind, size: links.get(m.name)?.size })),
+      items,
+    );
+    for (const id of have.sure.values()) has(cloudOf.get(id)!);
+    if (own)
+      for (const near of have.near.values())
+        for (const n of near) if (n.why === 'size' || n.why === 'two') here.add(cloudOf.get(n.id)!);
+  }
   return items
-    .filter((i) => !used.has(i.cloud))
+    .filter((i) => !here.has(i.cloud!))
     .map((i) => ({
       id: i.id,
       cloud: i.cloud!,
-      name: localName(i),
+      name: named(i),
       kind: i.kind,
       size: i.size,
       at: i.at,
-      near: entry.at && i.at ? kmApart(entry.at, i.at) < 40 : null,
+      near: at && i.at ? kmApart(at, i.at) < 40 : null,
+      ...(elsewhere.has(i.cloud!) && { other: elsewhere.get(i.cloud!) }),
     }))
     .sort((a, b) => Number(b.near === true) - Number(a.near === true) || a.name.localeCompare(b.name));
 }

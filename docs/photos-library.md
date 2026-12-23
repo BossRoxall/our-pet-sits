@@ -132,9 +132,11 @@ The folder takes about 3 GB of iCloud storage there, and a second Mac on the sam
 
 ## New sits
 
-Once an entry is saved, "Find in Photos" on its Edit page offers the photos in Photos that were taken then, and puts those near the entry's place first. It adds links, never copies, except for photos that are selected. It suggests and never adds by itself.
+"Check for photos" is beside the dates, on the page for a new entry and on the one for changing it. It offers the photos in Photos from the days on the page, saved or not, and puts those near its place first. Photos that the entry has are left out, and those of another entry are in a group of their own that names it. The choice is kept on the page and becomes links when the entry is saved, so leaving the page drops it. Nothing is copied until a photo is selected.
 
-Photos knows the moment a photo was taken, and doesn't say in which time zone. The name of a new link uses this Mac's own time, or the time by the sun where the photo was taken if that is more than two hours away. It can be an hour out.
+A full folder doesn't have the button, because its photos are files. If the app may not look in Photos yet, the button leads there and back without losing what was typed.
+
+Photos knows the moment a photo was taken, and doesn't say in which time zone. The name of a new link uses this Mac's own time, or the time by the sun where the photo was taken if that is more than two hours away. A photo that doesn't say where is taken to be from the entry's place. It can be an hour out.
 
 ## What could go wrong
 

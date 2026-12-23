@@ -19,7 +19,16 @@ import { readPrefs } from '../shared/prefs.ts';
 import type { Source } from '../shared/site.ts';
 import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
-import type { LoadResult, PhotoChange, PhotosState, SaveRequest, ShareData, Suggested, Was } from '../shared/types.ts';
+import type {
+  LoadResult,
+  PhotoChange,
+  PhotosState,
+  SaveRequest,
+  ShareData,
+  Suggested,
+  Wanting,
+  Was,
+} from '../shared/types.ts';
 import * as book from './book.ts';
 import * as details from './change-details.ts';
 import { Cloud } from './cloud.ts';
@@ -345,7 +354,7 @@ ipcMain.handle('photos-decide', (_e, folder: string, name: string, cloud: string
 );
 ipcMain.handle('photos-undecide', (_e, folder: string, name: string) => connect.undecide(lib(), folder, name));
 ipcMain.handle('photos-ask-again', () => connect.askAgain(lib()));
-ipcMain.handle('photos-suggest', (_e, folder: string) => connect.suggest(lib(), photosApp(), folder));
+ipcMain.handle('photos-suggest', (_e, want: Wanting) => connect.suggest(lib(), photosApp(), want));
 ipcMain.handle('photos-add', (_e, folder: string, some: Suggested[]) => connect.addFromPhotos(lib(), folder, some));
 ipcMain.handle('photos-stop', () => photosWork.abort());
 ipcMain.handle('light-plan', () => planLight(lib()));

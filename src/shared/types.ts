@@ -86,6 +86,15 @@ export interface Suggested {
   at?: [number, number];
   /** Taken near the entry's place. Null if either doesn't say where it is. */
   near: boolean | null;
+  /** The place of another entry that has it. */
+  other?: string;
+}
+/** Which photos to look for in Photos: what the form says now, saved or not. */
+export interface Wanting {
+  folder: string | null;
+  start: string;
+  end: string;
+  at: Point | null;
 }
 export type PhotoTrouble =
   | 'denied'
@@ -266,7 +275,7 @@ export interface Api {
   photosUndecide(folder: string, name: string): Promise<void>;
   /** Forgets every "none of these", so that they are looked for again. Says how many there were. */
   photosAskAgain(): Promise<number>;
-  photosSuggest(folder: string): Promise<Suggested[]>;
+  photosSuggest(want: Wanting): Promise<Suggested[]>;
   photosAdd(folder: string, some: Suggested[]): Promise<string[]>;
   lightPlan(): Promise<{ photos: number; selected: number; bytes: number }>;
   /** Asks where. Null if they changed their mind, then or later. */

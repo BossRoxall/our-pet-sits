@@ -5,6 +5,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 ## 0.10.0
 
 - The version is under the app's name. Pointing at it shows the day it was first opened on this Mac, and clicking it checks for updates.
+- "Check for photos" beside the dates of an entry, when adding one and when changing one. It shows what is in Photos from the days on the page, saved or not, with those near the place first, and says which are already in another entry. What you choose is added when you save. It takes the place of Find in Photos at the end of the Edit page, and is there in a light folder.
+- Photos that are only in Photos can have captions, tags and pets again. In 0.9.0 saving one in a light folder failed with an error.
 - "Videos" beside All and Selected in a sit shows only its videos.
 - Fewer photos have to be sorted by hand after Connect to Photos. Copies that are exactly alike no longer need a choice, and neither does a cropped or smaller photo when nothing else has its name and time.
 - The rest are easier to sort: pages of twelve pairs to tick, a Back button, and a way to be asked again about photos you said weren't there. It can all be left for another day, or for good.

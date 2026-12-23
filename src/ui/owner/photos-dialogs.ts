@@ -1,10 +1,10 @@
 // The windows for photos that are in the Photos library: making a light folder, connecting to Photos,
 // choosing where the app wasn't sure, and adding photos to an entry.
-import type { MatchResult, NearPhoto, OwnedEntry, PhotosState, Suggested } from '../../shared/types.ts';
-import { h, note, problem, reason } from '../core/dom.ts';
+import type { MatchResult, NearPhoto, PhotosState, Suggested, Wanting } from '../../shared/types.ts';
+import { h, problem, reason } from '../core/dom.ts';
 import { ask, buttons, type Dialog, dialog } from '../core/overlay.ts';
 import { app } from '../core/state.ts';
-import { longDay, plural } from '../core/words.ts';
+import { dates, longDay, plural } from '../core/words.ts';
 import { api, own, reload } from './owner.ts';
 
 const btn = (text: string, run: () => unknown, kind = '') =>
@@ -30,7 +30,7 @@ function progress(d: Dialog, title: string, text: string) {
   stop.focus();
 }
 /** A window with work in it that isn't left half way by accident. */
-function working(title: string, kind = '') {
+function working(title: string, kind = '', closed?: () => void) {
   let busy = false;
   const d = dialog(title, [], {
     class: kind,
@@ -49,6 +49,7 @@ function working(title: string, kind = '') {
     },
     closed: () => {
       moving = null;
+      closed?.();
     },
   });
   const run = async <T>(work: () => Promise<T>) => {
@@ -125,8 +126,9 @@ export async function lightDialog() {
 
 // ---------- connecting ----------
 const TITLE = 'Connect to Photos';
-export async function connectDialog() {
-  const { d, run, failed } = working(TITLE, 'photos-dialog');
+/** From a form that isn't saved yet only the permission is seen to, and then `then` carries on there. */
+export async function connectDialog(then?: () => void, closed?: () => void) {
+  const { d, run, failed } = working(TITLE, 'photos-dialog', closed);
   d.fill(TITLE, h('p', { role: 'status' }, 'One moment...'));
   let changed = false;
   const leave = async () => {
@@ -142,6 +144,11 @@ export async function connectDialog() {
   };
   function show(s: PhotosState) {
     if (!d.box.open) return;
+    if (then && (s.may === 'yes' || s.may === 'some')) {
+      then();
+      d.close();
+      return;
+    }
     const left = s.all - s.found - s.none;
     if (s.may === 'ask')
       d.fill(
@@ -193,7 +200,7 @@ export async function connectDialog() {
             ? s.none
               ? 'There is nothing else to look for.'
               : 'Everything has been found.'
-            : 'There is nothing to look for in this folder. You can add photos to an entry from its Edit page.',
+            : 'There is nothing to look for in this folder. Check for photos, beside the dates of an entry, finds ones to add.',
         s.none > 0 &&
           h(
             'p',
@@ -432,15 +439,19 @@ const WHY = {
 };
 
 // ---------- photos for an entry ----------
-/** Resolves with what was added. */
-export function suggestDialog(e: OwnedEntry): Promise<{ name: string; kind: 'photo' | 'video' }[]> {
+const SHOWN = 200;
+/** Photos from the days on the form. Resolves with the ones to add, and adds nothing itself. */
+export function suggestDialog(want: Wanting & { place: string }, chosen: Set<string>): Promise<Suggested[]> {
   return new Promise((ok) => {
-    let added: { name: string; kind: 'photo' | 'video' }[] = [];
-    const title = `Photos from ${e.place}`;
+    let added: Suggested[] = [];
+    let handed = false; // to another window, which ends in a new one of these
+    const days = dates(want);
+    const title = `Photos from ${days}`;
     const picked = new Set<Suggested>();
+    let all: Suggested[] = [];
     const d = dialog(title, [h('p', { role: 'status' }, 'Looking in Photos...')], {
       class: 'wide photos-dialog',
-      closed: () => ok(added),
+      closed: () => handed || ok(added),
     });
     const stop = (...text: (string | Node)[]) => {
       d.fill(title, ...text, buttons(btn('Close', () => d.close(), 'main')));
@@ -451,14 +462,22 @@ export function suggestDialog(e: OwnedEntry): Promise<{ name: string; kind: 'pho
       if (may !== 'yes' && may !== 'some') {
         d.fill(
           title,
-          'The app needs to be connected to Photos first.',
+          'To find photos, the app has to be connected to Photos on this Mac first. What you typed on the page stays there.',
           buttons(
             btn('Cancel', () => d.close()),
             btn(
               TITLE,
               () => {
+                handed = true;
                 d.close();
-                connectDialog();
+                let on = false;
+                connectDialog(
+                  () => {
+                    on = true;
+                    suggestDialog(want, chosen).then(ok);
+                  },
+                  () => on || ok([]),
+                );
               },
               'main',
             ),
@@ -466,52 +485,44 @@ export function suggestDialog(e: OwnedEntry): Promise<{ name: string; kind: 'pho
         );
         return;
       }
-      const all = await api.photosSuggest(e.folder!);
+      const { place, ...rest } = want;
+      const found = await api.photosSuggest(rest);
       if (!d.box.open) return;
-      if (!all.length) return stop('There are no other photos in Photos from those days.');
+      all = found.filter((s) => !chosen.has(s.cloud));
+      const some = may === 'some' && 'The app may only see some of your photos, so there may be more.';
+      if (!all.length)
+        return stop(
+          found.length || want.folder
+            ? `There are no other photos in Photos from ${days}.`
+            : `There are no photos in Photos from ${days}. If that’s a surprise, check the dates.`,
+          some || '',
+        );
       const add = btn('Add', save, 'main');
       const recount = () => {
         add.disabled = !picked.size;
         add.textContent = picked.size ? `Add ${things(picked.size)}` : 'Add';
       };
-      const boxes: { s: Suggested; box: HTMLInputElement }[] = [];
+      let first: HTMLInputElement | null = null;
       const group = (name: string, some: Suggested[]) => {
         if (!some.length) return null;
-        const mine = some.map((s) => {
-          const box = h('input', {
-            type: 'checkbox',
-            'aria-label': `${s.kind === 'video' ? 'Video' : 'Photo'}, ${longDay(s.name.slice(0, 10))}, ${s.name.slice(11, 16).replace('.', ':')}`,
-            onchange: () => {
-              box.checked ? picked.add(s) : picked.delete(s);
-              recount();
-            },
-          });
-          boxes.push({ s, box });
-          return { s, box };
-        });
-        return h(
-          'section',
-          {},
-          h(
-            'div',
-            { class: 'photos-head flat' },
-            h('h3', {}, `${name} (${some.length})`),
-            btn(
-              'Tick all',
-              () => {
-                for (const { s, box } of mine) {
-                  box.checked = true;
-                  picked.add(s);
-                }
+        const grid = h('div', { class: 'grid' });
+        const mine: { s: Suggested; box: HTMLInputElement }[] = [];
+        const more = btn('', () => show(true), 'small');
+        const show = (move: boolean) => {
+          const next = some.slice(mine.length, mine.length + SHOWN).map((s) => {
+            const box = h('input', {
+              type: 'checkbox',
+              'aria-label': `${s.kind === 'video' ? 'Video' : 'Photo'}, ${longDay(s.name.slice(0, 10))}, ${s.name.slice(11, 16).replace('.', ':')}${s.other ? `, also in ${s.other}` : ''}`,
+              onchange: () => {
+                box.checked ? picked.add(s) : picked.delete(s);
                 recount();
               },
-              'small',
-            ),
-          ),
-          h(
-            'div',
-            { class: 'grid' },
-            mine.map(({ s, box }) =>
+            });
+            return { s, box };
+          });
+          mine.push(...next);
+          grid.append(
+            ...next.map(({ s, box }) =>
               h(
                 'label',
                 { class: 'offer' },
@@ -521,28 +532,69 @@ export function suggestDialog(e: OwnedEntry): Promise<{ name: string; kind: 'pho
                   h('img', { src: `/asset/${encodeURIComponent(s.id)}`, alt: '', loading: 'lazy', decoding: 'async' }),
                 ),
                 h('span', { class: 'check' }, box, longDay(s.name.slice(0, 10))),
+                s.other && h('span', { class: 'hint' }, `Also in ${s.other}`),
               ),
             ),
+          );
+          const left = some.length - mine.length;
+          more.hidden = !left;
+          more.textContent = `Show ${Math.min(left, SHOWN)} more`;
+          tickAll.textContent = left ? `Tick these ${mine.length}` : 'Tick all';
+          first ||= next[0].box;
+          if (move) next[0].box.focus();
+        };
+        const tickAll = btn(
+          'Tick all',
+          () => {
+            for (const { s, box } of mine) {
+              box.checked = true;
+              picked.add(s);
+            }
+            recount();
+          },
+          'small',
+        );
+        show(false);
+        return h(
+          'section',
+          {},
+          h(
+            'div',
+            { class: 'photos-head flat' },
+            h('h3', {}, `${name} (${some.length.toLocaleString('en-GB')})`),
+            tickAll,
           ),
+          grid,
+          more,
         );
       };
+      const free = all.filter((s) => !s.other);
       d.fill(
         title,
-        'Taken on those days, and not in this entry yet. Tick the ones that belong. They stay in Photos too.',
+        'Tick the ones that belong here. They are added when you save the page, and stay in Photos too.',
+        some,
         h(
           'div',
           { class: 'offers' },
+          ...(want.at
+            ? [
+                group(
+                  `Near ${place || 'the pin'}`,
+                  free.filter((s) => s.near),
+                ),
+                group(
+                  'Without a place',
+                  free.filter((s) => s.near === null),
+                ),
+                group(
+                  'Taken somewhere else',
+                  free.filter((s) => s.near === false),
+                ),
+              ]
+            : [group('Taken on those days', free)]),
           group(
-            `Near ${e.place}`,
-            all.filter((s) => s.near),
-          ),
-          group(
-            'Without a place',
-            all.filter((s) => s.near === null),
-          ),
-          group(
-            'Taken somewhere else',
-            all.filter((s) => s.near === false),
+            'Already in another entry',
+            all.filter((s) => s.other),
           ),
         ),
         buttons(
@@ -551,18 +603,11 @@ export function suggestDialog(e: OwnedEntry): Promise<{ name: string; kind: 'pho
         ),
       );
       recount();
-      boxes[0]?.box.focus();
+      (first as HTMLInputElement | null)?.focus();
     };
-    async function save() {
-      const some = [...picked];
-      try {
-        const names = await api.photosAdd(e.folder!, some);
-        added = names.map((name, n) => ({ name, kind: some[n].kind }));
-        d.close();
-        note(`${things(added.length)} added.`);
-      } catch (err) {
-        problem(err);
-      }
+    function save() {
+      added = all.filter((s) => picked.has(s));
+      d.close();
     }
     load().catch((err) => stop(h('p', { role: 'alert' }, reason(err))));
   });
@@ -579,7 +624,7 @@ export function photosSettings() {
       .then((s) => {
         const connect = s.may && (s.light || s.all > 0);
         row.append(
-          ...(connect ? [btn(TITLE, connectDialog)] : []),
+          ...(connect ? [btn(TITLE, () => connectDialog())] : []),
           ...(s.light ? [] : [btn('Make a light folder', lightDialog)]),
         );
         hint.textContent = s.light
