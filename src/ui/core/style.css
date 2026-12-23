@@ -143,7 +143,34 @@ a {
 .bar .title {
   font-size: 1.35rem;
   font-weight: 700;
+  line-height: 1.15;
   margin-right: 1rem;
+  display: grid;
+  justify-items: start;
+}
+/* Together with the name it is no taller than the buttons beside it. */
+.bar .version {
+  font-size: 0.85rem;
+  font-weight: 500;
+  line-height: 1.2;
+  min-height: 24px;
+  margin: -4px 0 -5px -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+}
+.bar .version:hover {
+  text-decoration: underline;
+}
+:root[data-spacing="compact"] .bar .title {
+  font-size: 1.15rem;
+  line-height: 1.1;
+}
+:root[data-spacing="compact"] .bar .version {
+  font-size: 0.8rem;
+  margin-block: -6px;
 }
 /* The window's own title says it too. */
 @container (max-width: 52em) {

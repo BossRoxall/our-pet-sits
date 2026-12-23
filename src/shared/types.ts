@@ -56,6 +56,8 @@ export interface PhotosState {
   /** Photos that are only known by name, and how many of them have been found in Photos. */
   all: number;
   found: number;
+  /** Those that someone said aren't there. */
+  none: number;
 }
 /** One that wasn't sure, and what it might be. */
 export interface NearPhoto {
@@ -213,11 +215,18 @@ export interface Prefs {
 }
 
 export type LoadResult =
-  | { ok: true; entries: OwnedEntry[]; pets: PetRecord[]; problems: string[] }
+  | {
+      ok: true;
+      entries: OwnedEntry[];
+      pets: PetRecord[];
+      problems: string[];
+      /** The folder is in iCloud Drive, and nobody has said yet that it may stay there. */
+      cloud?: boolean;
+    }
   | {
       ok: false;
       /** "gone" is a folder that was chosen before, and "wrong" one with no timeline in it. */
-      reason: 'missing' | 'gone' | 'wrong' | 'permission' | 'error';
+      reason: 'missing' | 'gone' | 'wrong' | 'permission' | 'error' | 'cloud';
       message?: string;
       /** Where it was looked for. */
       where?: string;
@@ -236,6 +245,14 @@ export interface Api {
   platform: string;
   load(): Promise<LoadResult>;
   chooseFolder(): Promise<LoadResult | null>;
+  /** Whether the folder is in iCloud Drive. */
+  inCloud(): Promise<boolean>;
+  /** It may stay there, so don't bring it up again. */
+  letCloud(): Promise<void>;
+  /** Shows the whole folder in Finder. */
+  showRoot(): Promise<void>;
+  /** The day this version was first opened on this computer, as 2030-02-01. */
+  versionSince(): Promise<string>;
   getPrefs(): Promise<Partial<Prefs>>;
   setPrefs(prefs: Prefs): Promise<void>;
   photosState(): Promise<PhotosState>;
@@ -245,6 +262,10 @@ export interface Api {
   /** Looks for everything that hasn't been found, or for `only` so many. Null if it was stopped. */
   photosMatch(only?: number): Promise<MatchResult | null>;
   photosDecide(folder: string, name: string, cloud: string | null): Promise<void>;
+  /** Takes back what was said about one. */
+  photosUndecide(folder: string, name: string): Promise<void>;
+  /** Forgets every "none of these", so that they are looked for again. Says how many there were. */
+  photosAskAgain(): Promise<number>;
   photosSuggest(folder: string): Promise<Suggested[]>;
   photosAdd(folder: string, some: Suggested[]): Promise<string[]>;
   lightPlan(): Promise<{ photos: number; selected: number; bytes: number }>;

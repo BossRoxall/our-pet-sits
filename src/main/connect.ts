@@ -14,15 +14,17 @@ export async function linkCounts(library: L.Library) {
   const { entries } = (await L.readLibrary(library.root))!;
   let all = 0;
   let found = 0;
+  let none = 0;
   for (const e of entries) {
     if (!e.folder) continue;
     for (const l of (await readLinks(L.entryDir(library, e.folder))).values()) {
       if (l.out) continue;
       all++;
       if (l.cloud) found++;
+      else if (l.none) none++;
     }
   }
-  return { all, found };
+  return { all, found, none };
 }
 
 /** `only` is for a trial: that many photos that aren't matched yet, spread over the entries. */
@@ -112,6 +114,28 @@ export async function decide(library: L.Library, folder: string, name: string, c
   const dir = L.entryDir(library, folder);
   if (!(await readLinks(dir)).has(name)) throw new Error('That photo isn’t in this entry any more.');
   await putLinks(library.root, new Map([[dir, new Map([[name, cloud ? { cloud, none: false } : { none: true }]])]]));
+}
+
+/** Takes back what someone said about one, so that it is looked for again. */
+export async function undecide(library: L.Library, folder: string, name: string) {
+  const dir = L.entryDir(library, folder);
+  if (!(await readLinks(dir)).has(name)) throw new Error('That photo isn’t in this entry any more.');
+  await putLinks(library.root, new Map([[dir, new Map([[name, { cloud: undefined, none: undefined }]])]]));
+}
+/** The same for everything that someone said isn't in Photos. */
+export async function askAgain(library: L.Library) {
+  const { entries } = (await L.readLibrary(library.root))!;
+  const all = new Map<string, Map<string, Linked>>();
+  let n = 0;
+  for (const { folder } of entries) {
+    if (!folder) continue;
+    const dir = L.entryDir(library, folder);
+    const said = [...(await readLinks(dir))].filter(([, l]) => l.none && !l.cloud && !l.out);
+    if (said.length) all.set(dir, new Map(said.map(([name]) => [name, { none: undefined }])));
+    n += said.length;
+  }
+  if (n) await putLinks(library.root, all);
+  return n;
 }
 
 const kmApart = (a: Point, b: [number, number]) =>

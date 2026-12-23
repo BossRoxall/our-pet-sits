@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { parseFolder } from '../shared/names.ts';
 import type { LightDone } from '../shared/types.ts';
 import * as D from './details.ts';
 import { facts } from './facts.ts';
@@ -31,6 +32,27 @@ const gone = (pid: number) => {
 };
 const inside = (a: string, b: string) => !path.relative(b, a).startsWith('..') && !path.isAbsolute(path.relative(b, a));
 
+const PAPERS = /\.(txt|rtf|md|docx?|pages|odt|pdf|html?)$/i;
+const PAPER = 25e6;
+/**
+ * Writing that isn't about one sit, such as an introduction, in folders of its own beside the sits. The
+ * app doesn't show it, but it would be missed. Photos in there stay behind.
+ */
+async function papers({ timeline }: L.Library) {
+  const out: { file: string; size: number }[] = [];
+  for (const d of await fsp.readdir(timeline, { withFileTypes: true })) {
+    if (!d.isDirectory() || d.name.startsWith('.') || parseFolder(d.name)) continue;
+    const dir = path.join(timeline, d.name);
+    for (const f of await fsp.readdir(dir, { withFileTypes: true })) {
+      if (!f.isFile() || f.name.startsWith('.') || !PAPERS.test(f.name)) continue;
+      const file = path.join(dir, f.name);
+      const { size } = await fsp.stat(file);
+      if (size <= PAPER) out.push({ file, size });
+    }
+  }
+  return out;
+}
+
 /** What a light folder would have in it, and about how large it would be. */
 export async function planLight(library: L.Library) {
   const { entries } = (await L.readLibrary(library.root))!;
@@ -49,6 +71,7 @@ export async function planLight(library: L.Library) {
       bytes += (await fsp.stat(L.mediaPath(library, e.folder, L.SELECTED, m.name))).size;
     }
   }
+  for (const p of await papers(library)) bytes += p.size;
   return { photos, selected, bytes };
 }
 
@@ -89,6 +112,8 @@ export async function makeLight(library: L.Library, to: string, { small, heard, 
     // Only files that are known: other things may be kept in the folder that shouldn't travel.
     for (const file of [list, path.join(library.root, 'places.json'), path.join(library.root, D.PETS)])
       if (file && (await L.exists(file))) await copy(file, path.relative(library.root, file));
+
+    for (const { file } of await papers(library)) await copy(file, path.relative(library.root, file));
 
     const { entries } = (await L.readLibrary(library.root))!;
     for (const { folder, media } of entries) {

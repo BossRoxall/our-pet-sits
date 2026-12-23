@@ -112,7 +112,7 @@ export async function lightDialog() {
         `It has ${things(done.selected)} in full and ${things(done.photos)} as small pictures.`,
         done.without > 0 &&
           `No small picture could be made of ${things(done.without)}. They are in the list all the same.`,
-        'Copy it to the Documents folder of the other Mac, and open Our Pet Sits there. Then choose Connect to Photos in Settings.',
+        'Copy it to the home folder of the other Mac, beside Documents and not in it, and open Our Pet Sits there. Then choose Connect to Photos in Settings.',
         buttons(btn('Done', () => d.close(), 'main')),
       );
       d.box.querySelector<HTMLElement>('.main')?.focus();
@@ -142,7 +142,7 @@ export async function connectDialog() {
   };
   function show(s: PhotosState) {
     if (!d.box.open) return;
-    const left = s.all - s.found;
+    const left = s.all - s.found - s.none;
     if (s.may === 'ask')
       d.fill(
         TITLE,
@@ -190,8 +190,17 @@ export async function connectDialog() {
         left
           ? `${things(left)} ${left === 1 ? 'hasn’t' : 'haven’t'} been found in Photos yet. The app looks for the same name, time and size, and asks you about any it isn’t sure of.`
           : s.found
-            ? 'Everything has been found.'
+            ? s.none
+              ? 'There is nothing else to look for.'
+              : 'Everything has been found.'
             : 'There is nothing to look for in this folder. You can add photos to an entry from its Edit page.',
+        s.none > 0 &&
+          h(
+            'p',
+            {},
+            `You said that ${things(s.none)} ${s.none === 1 ? 'isn’t' : 'aren’t'} in Photos. `,
+            btn('Ask me again', again, 'small'),
+          ),
         buttons(
           ...(s.may === 'some' ? [btn('Open System Settings', () => api.photosSettings().catch(problem))] : []),
           ...(left
@@ -203,6 +212,15 @@ export async function connectDialog() {
         ),
       );
     d.box.querySelector<HTMLElement>('.main')?.focus();
+  }
+  /** Forgets every "none of these", and looks for those photos again. */
+  async function again() {
+    try {
+      await api.photosAskAgain();
+      await find();
+    } catch (e) {
+      failed(e, start);
+    }
   }
   async function find(only?: number) {
     try {
@@ -219,7 +237,8 @@ export async function connectDialog() {
     d.fill(
       TITLE,
       h('p', { role: 'status' }, r.found ? `Found ${things(r.found)}.` : 'No sure matches this time.'),
-      r.near.length > 0 && `${things(r.near.length)} might be there. You can say which is which, now or another day.`,
+      r.near.length > 0 &&
+        `${things(r.near.length)} might be there. You can say which is which, now or another day, or leave them: they keep their small picture.`,
       r.none > 0 &&
         `${things(r.none)} ${r.none === 1 ? 'isn’t' : 'aren’t'} there. ${r.none === 1 ? 'It keeps its' : 'They keep their'} small picture here.`,
       buttons(
@@ -231,46 +250,148 @@ export async function connectDialog() {
     );
     d.box.querySelector<HTMLElement>('.main')?.focus();
   }
-  function choose(all: NearPhoto[], at = 0) {
-    const one = all[at];
-    if (!one) {
-      d.fill(TITLE, h('p', { role: 'status' }, 'That was the last one.'), buttons(btn('Done', leave, 'main')));
-      d.box.querySelector<HTMLElement>('.main')?.focus();
-      return;
+  const small = (src: string) => {
+    const img = h('img', { src, alt: '', loading: 'lazy' });
+    img.onerror = () => img.remove();
+    return h('span', { class: 'ph' }, img);
+  };
+  const placeOf = (one: NearPhoto) => {
+    const e = app.entries.find((x) => own(x).folder === one.folder);
+    const m = e?.media.find((x) => x.name === one.name);
+    return { e, picture: e && m ? small(app.thumbUrl(e, m)) : h('span', { class: 'ph' }) };
+  };
+  const inPhotos = (id: string) => small(`/asset/${encodeURIComponent(id)}`);
+  const last = () => {
+    d.fill(
+      TITLE,
+      h('p', { role: 'status' }, 'That was the last one.'),
+      'Any that you left keep their small picture. Look for the rest brings them back another day.',
+      buttons(btn('Done', leave, 'main')),
+    );
+    d.box.querySelector<HTMLElement>('.main')?.focus();
+  };
+
+  /** Those with one likely photo come first, many on a page, and then those with several. */
+  function choose(all: NearPhoto[]) {
+    const pairs = all.filter((n) => n.like.length === 1);
+    const others = all.filter((n) => n.like.length > 1);
+    if (pairs.length > 1) many(pairs, others);
+    else one([...pairs, ...others]);
+  }
+  const PAGE = 12;
+  function many(pairs: NearPhoto[], others: NearPhoto[], from = 0) {
+    const page = pairs.slice(from, from + PAGE);
+    if (!page.length) return others.length ? one(others) : last();
+    const ticked = new Set<NearPhoto>();
+    const boxes = page.map((p) => {
+      const box = h('input', {
+        type: 'checkbox',
+        'aria-label': `Same photo: ${p.name}`,
+        onchange: () => {
+          box.checked ? ticked.add(p) : ticked.delete(p);
+          recount();
+        },
+      });
+      return box;
+    });
+    const save = btn('Connect', connect, 'main');
+    const skip = btn('Skip these', () => many(pairs, others, from + PAGE));
+    const recount = () => {
+      save.disabled = !ticked.size;
+      save.textContent = ticked.size ? `Connect ${ticked.size} and go on` : 'Connect';
+    };
+    async function connect() {
+      save.disabled = true;
+      skip.disabled = true;
+      try {
+        for (const p of ticked) {
+          await api.photosDecide(p.folder, p.name, p.like[0].cloud);
+          changed = true;
+        }
+        many(pairs, others, from + PAGE);
+      } catch (e) {
+        problem(e);
+        skip.disabled = false;
+        recount();
+      }
     }
+    d.fill(
+      'Are these the same?',
+      h(
+        'p',
+        { role: 'status' },
+        `${from + 1} to ${from + page.length} of ${pairs.length}. On the left is the photo here, on the right the one in Photos. Tick those that are the same picture, even if one is cropped.`,
+      ),
+      buttons(
+        btn(
+          'Tick all',
+          () => {
+            for (const [i, box] of boxes.entries()) {
+              box.checked = true;
+              ticked.add(page[i]);
+            }
+            recount();
+          },
+          'small',
+        ),
+      ),
+      h(
+        'div',
+        { class: 'offers pairs' },
+        page.map((p, i) => {
+          const { e, picture } = placeOf(p);
+          return h(
+            'label',
+            { class: 'offer' },
+            h('span', { class: 'pair' }, picture, inPhotos(p.like[0].id)),
+            h('span', { class: 'check' }, boxes[i], 'The same'),
+            h('span', { class: 'hint' }, `${e ? `${e.place}. ` : ''}${WHY[p.like[0].why]}.`),
+          );
+        }),
+      ),
+      buttons(btn('Finish later', leave), skip, save),
+    );
+    recount();
+    boxes[0]?.focus();
+  }
+
+  /** One at a time, with everything it might be. */
+  function one(all: NearPhoto[], at = 0, before: number[] = []) {
+    const it = all[at];
+    if (!it) return last();
+    // One picture in Photos is one photo here.
+    const spoken = new Set(all.flatMap((o) => (o !== it && o.folder === it.folder && said.get(o)) || []));
+    const like = it.like.filter((l) => !spoken.has(l.cloud));
+    const next = () => one(all, at + 1, [...before, at]);
+    if (!like.length) return one(all, at + 1, before);
     const say = async (cloud: string | null) => {
       try {
-        await api.photosDecide(one.folder, one.name, cloud);
+        await api.photosDecide(it.folder, it.name, cloud);
+        said.set(it, cloud);
         changed = true;
-        // One picture in Photos is one photo here.
-        if (cloud)
-          for (const o of all)
-            if (o !== one && o.folder === one.folder) o.like = o.like.filter((l) => l.cloud !== cloud);
         next();
       } catch (e) {
         problem(e);
       }
     };
-    const next = () => {
-      let to = at + 1;
-      while (all[to] && !all[to].like.length) to++;
-      choose(all, to);
+    const back = async () => {
+      const to = before.at(-1)!;
+      try {
+        if (said.has(all[to])) await api.photosUndecide(all[to].folder, all[to].name);
+        said.delete(all[to]);
+        one(all, to, before.slice(0, -1));
+      } catch (e) {
+        problem(e);
+      }
     };
-    const e = app.entries.find((x) => own(x).folder === one.folder);
-    const m = e?.media.find((x) => x.name === one.name);
+    const { e, picture } = placeOf(it);
     d.fill(
       'Which one is it?',
       h('p', { role: 'status' }, `${at + 1} of ${all.length}. ${e ? `From ${e.place}.` : ''}`),
       h(
         'div',
         { class: 'which' },
-        h(
-          'section',
-          {},
-          h('h3', {}, 'The one here'),
-          h('span', { class: 'ph' }, e && m ? h('img', { src: app.thumbUrl(e, m), alt: one.name }) : null),
-          h('p', { class: 'hint' }, one.name),
-        ),
+        h('section', {}, h('h3', {}, 'The one here'), picture, h('p', { class: 'hint' }, it.name)),
         h(
           'section',
           {},
@@ -278,12 +399,12 @@ export async function connectDialog() {
           h(
             'div',
             { class: 'grid' },
-            one.like.map((l, n) =>
+            like.map((l, n) =>
               h(
                 'button',
                 { type: 'button', class: 'like', onclick: () => say(l.cloud) },
-                h('span', { class: 'ph' }, h('img', { src: `/asset/${encodeURIComponent(l.id)}`, alt: '' })),
-                h('strong', {}, one.like.length > 1 ? `It’s this one (${n + 1})` : 'It’s this one'),
+                inPhotos(l.id),
+                h('strong', {}, like.length > 1 ? `It’s this one (${n + 1})` : 'It’s this one'),
                 h('span', { class: 'hint' }, WHY[l.why]),
                 h('span', { class: 'hint' }, [l.name, l.size?.join(' × ')].filter(Boolean).join(', ')),
               ),
@@ -293,12 +414,14 @@ export async function connectDialog() {
       ),
       buttons(
         btn('Finish later', leave),
+        ...(before.length ? [btn('Back', back)] : []),
         btn('None of these', () => say(null)),
         btn('Skip', next),
       ),
     );
     d.box.querySelector<HTMLElement>('.like')?.focus();
   }
+  const said = new Map<NearPhoto, string | null>();
   await start();
 }
 const WHY = {

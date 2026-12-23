@@ -6,6 +6,7 @@ import { aboutPhoto } from './about-photo.ts';
 import { bookDialog } from './book/dialog.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
+import { cloudOnce, cloudSettings } from './in-cloud.ts';
 import { labels } from './labels.ts';
 import { photosSettings, startPhotos } from './photos-dialogs.ts';
 import { isAway, whyAway } from './photos-library.ts';
@@ -30,11 +31,15 @@ export const remember = () => {
 export function accept(r: LoadResult | null) {
   if (!r) return;
   if (!r.ok) {
+    // Nothing that is on the screen has gone away, so it stays.
+    if (r.reason === 'cloud' && snapshot)
+      return note('Part of the PetSits folder is still in iCloud. It will be here once this Mac has fetched it.');
     snapshot = '';
     return welcome(r);
   }
   if (r.problems.join() !== told) note(r.problems[0] || '');
   told = r.problems.join();
+  if (r.cloud) cloudOnce();
   const now = JSON.stringify([r.entries, r.pets]);
   if (now === snapshot) return;
   snapshot = now;
@@ -95,7 +100,25 @@ export function startOwner() {
   app.storePrefs = (p) => {
     api.setPrefs(p).catch(problem);
   };
+  // The day this version was first opened here, or nothing if that couldn't be kept.
+  let since = '';
+  const version = () => {
+    const tip = since && `Updated on ${since}`;
+    return h(
+      'button',
+      { class: 'version', 'data-tip': tip || null, 'aria-description': tip || null, onclick: updateDialog },
+      `Version ${APP_VERSION}`,
+    );
+  };
+  api
+    .versionSince()
+    .then((day) => {
+      since = day;
+      document.querySelector('.bar .version')?.replaceWith(version());
+    })
+    .catch(() => {});
   app.owner = {
+    version,
     bar: () => [
       h(
         'button',
@@ -132,6 +155,7 @@ export function startOwner() {
     pictureButton,
     settings: () => [
       photosSettings(),
+      cloudSettings(),
       h(
         'section',
         {},

@@ -37,6 +37,12 @@ export class FromPhotos {
     this.toJpeg = toJpeg;
   }
 
+  /** Another folder is open now. What went wrong in the last one says nothing about it. */
+  forget() {
+    this.troubles.clear();
+    this.local.clear();
+  }
+
   why(folder: string, name: string) {
     return this.troubles.get(`${folder}/${name}`) || null;
   }
@@ -81,10 +87,19 @@ export class FromPhotos {
     });
   }
   /** A small picture: the one in the folder, or else one from Photos. */
-  async small(library: L.Library, folder: string, name: string, edge: number): Promise<string> {
+  async small(
+    library: L.Library,
+    folder: string,
+    name: string,
+    edge: number,
+    ready = async (_file: string) => {},
+  ): Promise<string> {
     const dir = L.entryDir(library, folder);
     const kept = smallOf(dir, name);
-    if (await L.exists(kept)) return kept;
+    if (await L.exists(kept)) {
+      await ready(kept);
+      return kept;
+    }
     return this.get(folder, name, 'small', async () => {
       const found = await this.idOf(dir, name);
       if (!found) return null;

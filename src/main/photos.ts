@@ -26,6 +26,9 @@ interface Answer {
   may?: May;
   ids?: Record<string, string>;
   several?: string[];
+  cloud?: boolean;
+  waiting?: number;
+  here?: boolean;
 }
 interface Job {
   ok(a: Answer): void;
@@ -83,7 +86,7 @@ export class Photos {
   }
   private ask(
     request: Record<string, unknown>,
-    how: { heard?: Job['heard']; signal?: AbortSignal; patient?: boolean } = {},
+    how: { heard?: Job['heard']; signal?: AbortSignal; within?: number } = {},
   ) {
     if (how.signal?.aborted) return Promise.reject(new PhotosError('cancelled'));
     const p = this.start();
@@ -93,7 +96,7 @@ export class Photos {
         this.send(p, { do: 'cancel', which: n, n: 0 });
         this.end(n, () => no(new PhotosError('failed')));
       };
-      const quiet = setTimeout(stuck, how.patient ? 2 ** 31 - 1 : this.quiet);
+      const quiet = setTimeout(stuck, how.within ?? this.quiet);
       quiet.unref();
       this.jobs.set(n, { ok, no, heard: how.heard, quiet });
       how.signal?.addEventListener('abort', () => this.jobs.has(n) && this.send(p, { do: 'cancel', which: n, n: 0 }), {
@@ -111,7 +114,7 @@ export class Photos {
   }
   /** macOS puts its question on the screen, once. After that this only says what the answer was. */
   async askToLook(): Promise<May> {
-    return (await this.ask({ do: 'ask' }, { patient: true })).may!;
+    return (await this.ask({ do: 'ask' }, { within: 2 ** 31 - 1 })).may!;
   }
   /** Everything taken between two moments, in seconds since 1970. */
   async list(from: number, until: number, heard?: (have: number, of: number) => void, signal?: AbortSignal) {
@@ -145,6 +148,15 @@ export class Photos {
   }
   async original(id: string, to: string, net: boolean, heard?: (part: number) => void, signal?: AbortSignal) {
     await this.ask({ do: 'original', id, to, net }, { signal, heard: (a) => a.part !== undefined && heard?.(a.part) });
+  }
+  /** Whether a folder is in iCloud Drive, and how many of its stories and lists aren't on this Mac yet. Nothing to do with Photos. */
+  async cloud(path: string) {
+    const { cloud = false, waiting = 0 } = await this.ask({ do: 'cloud', path }, { within: 10_000 });
+    return { cloud, waiting };
+  }
+  /** Whether a file's contents are on this Mac. If not, they are sent for. */
+  async fetched(path: string) {
+    return (await this.ask({ do: 'fetched', path }, { within: 10_000 })).here !== false;
   }
   stop() {
     this.helper?.stdin?.end();

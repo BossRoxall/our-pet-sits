@@ -24,6 +24,9 @@ readline
       if (lib.may === 'ask') fs.writeFileSync(file, JSON.stringify({ ...lib, may: lib.afterAsking || 'yes' }));
       return say({ n, done: true, may: read().may });
     }
+    // iCloud Drive: `cloud` is whether the folder is in it, and `hollow` the ends of the names that aren't here yet.
+    if (q.do === 'cloud') return say({ n, done: true, cloud: !!lib.cloud, waiting: lib.waiting || 0 });
+    if (q.do === 'fetched') return say({ n, done: true, here: !(lib.hollow || []).some((h) => q.path.endsWith(h)) });
     if (lib.may !== 'yes' && lib.may !== 'some') return say({ n, error: 'denied' });
     if (lib.silent) return;
     if (q.do === 'list') {

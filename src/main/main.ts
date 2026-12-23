@@ -22,6 +22,7 @@ import { themeFor } from '../shared/themes.ts';
 import type { LoadResult, PhotoChange, PhotosState, SaveRequest, ShareData, Suggested, Was } from '../shared/types.ts';
 import * as book from './book.ts';
 import * as details from './change-details.ts';
+import { Cloud } from './cloud.ts';
 import * as connect from './connect.ts';
 import { FromPhotos } from './from-photos.ts';
 import { heicToJpeg } from './heic.ts';
@@ -70,10 +71,18 @@ const lib = () => {
 async function load(): Promise<LoadResult> {
   const where = settings.getRoot();
   try {
+    const waiting = await cloud.open(where);
+    if (waiting) return { ok: false, reason: 'cloud', where, message: String(waiting) };
     const r = await L.readLibrary(where);
     library = r && r.library;
     return r
-      ? { ok: true, entries: r.entries.filter((e) => !isGoing(e)), pets: r.pets, problems: r.problems }
+      ? {
+          ok: true,
+          entries: r.entries.filter((e) => !isGoing(e)),
+          pets: r.pets,
+          problems: r.problems,
+          cloud: cloud.is && settings.cloudOk() !== where,
+        }
       : { ok: false, reason: settings.chosenRoot() ? 'gone' : 'missing', where, drive: L.missingDrive(where) };
   } catch (e) {
     const { code, message } = e as NodeJS.ErrnoException;
@@ -145,6 +154,7 @@ const fromPhotos = new FromPhotos(
   },
   heicToJpeg,
 );
+const cloud = new Cloud(fromPhotos.photos);
 /** The file itself, or a JPEG made from it if it's a HEIC. */
 async function viewable(file: string) {
   if (!/\.hei[cf]$/i.test(file)) return file;
@@ -242,10 +252,11 @@ async function handle(request: Request) {
         const file =
           parts[0] === 'media'
             ? await viewable(await fromPhotos.original(library, parts[1], parts[3]))
-            : await fromPhotos.small(library, parts[1], parts[3], EDGE);
+            : await fromPhotos.small(library, parts[1], parts[3], EDGE, (f) => cloud.ready(f));
         return await serveFile(file, request);
       }
       const file = L.mediaPath(library, parts[1], parts[2], parts[3]);
+      await cloud.ready(file);
       return await serveFile(parts[0] === 'media' ? await viewable(file) : await thumb(file), request);
     }
     if (parts[0] === 'asset' && parts.length === 2)
@@ -271,7 +282,7 @@ ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
   const r = await dialog.showOpenDialog(win!, {
     title: 'Choose the PetSits folder',
     properties: ['openDirectory'],
-    defaultPath: app.getPath('documents'),
+    defaultPath: L.findTimeline(settings.atHome()) ? app.getPath('home') : app.getPath('documents'),
   });
   if (r.canceled) return null;
   try {
@@ -279,11 +290,16 @@ ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
     // The one that was chosen before is kept until there is a better one.
     if (!root) return { ok: false, reason: 'wrong', where: r.filePaths[0] };
     await settings.setRoot(root);
+    fromPhotos.forget();
   } catch (e) {
     return { ok: false, reason: 'permission', message: (e as Error).message, where: r.filePaths[0] };
   }
   return load();
 });
+ipcMain.handle('in-cloud', () => cloud.is);
+ipcMain.handle('let-cloud', () => settings.letCloud(lib().root));
+ipcMain.handle('show-root', () => shell.showItemInFolder(lib().root));
+ipcMain.handle('version-since', () => settings.versionSince(app.getVersion()));
 ipcMain.handle('get-prefs', () => settings.getPrefs());
 ipcMain.handle('set-prefs', (_e, prefs) => settings.setPrefs(readPrefs(prefs)));
 let photosWork = new AbortController();
@@ -327,6 +343,8 @@ ipcMain.handle('photos-match', (_e, only?: number) =>
 ipcMain.handle('photos-decide', (_e, folder: string, name: string, cloud: string | null) =>
   connect.decide(lib(), folder, name, cloud),
 );
+ipcMain.handle('photos-undecide', (_e, folder: string, name: string) => connect.undecide(lib(), folder, name));
+ipcMain.handle('photos-ask-again', () => connect.askAgain(lib()));
 ipcMain.handle('photos-suggest', (_e, folder: string) => connect.suggest(lib(), photosApp(), folder));
 ipcMain.handle('photos-add', (_e, folder: string, some: Suggested[]) => connect.addFromPhotos(lib(), folder, some));
 ipcMain.handle('photos-stop', () => photosWork.abort());

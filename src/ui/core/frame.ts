@@ -36,7 +36,7 @@ export function render() {
       h(
         'div',
         { class: 'bar-row' },
-        h('span', { class: 'title' }, NAME),
+        h('div', { class: 'title' }, h('span', {}, NAME), app.owner?.version()),
         h('nav', { 'aria-label': 'Pages' }, nav('globe', 'Globe'), nav('timeline', 'Timeline'), nav('pets', 'Pets')),
         ...(app.owner?.bar() || []),
         h('button', { class: 'btn', onclick: settingsDialog }, icon('settings'), 'Settings'),

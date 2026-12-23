@@ -4,8 +4,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { addFromPhotos, decide, linkCounts, localName, matchAll, suggest } from '../../src/main/connect.ts';
+import {
+  addFromPhotos,
+  askAgain,
+  decide,
+  linkCounts,
+  localName,
+  matchAll,
+  suggest,
+  undecide,
+} from '../../src/main/connect.ts';
 import { facts } from '../../src/main/facts.ts';
+import { FromPhotos } from '../../src/main/from-photos.ts';
 import * as L from '../../src/main/library.ts';
 import { makeLight } from '../../src/main/light.ts';
 import { Photos } from '../../src/main/photos.ts';
@@ -88,6 +98,21 @@ test('a light folder has everything but the originals nobody selected, and the f
   assert.equal(read!.entries.length, (await L.readLibrary(f.root))!.entries.length);
 });
 
+test('writing that isn’t about one sit goes along, and photos beside it don’t', async (t) => {
+  const { f, small, to } = await family(t);
+  const own = path.join(f.timeline, '00 - Before we begin');
+  fs.mkdirSync(path.join(own, 'Deeper'), { recursive: true });
+  for (const n of ['Hello.txt', 'Notes.docx', '.DS_Store', 'big.mov', 'Deeper/x.txt'])
+    fs.writeFileSync(path.join(own, n), n);
+  await makeLight(f.library, to, { small: async () => small });
+  assert.deepEqual(fs.readdirSync(path.join(to, 'Timeline', '00 - Before we begin')).sort(), [
+    'Hello.txt',
+    'Notes.docx',
+  ]);
+  assert.equal(fs.readFileSync(path.join(to, 'Timeline', '00 - Before we begin', 'Hello.txt'), 'utf8'), 'Hello.txt');
+  assert.equal((await L.readLibrary(to))!.entries.length, (await L.readLibrary(f.root))!.entries.length);
+});
+
 test('stopping, or a place that is taken, leaves nothing behind', async (t) => {
   const { f, home, small, to } = await family(t);
   const stop = new AbortController();
@@ -142,13 +167,14 @@ test('a light folder finds its photos, keeps what a person says, and offers what
   await makeLight(f.library, to, { small: async () => small });
   const library = { root: to, timeline: path.join(to, 'Timeline') };
   const size = (await facts(path.join(FIXTURES, 'picture-1.jpg'))).size;
+  const size2 = (await facts(path.join(FIXTURES, 'picture-2.jpg'))).size;
   const video = (await facts(path.join(FIXTURES, 'clip.mp4'))).size;
   const lib = path.join(home, 'library');
   fs.mkdirSync(lib);
   const items = [
     { id: 'a', cloud: 'ca', name: 'IMG_0001.HEIC', kind: 'photo', taken: at('2030-02-02T10:00:00', 1), size },
-    // Cropped since.
-    { id: 'b', cloud: 'cb', name: 'IMG_0002.JPG', kind: 'photo', taken: at('2030-02-03T10:00:00', 1), size: [9, 9] },
+    // It came by message, so it has another name.
+    { id: 'b', cloud: 'cb', name: 'B7E1.JPG', kind: 'photo', taken: at('2030-02-03T10:00:00', 1), size: size2 },
     { id: 'c', cloud: 'cc', name: 'IMG_0003.MP4', kind: 'video', taken: at('2030-02-04T10:00:00', 1), size: video },
     { id: 'd', cloud: 'cd', name: 'IMG_0004.JPG', kind: 'photo', taken: at('2030-02-05T10:00:00'), size: [40, 30] },
     { id: 'e', cloud: 'ce', name: 'IMG_0005.JPG', kind: 'photo', taken: at('2030-02-05T12:00:00'), at: [52.31, -0.62] },
@@ -165,13 +191,23 @@ test('a light folder finds its photos, keeps what a person says, and offers what
   assert.equal(r.found, 1);
   assert.deepEqual(
     r.near.map((n) => [n.name.slice(20), n.like.map((l) => [l.cloud, l.why])]),
-    [['IMG_0002.jpg', [['cb', 'size']]]],
+    [['IMG_0002.jpg', [['cb', 'name']]]],
   );
-  assert.deepEqual(await linkCounts(library), { all: 3, found: 2 });
+  assert.deepEqual(await linkCounts(library), { all: 3, found: 2, none: 0 });
 
   const name = '2030-02-03 10.00.00 IMG_0002.jpg';
   await decide(library, F1, name, null);
   assert.deepEqual(await matchAll(library, photos), { found: 0, near: [], none: 0 });
+  assert.deepEqual(await linkCounts(library), { all: 3, found: 2, none: 1 });
+  // It can be taken back, for one or for all of them. Then it is asked about again.
+  assert.equal(await askAgain(library), 1);
+  assert.equal(await askAgain(library), 0);
+  assert.equal((await matchAll(library, photos)).near.length, 1);
+  await decide(library, F1, name, 'cb');
+  await undecide(library, F1, name);
+  assert.deepEqual(await linkCounts(library), { all: 3, found: 2, none: 0 });
+  const kept = JSON.parse(fs.readFileSync(path.join(to, 'Timeline', F1, 'Photos library.json'), 'utf8')).photos[name];
+  assert.deepEqual(Object.keys(kept), ['size']);
   await decide(library, F1, name, 'cb');
   assert.equal((await linkCounts(library)).found, 3);
 
@@ -197,6 +233,48 @@ test('a light folder finds its photos, keeps what a person says, and offers what
     ['cd'],
   );
   await assert.rejects(addFromPhotos(library, F1, [{ ...offered[0], name: '../x.jpg' }]), /Unknown/);
+});
+
+test('a new light folder takes the place of a trial one, with nothing left of the trial', async (t) => {
+  const { f, home, small, to } = await family(t);
+  await makeLight(f.library, to, { small: async () => small });
+  const lib = path.join(home, 'library');
+  fs.mkdirSync(lib);
+  put(path.join(lib, 'one.jpg'), 'picture-1.jpg');
+  const size = (await facts(path.join(FIXTURES, 'picture-1.jpg'))).size;
+  const item = {
+    id: 'a',
+    cloud: 'ca',
+    name: 'IMG_0001.HEIC',
+    kind: 'photo',
+    taken: at('2030-02-02T10:00:00', 1),
+    size,
+  };
+  fs.writeFileSync(
+    path.join(lib, 'library.json'),
+    JSON.stringify({ may: 'yes', items: [{ ...item, file: 'one.jpg' }] }),
+  );
+  const from = new FromPhotos([process.execPath, FAKE, lib], path.join(home, 'cache'));
+  t.after(() => from.photos!.stop());
+  const at1 = { root: to, timeline: path.join(to, 'Timeline') };
+  const name = '2030-02-02 10.00.00 IMG_0001.jpg';
+  const video = '2030-02-04 10.00.00 IMG_0003.mp4';
+  assert.equal((await matchAll(at1, from.photos!)).found, 1);
+  await decide(at1, F1, video, null);
+  await from.original(at1, F1, name);
+  await assert.rejects(from.original(at1, F1, video));
+  assert.equal(from.why(F1, video), 'unmatched');
+
+  const root = path.join(home, 'OurPetSits');
+  await makeLight(f.library, root, { small: async () => small });
+  fs.rmSync(to, { recursive: true });
+  from.forget();
+  const at2 = { root, timeline: path.join(root, 'Timeline') };
+  assert.deepEqual(await linkCounts(at2), { all: 3, found: 0, none: 0 });
+  assert.equal(from.why(F1, video), null);
+  assert.equal((await matchAll(at2, from.photos!)).found, 1);
+  assert.ok(fs.existsSync(await from.original(at2, F1, name)));
+  assert.ok(!fs.existsSync(to), 'nothing is written where the trial was');
 });
 
 test('a photo from far away gets about the time it was there', () => {

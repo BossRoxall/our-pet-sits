@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
 import type { Prefs } from '../shared/types.ts';
-import { writeSafely } from './safely.ts';
+import { LIGHT } from './library.ts';
+import { oneAtATime, writeSafely } from './safely.ts';
 
 declare const TRIAL: string;
 export const trial = !!TRIAL;
@@ -14,6 +15,10 @@ interface Saved {
   prefs?: Partial<Prefs>;
   /** Someone would rather not have the app in Applications. */
   stay?: boolean;
+  /** A folder in iCloud Drive that may stay there. */
+  cloudOk?: string;
+  /** The last version that was opened, and the day it was opened first. */
+  opened?: { version: string; on: string };
 }
 const file = () => path.join(app.getPath('userData'), 'settings.json');
 function read(): Saved {
@@ -23,20 +28,31 @@ function read(): Saved {
     return {};
   }
 }
-async function change(part: Saved) {
+const change = oneAtATime(async (part: Saved) => {
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
   await writeSafely(file(), JSON.stringify({ ...read(), ...part }, null, 2));
-}
+});
 
+/** Where a light folder is meant to be: in the home folder, which iCloud Drive leaves alone. */
+export const atHome = () => path.join(app.getPath('home'), LIGHT);
 /** The folder someone chose, if they ever did. */
 export const chosenRoot = () => read().root;
 export const getRoot = () =>
   (TRIAL && path.join(TRIAL, 'PetSits')) ||
   process.env.PETSITS_DIR ||
   chosenRoot() ||
+  [path.join(app.getPath('documents'), 'PetSits'), atHome()].find((d) => fs.existsSync(d)) ||
   path.join(app.getPath('documents'), 'PetSits');
 export const setRoot = (root: string) => change({ root });
 export const getPrefs = () => read().prefs || {};
 export const setPrefs = (prefs: Prefs) => change({ prefs });
+export const cloudOk = () => read().cloudOk;
+export const letCloud = (root: string) => change({ cloudOk: root });
+export async function versionSince(version: string, today = new Date().toLocaleDateString('en-CA')) {
+  const was = read().opened;
+  if (was?.version === version && was.on) return was.on;
+  await change({ opened: { version, on: today } });
+  return today;
+}
 export const mayStay = () => !!read().stay;
 export const letStay = () => change({ stay: true });

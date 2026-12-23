@@ -6,6 +6,7 @@ import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { facts } from '../../src/main/facts.ts';
+import { makeFamily } from '../unit/family.ts';
 import { F1, FIXTURES, faults, openStory, start } from './app.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
@@ -230,4 +231,167 @@ test('a light folder is made, connected, and given more photos', async (t) => {
   await page.getByText('1 photo or video added.').waitFor();
   assert.ok(Object.keys(links()).some((n) => n.endsWith('IMG_9.JPG')));
   await page.locator('.tile [aria-label$="IMG_9.JPG"]').first().waitFor();
+});
+
+test('many that might be there are sorted a page at a time, and a wrong answer can be taken back', async (t) => {
+  const lib = invented(t);
+  const names = Array.from(
+    { length: 14 },
+    (_, i) => `2030-02-03 12.${String(i + 10)}.00 pic ${'abcdefghijklmn'[i]}.jpg`,
+  );
+  const items = names.map((n, i) => ({
+    id: `p${i}`,
+    cloud: `k${i}`,
+    name: `${n.slice(20)}`,
+    kind: 'photo',
+    taken: Date.parse(`2030-02-03T12:${i + 10}:00Z`) / 1000,
+    size: [9, 9],
+    file: 'picture-3.jpg',
+  }));
+  // The last one could be either of two.
+  items.push({ ...items[13], id: 'p99', cloud: 'k99' });
+  lib.set({ items });
+  const r = await start(t, lib.env);
+  const { page, button, family } = r;
+  const file = path.join(family.dir, 'Photos library.json');
+  const links = () =>
+    Object.values(JSON.parse(fs.readFileSync(file, 'utf8')).photos) as { cloud?: string; none?: boolean }[];
+  fs.writeFileSync(file, JSON.stringify({ photos: Object.fromEntries(names.map((n) => [n, { size: [40, 30] }])) }));
+  fs.mkdirSync(path.join(family.dir, 'Small pictures'));
+  for (const n of names)
+    fs.copyFileSync(path.join(FIXTURES, 'picture-2.jpg'), path.join(family.dir, 'Small pictures', `${n}.jpg`));
+  await page.reload();
+  await page.waitForSelector('main.globe-page');
+  await button('Settings').click();
+  await button('Connect to Photos').click();
+  await button('Look for all of them').click();
+  await page.getByText('14 photos and videos might be there').waitFor();
+  await page.getByRole('button', { name: 'Choose', exact: true }).click();
+  await page.getByRole('heading', { name: 'Are these the same?' }).waitFor();
+  await page.getByText('1 to 12 of 13.').waitFor();
+  await page.waitForFunction(() =>
+    [0, 1].every((i) => document.querySelectorAll<HTMLImageElement>('.pair img')[i]?.naturalWidth),
+  );
+  await shot(page, 'pairs');
+  assert.deepEqual(await faults(page), []);
+  assert.ok(await page.getByRole('button', { name: 'Connect', exact: true }).isDisabled());
+  await button('Tick all').click();
+  await page.getByRole('checkbox', { name: /pic b/ }).uncheck();
+  await button('Connect 11 and go on').click();
+  await page.getByText('13 to 13 of 13.').waitFor();
+  assert.equal(links().filter((l) => l.cloud).length, 11);
+  await button('Skip these').click();
+
+  // Then those with several likely ones.
+  await page.getByRole('heading', { name: 'Which one is it?' }).waitFor();
+  assert.equal(await page.locator('.like').count(), 2);
+  await button('None of these').click();
+  await page.getByText('That was the last one.').waitFor();
+  assert.equal(links().filter((l) => l.none).length, 1);
+  await button('Done').click();
+  await page.keyboard.press('Escape');
+  await button('Settings').click();
+  await button('Connect to Photos').click();
+  await page.getByText('You said that 1 photo or video isn’t in Photos.').waitFor();
+  await page.getByText('2 photos and videos haven’t been found').waitFor();
+  await shot(page, 'ask-again');
+  assert.deepEqual(await faults(page), []);
+  await button('Ask me again').click();
+  await page.getByText('3 photos and videos might be there').waitFor();
+  assert.equal(links().filter((l) => l.none).length, 0);
+});
+
+test('only the videos of a sit can be shown', async (t) => {
+  const r = await start(t);
+  await openStory(r);
+  const { page, button } = r;
+  await button('All (6)').waitFor();
+  await button('Videos (1)').click();
+  assert.equal(await page.locator('.tile').count(), 1);
+  assert.equal(await page.locator('.tile .ph.video').count(), 1);
+  assert.equal(await button('Videos (1)').getAttribute('aria-pressed'), 'true');
+  await shot(page, 'videos');
+  assert.deepEqual(await faults(page), []);
+  await page.locator('.tile .open').click();
+  await page.getByText('1 of 1').waitFor();
+  await page.keyboard.press('Escape');
+  await button(/^All \(/).click();
+  assert.ok((await page.locator('.tile').count()) > 1);
+});
+
+test('a folder in iCloud Drive opens when its files are here, and the app says where it’s better kept', async (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pets-home-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const lib = invented(t);
+  const root = path.join(home, 'Documents', 'OurPetSits');
+  const { root: made } = makeFamily();
+  fs.cpSync(made, root, { recursive: true });
+  fs.rmSync(made, { recursive: true });
+  lib.set({ cloud: true, waiting: 0 });
+  const r = await start(t, { ...lib.env, HOME: home, PETSITS_DIR: root });
+  const { page, button } = r;
+  const says = page.getByRole('dialog', { name: 'This folder is in iCloud Drive' });
+  await says.waitFor();
+  await shot(page, 'icloud');
+  assert.deepEqual(await faults(page), []);
+  await says.getByRole('button', { name: 'Not now' }).click();
+  await button('Settings').click();
+  await button('About iCloud Drive').click();
+  await says.getByRole('button', { name: 'Leave it there' }).click();
+  await page.keyboard.press('Escape');
+
+  // Opened again, it isn't brought up, and what isn't here yet is waited for.
+  lib.set({ cloud: true, waiting: 2 });
+  await page.reload();
+  await page.getByRole('heading', { name: 'Fetching the folder from iCloud' }).waitFor({ timeout: 15_000 });
+  await page.getByText('2 files with stories and lists aren’t on this Mac yet').waitFor();
+  await shot(page, 'icloud-wait');
+  assert.deepEqual(await faults(page), []);
+  lib.set({ cloud: true, waiting: 0 });
+  await page.waitForSelector('main.globe-page', { timeout: 15_000 });
+  await page.waitForTimeout(900);
+  assert.equal(await says.count(), 0);
+});
+
+test('the version is under the name, and says since when', async (t) => {
+  const r = await start(t);
+  const { page, button, userData } = r;
+  const { version } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'package.json'), 'utf8'));
+  const it = button(`Version ${version}`);
+  const today = new Date().toLocaleDateString('en-CA');
+  await page.waitForFunction(() => document.querySelector('.version[data-tip]'));
+  assert.equal(await it.getAttribute('data-tip'), `Updated on ${today}`);
+  await it.hover();
+  await page.locator('.tooltip', { hasText: `Updated on ${today}` }).waitFor();
+  await shot(page, 'version');
+  const heights = () =>
+    page.evaluate(() =>
+      ['.bar', '.bar .btn', '.version'].map((q) => document.querySelector(q)!.getBoundingClientRect().height),
+    );
+  for (const spacing of ['comfortable', 'compact'])
+    for (const size of ['normal', 'larger']) {
+      await page.evaluate(
+        ([a, b]) => Object.assign(document.documentElement.dataset, { spacing: a, text: b }),
+        [spacing, size],
+      );
+      const [bar, , target] = await heights();
+      const style = await page.addStyleTag({ content: '.version { display: none !important }' });
+      assert.equal((await heights())[0], bar, `the bar is no taller for it, ${spacing} and ${size}`);
+      await style.evaluate((s) => (s as HTMLElement).remove());
+      assert.ok(target >= 24);
+      await shot(page, `version-${spacing}-${size}`);
+      assert.deepEqual(await faults(page), []);
+    }
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('.version[data-tip]'));
+  await it.click();
+  await page.getByRole('dialog').getByText(`This is version ${version}.`).waitFor();
+  // Another version was opened last, on another day.
+  await page.keyboard.press('Escape');
+  const file = path.join(userData, 'settings.json');
+  const set = (opened: object) => fs.writeFileSync(file, JSON.stringify({ opened }));
+  set({ version, on: '2030-01-05' });
+  assert.equal(await page.evaluate(() => window.petsits!.versionSince()), '2030-01-05');
+  set({ version: '0.0.1', on: '2030-01-05' });
+  assert.equal(await page.evaluate(() => window.petsits!.versionSince()), today);
 });

@@ -1,6 +1,7 @@
 import type { LoadResult } from '../../shared/types.ts';
 import { h } from '../core/dom.ts';
 import { app } from '../core/state.ts';
+import { plural } from '../core/words.ts';
 import { accept, api } from './owner.ts';
 
 const COPY =
@@ -30,6 +31,15 @@ function words({
       true,
     ];
   }
+  if (reason === 'cloud')
+    return [
+      'Fetching the folder from iCloud',
+      [
+        `The PetSits folder is in iCloud Drive, and ${plural(Number(message), 'file')} with stories and lists ${message === '1' ? 'isn’t' : 'aren’t'} on this Mac yet.`,
+        'They are on their way, and the app opens by itself when they are here. If this takes more than a few minutes, check that the Mac is connected to the internet.',
+      ],
+      true,
+    ];
   if (drive)
     return [
       `The drive “${drive}” isn’t connected`,
@@ -57,7 +67,10 @@ function words({
   if (reason === 'missing')
     return [
       'Where is the PetSits folder?',
-      ['It holds all the stories and photos, and is usually inside Documents. Choose it to begin.', COPY],
+      [
+        'It holds all the stories and photos, and is usually in Documents or in your home folder. Choose it to begin.',
+        COPY,
+      ],
       false,
     ];
   return ['Something in the PetSits folder couldn’t be read', [message || ''], true];
@@ -85,4 +98,15 @@ export function welcome(r: Extract<LoadResult, { ok: false }>) {
     ),
   );
   document.title = `${title} - Our Pet Sits`;
+  if (r.reason !== 'cloud') return;
+  const page = app.root.firstElementChild!;
+  const look = async () => {
+    const next = await api.load().catch(() => null);
+    // Someone may have chosen another folder meanwhile.
+    if (!page.isConnected) return;
+    if (next && (next.ok || next.reason !== 'cloud')) return accept(next);
+    if (next && !next.ok) page.querySelector('p')!.textContent = words(next)[1][0];
+    setTimeout(look, 3000);
+  };
+  setTimeout(look, 3000);
 }

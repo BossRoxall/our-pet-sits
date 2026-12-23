@@ -791,7 +791,24 @@ dialog.duplicates:not([open]) {
   gap: var(--s1);
   cursor: pointer;
 }
-dialog.photos-dialog:has(.which) {
+dialog .actions:has(+ .pairs) {
+  margin-bottom: var(--s3);
+}
+.pairs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: var(--s4);
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+/* Whole, as above. */
+.pair .ph img {
+  object-fit: contain;
+}
+dialog.photos-dialog:has(.which, .pairs) {
   width: min(60rem, 94vw);
   max-width: none;
 }

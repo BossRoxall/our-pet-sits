@@ -18,7 +18,7 @@ const backText = () => {
   if (from !== 'pets') return `Back to the ${from}`;
   return `Back to ${(pet && findPet(pets(), pet, app.pets)?.title) || 'all pets'}`;
 };
-const showAll = new Map<string, boolean>(); // entry id -> showing "All" rather than "Selected"
+const showing = new Map<string, 'all' | 'selected' | 'videos'>(); // by entry id
 
 export function storyPage(main: HTMLElement): () => void {
   const i = indexOf(app.view.id);
@@ -153,7 +153,13 @@ export function storyPage(main: HTMLElement): () => void {
   const marked = new Set<MediaItem>();
   let marking = false; // choosing photos to give a tag or a pet to, all at once
   let lastMarked: MediaItem | null = null;
-  const listed = () => (!app.owner || showAll.get(e.id) === false ? chosen(e) : e.media);
+  const videos = e.media.filter((m) => m.kind === 'video');
+  const now = () => {
+    const it = app.owner ? showing.get(e.id) || 'all' : 'selected';
+    // The button for videos is only there when there are others as well.
+    return it === 'videos' && (!videos.length || videos.length === e.media.length) ? 'all' : it;
+  };
+  const listed = () => ({ all: e.media, selected: chosen(e), videos })[now()];
   function drawPhotos() {
     if (!e.media.length)
       return photos.replaceChildren(
@@ -166,14 +172,19 @@ export function storyPage(main: HTMLElement): () => void {
             )
           : '',
       );
-    const all = listed() === e.media;
-    const only = h('button', {
-      'aria-pressed': String(!all),
-      onclick: () => {
-        showAll.set(e.id, false);
-        drawPhotos();
-      },
-    });
+    const show = (which: 'all' | 'selected' | 'videos', text = '') =>
+      h(
+        'button',
+        {
+          'aria-pressed': String(now() === which),
+          onclick: () => {
+            showing.set(e.id, which);
+            drawPhotos();
+          },
+        },
+        text,
+      );
+    const only = show('selected');
     const recount = () => {
       only.textContent = `Selected (${chosen(e).length})`;
     };
@@ -192,7 +203,7 @@ export function storyPage(main: HTMLElement): () => void {
       tile?.querySelector('.tick')?.replaceWith(app.owner!.selectButton(e, m, () => refresh(m)));
       // In the Selected list a photo fades rather than vanishing, so nothing jumps
       // and a mistaken press can be taken back.
-      tile?.classList.toggle('gone', !all && !m.selected);
+      tile?.classList.toggle('gone', now() === 'selected' && !m.selected);
     };
     const nameOf = (m: MediaItem) =>
       `${marking ? 'Mark' : 'Open'} ${m.kind}${m.time ? ` taken at ${m.time}` : ''}${m.caption ? `: ${m.caption}` : ''}`;
@@ -300,24 +311,15 @@ export function storyPage(main: HTMLElement): () => void {
           h(
             'div',
             { class: 'seg-ctl' },
-            h(
-              'button',
-              {
-                'aria-pressed': String(all),
-                onclick: () => {
-                  showAll.set(e.id, true);
-                  drawPhotos();
-                },
-              },
-              `All (${e.media.length})`,
-            ),
+            show('all', `All (${e.media.length})`),
             only,
+            videos.length > 0 && videos.length < e.media.length && show('videos', `Videos (${videos.length})`),
           ),
         app.owner &&
           h(
             'span',
             { class: 'hint' },
-            all ? 'Select the ones you want people to see.' : 'These go in the copy you share.',
+            now() === 'selected' ? 'These go in the copy you share.' : 'Select the ones you want people to see.',
           ),
         app.owner &&
           h(

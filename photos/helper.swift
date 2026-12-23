@@ -1,5 +1,7 @@
 // The only part of the app that sees the Photos library, and it can only look.
 //
+// It also says whether the PetSits folder is in iCloud Drive, and has macOS fetch files that aren't here.
+//
 // It reads one JSON object from each line of its input and answers with one on its output. Pictures
 // go into a file that the app named, never through the pipe. There is no request here that adds,
 // changes or removes anything in Photos, and test/unit/photos-helper.test.ts keeps it that way.
@@ -176,11 +178,69 @@ func original(_ n: Int, _ id: String, _ to: String, _ net: Bool, _ edited: Bool)
   work.began(n) { PHAssetResourceManager.default().cancelDataRequest(q) }
 }
 
+// ---------- the PetSits folder, when it is in iCloud Drive ----------
+// macOS can take what is in a file off this Mac and leave only its name. Reading it then waits for the
+// internet. These look without reading, and ask macOS to fetch what is missing.
+let files = DispatchQueue(label: "files", qos: .userInitiated, attributes: .concurrent)
+
+/// True if only the name is here. Before macOS 14 that was a file with a name of its own.
+func hollow(_ u: URL) -> Bool {
+  var s = stat()
+  if lstat(u.path, &s) == 0 { return s.st_flags & UInt32(SF_DATALESS) != 0 }
+  return FileManager.default.fileExists(
+    atPath: u.deletingLastPathComponent().appendingPathComponent(".\(u.lastPathComponent).icloud").path)
+}
+func here(_ u: URL) -> Bool {
+  if !hollow(u) { return true }
+  try? FileManager.default.startDownloadingUbiquitousItem(at: u)
+  return false
+}
+func inCloud(_ root: URL) -> Bool {
+  var u = root.resolvingSymlinksInPath()
+  while u.path.count > 1 {
+    if FileManager.default.isUbiquitousItem(at: u) { return true }
+    u.deleteLastPathComponent()
+  }
+  return false
+}
+func cloud(_ n: Int, _ root: URL) {
+  if !inCloud(root) { return say(["n": n, "done": true, "cloud": false, "waiting": 0]) }
+  // On this thread a folder whose list isn't here gives an error at once and doesn't wait.
+  let was = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+  setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
+  defer { setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, was) }
+  var waiting = 0
+  /// What is in a folder, or nil if its list has to come from iCloud first. Then it is sent for.
+  func list(_ u: URL) -> [URL]? {
+    if !hollow(u), let some = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) {
+      return some
+    }
+    if !FileManager.default.fileExists(atPath: u.path) && !hollow(u) { return [] }
+    waiting += 1
+    files.async { _ = try? FileManager.default.contentsOfDirectory(atPath: u.path) }
+    return nil
+  }
+  let timeline = root.appendingPathComponent("Timeline")
+  for name in ["timeline.csv", "places.json", "Pets.json", "Light folder.json", "Timeline/timeline.csv"]
+  where !here(root.appendingPathComponent(name)) { waiting += 1 }
+  for sit in list(timeline) ?? [] where sit.hasDirectoryPath || hollow(sit) {
+    guard list(sit) != nil else { continue }
+    for name in ["Our story.txt", "Photo details.json", "Photos library.json"]
+    where !here(sit.appendingPathComponent(name)) { waiting += 1 }
+    for name in ["All images", "Selected images"] { _ = list(sit.appendingPathComponent(name)) }
+  }
+  say(["n": n, "done": true, "cloud": true, "waiting": waiting])
+}
+
 func answer(_ line: String) {
   guard let d = line.data(using: .utf8), let q = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
     let n = q["n"] as? Int, let what = q["do"] as? String
   else { return }
   if what == "cancel" { return work.cancel(q["which"] as? Int ?? -1) }
+  // Neither of these has anything to do with Photos.
+  let place = URL(fileURLWithPath: q["path"] as? String ?? "/")
+  if what == "cloud" { return files.async { cloud(n, place) } }
+  if what == "fetched" { return files.async { say(["n": n, "done": true, "here": here(place)]) } }
   let may = PHPhotoLibrary.authorizationStatus(for: .readWrite)
   if what == "may" { return say(["n": n, "done": true, "may": word(may)]) }
   if what == "ask" {
