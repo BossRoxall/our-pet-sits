@@ -1,5 +1,6 @@
 // Stands in for Cloudflare's command: remembers in a file what a real account would.
 import fs from 'node:fs';
+import path from 'node:path';
 
 const file = process.env.FAKE_ACCOUNT;
 const a = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -17,7 +18,17 @@ else if (args.startsWith('r2 bucket create')) {
   if (!a.r2) no('Please enable R2 through the Cloudflare Dashboard. [code: 10042]');
   else if (a.bucket) no('already exists [code: 10073]');
   else a.bucket = true;
-} else if (args.startsWith('deploy')) {
+} else if (args.startsWith('r2 object put')) {
+  const to = path.join(a.store, process.argv[5].slice(process.argv[5].indexOf('/')));
+  if (a.failOn && to.endsWith(a.failOn)) no('It broke off.');
+  else {
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(process.argv[process.argv.indexOf('--file') + 1], to);
+  }
+} else if (args.startsWith('r2 object delete')) {
+  // It was never really there.
+} else if (args.startsWith('deploy') && args.endsWith('--dry-run')) console.log('--dry-run: exiting now.');
+else if (args.startsWith('deploy')) {
   a.deploys++;
   fs.writeFileSync(
     process.env.WRANGLER_OUTPUT_FILE_PATH,

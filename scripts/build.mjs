@@ -92,7 +92,14 @@ makeTowns();
 makeShapes(path.join(generated, 'shapes'));
 fs.rmSync(dist, { recursive: true, force: true });
 const { version } = require('../package.json');
-const define = { APP_VERSION: JSON.stringify(version), ON_THE_WEB: 'false' };
+const define = {
+  APP_VERSION: JSON.stringify(version),
+  ON_THE_WEB: 'false',
+  // Only scripts/package.mjs gives one, and only for a signed app: nothing else can update itself.
+  UPDATE_FEED: JSON.stringify(process.env.PETSITS_BUILD_FEED || ''),
+  // An app made to try updates keeps to this folder, since macOS opens it again with no other word of where to look.
+  TRIAL: JSON.stringify(process.env.PETSITS_TRIAL || ''),
+};
 const node = {
   bundle: true,
   platform: 'node',

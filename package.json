@@ -1,7 +1,7 @@
 {
   "name": "our-pet-sits",
   "productName": "Our Pet Sits",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "A desktop app that shows years of pet sits on a globe and a timeline",
   "author": "Ross Boxall",
@@ -15,13 +15,16 @@
     "start": "npm run build && electron .",
     "lint": "biome check",
     "format": "biome check --write",
-    "typecheck": "tsc && tsc -p site",
+    "typecheck": "tsc && tsc -p site && tsc -p updates",
     "test": "node --test \"test/unit/*.test.ts\"",
     "test:site": "node --test \"test/site/*.test.ts\"",
     "test:e2e": "npm run build && node --test --test-concurrency=1 \"test/e2e/*.test.ts\"",
     "site:setup": "node scripts/site-setup.mjs",
+    "updates:setup": "node scripts/updates-setup.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:site && npm run test:e2e",
-    "package": "node scripts/package.mjs"
+    "package": "node scripts/package.mjs",
+    "updates:try": "node scripts/try-update.mjs",
+    "release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

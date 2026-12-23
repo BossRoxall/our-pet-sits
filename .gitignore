@@ -22,3 +22,6 @@ places.json
 # the web site running on this computer
 .wrangler/
 .dev.vars*
+
+# where this copy's releases go, written by "npm run updates:setup"
+.release.json

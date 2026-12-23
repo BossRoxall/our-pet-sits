@@ -1,0 +1,14 @@
+// Where the app gets its new versions. "npm run updates:setup" does everything; see docs/releasing.md.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // The first part of the address. It is built into every app, so it can't change once one is handed out.
+  "name": "pet-sits-updates",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-22",
+  "send_metrics": false,
+  "workers_dev": true,
+  "preview_urls": false,
+  // Its own storage, with nothing of the family's in it.
+  "r2_buckets": [{ "binding": "BUILDS", "bucket_name": "pet-sits-updates" }],
+  "observability": { "enabled": false }
+}

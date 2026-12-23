@@ -3,33 +3,86 @@ import { h } from '../core/dom.ts';
 import { app } from '../core/state.ts';
 import { accept, api } from './owner.ts';
 
-export function welcome(r: Extract<LoadResult, { ok: false }>) {
+const COPY =
+  'If it is on another drive, first drag the whole PetSits folder from there into Documents. It is large, so that can take an hour or more.';
+
+/** What to say, and whether trying again is the likelier thing to help. */
+function words({
+  reason,
+  message,
+  where = '',
+  drive,
+}: Extract<LoadResult, { ok: false }>): [string, string[], boolean] {
   const mac = api.platform === 'darwin';
-  const [title, text] = {
-    permission: [
+  if (reason === 'permission') {
+    if (!mac)
+      return [
+        'The app can’t see your photos yet',
+        ['Your computer is blocking the PetSits folder. Check that you can open it yourself, then try again.'],
+        true,
+      ];
+    const outside = where.startsWith('/Volumes/');
+    return [
       'The app can’t see your photos yet',
-      mac
-        ? 'Your Mac is blocking the Documents folder. Open System Settings, then Privacy & Security, then Files and Folders, and turn on Documents for Our Pet Sits.'
-        : 'Your computer is blocking the PetSits folder. Check that you can open it yourself, then try again.',
-    ],
-    missing: [
+      [
+        `Your Mac is blocking the ${outside ? 'drive' : 'folder'} they are in. Open System Settings, then Privacy & Security, then Files and Folders, and turn on ${outside ? 'Removable Volumes' : 'Documents'} for Our Pet Sits.`,
+      ],
+      true,
+    ];
+  }
+  if (drive)
+    return [
+      `The drive “${drive}” isn’t connected`,
+      ['Your stories and photos are on it. Plug it in, wait a moment, then press Try again.'],
+      true,
+    ];
+  if (reason === 'gone')
+    return [
+      'The PetSits folder has moved',
+      [
+        `It was here: ${where}`,
+        'If you moved it or gave it another name, choose it again. Nothing in it has been changed.',
+      ],
+      false,
+    ];
+  if (reason === 'wrong')
+    return [
+      'That isn’t the PetSits folder',
+      [
+        `There are no stories in “${where.split(/[\\/]/).pop()}”.`,
+        'Look for the folder called PetSits. It has one called Timeline inside it.',
+      ],
+      false,
+    ];
+  if (reason === 'missing')
+    return [
       'Where is the PetSits folder?',
-      'It holds the stories and photos, and is usually inside Documents. Choose it to begin.',
-    ],
-    error: ['Something in the PetSits folder couldn’t be read', r.message || ''],
-  }[r.reason];
+      ['It holds all the stories and photos, and is usually inside Documents. Choose it to begin.', COPY],
+      false,
+    ];
+  return ['Something in the PetSits folder couldn’t be read', [message || ''], true];
+}
+
+export function welcome(r: Extract<LoadResult, { ok: false }>) {
+  const [title, text, again] = words(r);
+  const choose = h(
+    'button',
+    { class: `btn${again ? '' : ' main'}`, onclick: async () => accept(await api.chooseFolder()) },
+    'Choose the folder',
+  );
+  const retry = h(
+    'button',
+    { class: `btn${again ? ' main' : ''}`, onclick: async () => accept(await api.load()) },
+    'Try again',
+  );
   app.root.replaceChildren(
     h(
-      'div',
+      'main',
       { class: 'welcome' },
       h('h1', {}, title),
-      h('p', {}, text),
-      h(
-        'div',
-        { class: 'tools' },
-        h('button', { class: 'btn main', onclick: async () => accept(await api.chooseFolder()) }, 'Choose the folder'),
-        h('button', { class: 'btn', onclick: async () => accept(await api.load()) }, 'Try again'),
-      ),
+      text.map((t) => h('p', {}, t)),
+      h('div', { class: 'tools' }, ...(again ? [retry, choose] : [choose, retry])),
     ),
   );
+  document.title = `${title} - Our Pet Sits`;
 }

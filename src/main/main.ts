@@ -30,6 +30,9 @@ import { writeSafely } from './safely.ts';
 import * as save from './save.ts';
 import * as settings from './settings.ts';
 import * as share from './share.ts';
+import { offerToMove, startUpdates } from './updates.ts';
+
+const BACKGROUND = settings.trial || process.env.PETSITS_BACKGROUND;
 
 const DIST = import.meta.dirname;
 const UI = path.join(DIST, 'ui');
@@ -60,15 +63,16 @@ const lib = () => {
 };
 
 async function load(): Promise<LoadResult> {
+  const where = settings.getRoot();
   try {
-    const r = await L.readLibrary(settings.getRoot());
+    const r = await L.readLibrary(where);
     library = r && r.library;
     return r
       ? { ok: true, entries: r.entries.filter((e) => !isGoing(e)), pets: r.pets, problems: r.problems }
-      : { ok: false, reason: 'missing' };
+      : { ok: false, reason: settings.chosenRoot() ? 'gone' : 'missing', where, drive: L.missingDrive(where) };
   } catch (e) {
     const { code, message } = e as NodeJS.ErrnoException;
-    return { ok: false, reason: code === 'EPERM' || code === 'EACCES' ? 'permission' : 'error', message };
+    return { ok: false, reason: code === 'EPERM' || code === 'EACCES' ? 'permission' : 'error', message, where };
   }
 }
 
@@ -221,15 +225,21 @@ async function handle(request: Request) {
 
 // ---------- what the window can ask for ----------
 ipcMain.handle('load', load);
-ipcMain.handle('choose-folder', async () => {
+ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
   const r = await dialog.showOpenDialog(win!, {
     title: 'Choose the PetSits folder',
     properties: ['openDirectory'],
     defaultPath: app.getPath('documents'),
   });
   if (r.canceled) return null;
-  const [picked] = r.filePaths;
-  await settings.setRoot(path.basename(picked) === 'Timeline' ? path.dirname(picked) : picked);
+  try {
+    const root = L.findRoot(r.filePaths[0]);
+    // The one that was chosen before is kept until there is a better one.
+    if (!root) return { ok: false, reason: 'wrong', where: r.filePaths[0] };
+    await settings.setRoot(root);
+  } catch (e) {
+    return { ok: false, reason: 'permission', message: (e as Error).message, where: r.filePaths[0] };
+  }
   return load();
 });
 ipcMain.handle('get-prefs', () => settings.getPrefs());
@@ -329,10 +339,11 @@ const online = {
   tell: (done: number, of: number) => win?.webContents.send('sending', done, of),
 };
 const stopOnline = startOnline(online);
+startUpdates({ tell: (s) => win?.webContents.send('update', s), finish: finishDelete });
 
 // ---------- window ----------
 function createWindow() {
-  const quiet = !!process.env.PETSITS_BACKGROUND; // tests: don't jump in front of someone's work
+  const quiet = !!BACKGROUND; // tests: don't jump in front of someone's work
   win = new BrowserWindow({
     width: 1360,
     height: 880,
@@ -415,6 +426,22 @@ app.commandLine.appendSwitch('disable-gpu-rasterization');
 app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
 app.commandLine.appendSwitch('enable-low-end-device-mode');
 
+const appMenu: Electron.MenuItemConstructorOptions = {
+  label: 'Our Pet Sits',
+  submenu: [
+    { role: 'about' },
+    { label: 'Check for Updates…', click: () => win?.webContents.send('update-asked') },
+    { type: 'separator' },
+    { role: 'services' },
+    { type: 'separator' },
+    { role: 'hide' },
+    { role: 'hideOthers' },
+    { role: 'unhide' },
+    { type: 'separator' },
+    { role: 'quit' },
+  ],
+};
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => {
@@ -422,7 +449,8 @@ else {
     if (win.isMinimized()) win.restore();
     win.focus();
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    if (await offerToMove()) return;
     protocol.handle('petsits', handle);
     // OpenFreeMap asks apps to say which app they are.
     session.defaultSession.webRequest.onBeforeSendHeaders(
@@ -433,7 +461,7 @@ else {
     session.defaultSession.setPermissionRequestHandler((_w, permission, done) => done(permission === 'fullscreen'));
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
-        ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : [{ role: 'fileMenu' as const }]),
+        ...(process.platform === 'darwin' ? [appMenu] : [{ role: 'fileMenu' as const }]),
         { role: 'editMenu' },
         {
           label: 'View',

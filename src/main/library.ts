@@ -35,6 +35,17 @@ export function findTimeline(root: string): string | null {
   return null;
 }
 
+/** The PetSits folder, from what someone picked: that, the Timeline inside it, or the drive or folder it is in. */
+export function findRoot(picked: string): string | null {
+  if (path.basename(picked) === 'Timeline' && findTimeline(picked)) return path.dirname(picked);
+  return [picked, path.join(picked, 'PetSits')].find(findTimeline) || null;
+}
+/** The drive a path is on, if it is one that isn't connected. */
+export function missingDrive(root: string): string | undefined {
+  const [, name] = /^\/Volumes\/([^/]+)/.exec(root) || [];
+  return name && !fs.existsSync(`/Volumes/${name}`) ? name : undefined;
+}
+
 /** Text files may be re-saved by TextEdit, Notepad or Word in other encodings. */
 export function decode(buf: Uint8Array): string {
   if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);

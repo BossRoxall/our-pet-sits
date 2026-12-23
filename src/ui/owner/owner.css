@@ -723,3 +723,27 @@ dialog.duplicates:not([open]) {
 .publish-dialog .actions {
   align-items: flex-start;
 }
+
+/* ---------- a new version is ready ---------- */
+.update-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 1.6rem;
+  transform: translateX(-50%);
+  z-index: 19;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s3) 0.8rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: var(--s3) 0.9rem var(--s3) 1.3rem;
+  background: var(--sheet);
+  border: 1.5px solid var(--edge);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+}
+.update-notice p {
+  margin-right: auto;
+}

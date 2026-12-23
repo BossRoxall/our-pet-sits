@@ -1,4 +1,5 @@
 import type { Online, PublishChoices, Result, SiteInfo, Source } from './site.ts';
+import type { UpdateState } from './updates.ts';
 
 export type EntryType = 'Sit' | 'Between' | 'Home';
 export type Vehicle = 'Car' | 'Plane' | 'Train' | 'Ferry';
@@ -156,7 +157,16 @@ export interface Prefs {
 
 export type LoadResult =
   | { ok: true; entries: OwnedEntry[]; pets: PetRecord[]; problems: string[] }
-  | { ok: false; reason: 'missing' | 'permission' | 'error'; message?: string };
+  | {
+      ok: false;
+      /** "gone" is a folder that was chosen before, and "wrong" one with no timeline in it. */
+      reason: 'missing' | 'gone' | 'wrong' | 'permission' | 'error';
+      message?: string;
+      /** Where it was looked for. */
+      where?: string;
+      /** The name of the drive it is on, if that isn't connected. */
+      drive?: string;
+    };
 
 export interface ShareData {
   made: string;
@@ -224,6 +234,13 @@ export interface Api {
   /** How far a large file, or the clearing up, has come. */
   onSending(fn: (done: number, of: number) => void): void;
   onFocus(fn: () => void): void;
+  updateState(): Promise<UpdateState>;
+  updateCheck(): Promise<void>;
+  /** Closes the app, puts the new version in place and opens it. */
+  updateNow(): Promise<void>;
+  onUpdate(fn: (s: UpdateState) => void): void;
+  /** "Check for Updates" was chosen in the menu. */
+  onUpdateAsked(fn: () => void): void;
   /** Something that finished later didn't work. */
   onProblem(fn: (text: string) => void): void;
 }

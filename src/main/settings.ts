@@ -5,9 +5,15 @@ import { app } from 'electron';
 import type { Prefs } from '../shared/types.ts';
 import { writeSafely } from './safely.ts';
 
+declare const TRIAL: string;
+export const trial = !!TRIAL;
+if (TRIAL) app.setPath('userData', path.join(TRIAL, 'data'));
+
 interface Saved {
   root?: string;
   prefs?: Partial<Prefs>;
+  /** Someone would rather not have the app in Applications. */
+  stay?: boolean;
 }
 const file = () => path.join(app.getPath('userData'), 'settings.json');
 function read(): Saved {
@@ -22,7 +28,15 @@ async function change(part: Saved) {
   await writeSafely(file(), JSON.stringify({ ...read(), ...part }, null, 2));
 }
 
-export const getRoot = () => process.env.PETSITS_DIR || read().root || path.join(app.getPath('documents'), 'PetSits');
+/** The folder someone chose, if they ever did. */
+export const chosenRoot = () => read().root;
+export const getRoot = () =>
+  (TRIAL && path.join(TRIAL, 'PetSits')) ||
+  process.env.PETSITS_DIR ||
+  chosenRoot() ||
+  path.join(app.getPath('documents'), 'PetSits');
 export const setRoot = (root: string) => change({ root });
 export const getPrefs = () => read().prefs || {};
 export const setPrefs = (prefs: Prefs) => change({ prefs });
+export const mayStay = () => !!read().stay;
+export const letStay = () => change({ stay: true });

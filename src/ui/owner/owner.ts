@@ -11,6 +11,7 @@ import { publishDialog, startPublishing } from './publish/dialog.ts';
 import { publishButton, recount } from './publish/since.ts';
 import { notThisPet, petTools, pictureButton, sameQuestion } from './same-pets.ts';
 import { makeThumb } from './thumbs.ts';
+import { startUpdates, updateDialog } from './update.ts';
 import { welcome } from './welcome.ts';
 
 export const api = window.petsits as Api;
@@ -135,6 +136,13 @@ export function startOwner() {
         h('button', { class: 'btn', onclick: () => publishDialog(true) }, 'Connection to the site'),
         h('p', { class: 'hint' }, 'The address and publish key that the Publish button uses.'),
       ),
+      h(
+        'section',
+        {},
+        h('h3', {}, 'Updates'),
+        h('button', { class: 'btn', onclick: updateDialog }, 'Check for updates'),
+        h('p', { class: 'hint' }, `This is version ${APP_VERSION}.`),
+      ),
     ],
     form: formPage,
     makeThumb,
@@ -146,4 +154,5 @@ export function startOwner() {
   });
   api.onProblem((text) => note(text));
   startPublishing();
+  startUpdates();
 }

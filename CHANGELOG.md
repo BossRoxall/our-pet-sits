@@ -2,6 +2,14 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.0
+
+- The app keeps itself up to date. It looks for a new version when it opens and every six hours, fetches it in the background, and then offers "Restart and update" or "Later". It waits until nobody is writing, watching a slideshow or publishing. "Later" puts the new version in place the next time the app is closed.
+- "Check for Updates" in the Our Pet Sits menu, and in Settings with the version number.
+- A disk image to install from, for Macs with an Apple chip and with an Intel processor. Opened from anywhere but Applications, the app offers to move itself there.
+- Clearer words when the PetSits folder isn't there: on a new Mac, after it has been moved, when its drive isn't connected, and when the wrong folder was chosen. Choosing the drive it is on, or the Timeline folder inside it, works as well.
+- For the developer: `npm run release` makes, checks and sends out a version, and `npm run updates:setup` makes the place it is sent to. Both have a dry run. See docs/releasing.md.
+
 ## 0.7.0 - 2026-12-22
 
 ### Added

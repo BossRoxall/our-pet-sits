@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Api } from '../shared/types.ts';
+import type { UpdateState } from '../shared/updates.ts';
 
 const call =
   (name: string) =>
@@ -55,6 +56,11 @@ const api: Api = {
   publishStop: call('publish-stop'),
   siteUndo: call('site-undo'),
   siteOffline: call('site-offline'),
+  updateState: call('update-state'),
+  updateCheck: call('update-check'),
+  updateNow: call('update-now'),
+  onUpdate: (fn) => ipcRenderer.on('update', (_e, s: UpdateState) => fn(s)),
+  onUpdateAsked: (fn) => ipcRenderer.on('update-asked', () => fn()),
   onSending: (fn) => ipcRenderer.on('sending', (_e, done: number, of: number) => fn(done, of)),
   onFocus: (fn) => ipcRenderer.on('focus', () => fn()),
   onProblem: (fn) => ipcRenderer.on('problem', (_e, text: string) => fn(text)),

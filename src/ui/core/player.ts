@@ -105,6 +105,7 @@ export function player({ thing, start, toggle, step, stop, done }: Player) {
       const key = `${state} ${waiting} ${app.prefs.journeySeconds}`;
       if (key === was) return;
       was = key;
+      box.classList.toggle('going', state === 'on');
       time.classList.toggle('waiting', state === 'paused' || waiting);
       end.disabled = state === 'off';
       const text = state === 'on' ? 'Pause' : state === 'paused' ? 'Carry on' : start;
