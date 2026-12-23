@@ -30,6 +30,7 @@ import { BROKEN_HELP, short } from './broken.ts';
 import { send } from './change.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { accept, api, own, trashWord } from './owner.ts';
+import { suggestDialog } from './photos-dialogs.ts';
 import { isAway } from './photos-library.ts';
 import { storyEditor } from './story-editor.ts';
 import { shrinkBlob } from './thumbs.ts';
@@ -345,6 +346,41 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   const marked = new Set<MediaItem>();
   const trash = h('button', { type: 'button', class: 'btn danger', onclick: removeMarked });
   const oldHead = h('div', { class: 'photos-head flat' });
+  const find = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn',
+      hidden: true,
+      onclick: async () => {
+        const added = await suggestDialog(e!);
+        if (!added.length) return;
+        e!.media.push(
+          ...added.map(
+            ({ name, kind }): MediaItem => ({
+              name,
+              kind,
+              day: name.slice(0, 10),
+              time: name.slice(11, 16).replace('.', ':'),
+              selected: false,
+              from: 'Photos',
+            }),
+          ),
+        );
+        e!.media.sort((a, b) => (a.name < b.name ? -1 : 1));
+        drawOld();
+      },
+    },
+    'Find in Photos',
+  );
+  // Where the photos live in Photos. In a full folder they are files.
+  if (e?.folder)
+    api
+      .photosState()
+      .then((s) => {
+        find.hidden = !s.may || !(s.light || s.found);
+      })
+      .catch(() => {});
   const drop = h(
     'div',
     { class: 'drop' },
@@ -355,6 +391,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       'Choose photos and videos',
     ),
     h('span', { class: 'hint' }, 'or drag them here'),
+    find,
   );
   /** Under each photo. Enter goes to the next one, so a whole row of them can be typed in one go. */
   const captionBox = (value: string, of: string) =>

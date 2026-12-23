@@ -113,8 +113,10 @@ export function match(wanted: Wanted[], assets: Asset[]): Matches {
     if (wall !== null) {
       const timed = [-2, -1, 0, 1, 2]
         .flatMap((d) => byBeat.get(beat(wall + d)) || [])
-        .filter((a) => a.kind === w.kind && sameMoment(wall, a.taken) && sameSize(w.size, a.size) !== false);
-      // Without a name to go by, only ones from about the same hours.
+        .filter(
+          (a) => a.kind === w.kind && sameMoment(wall, a.taken) && (!w.size || sameSize(w.size, a.size) === true),
+        );
+      // Among hundreds of photos some have the same second by chance, so the size has to agree.
       add(timed, 'name');
     }
     add(

@@ -7,6 +7,7 @@ import { bookDialog } from './book/dialog.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
 import { labels } from './labels.ts';
+import { photosSettings, startPhotos } from './photos-dialogs.ts';
 import { isAway, whyAway } from './photos-library.ts';
 import { publishDialog, startPublishing } from './publish/dialog.ts';
 import { publishButton, recount } from './publish/since.ts';
@@ -130,6 +131,7 @@ export function startOwner() {
     notThisPet,
     pictureButton,
     settings: () => [
+      photosSettings(),
       h(
         'section',
         {},
@@ -157,6 +159,7 @@ export function startOwner() {
     if (!document.querySelector('dialog[open], .panel') && app.view.page !== 'form') reload().catch(problem);
   });
   api.onProblem((text) => note(text));
+  startPhotos();
   startPublishing();
   startUpdates();
 }

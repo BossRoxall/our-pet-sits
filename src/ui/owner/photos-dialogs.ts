@@ -1,0 +1,472 @@
+// The windows for photos that are in the Photos library: making a light folder, connecting to Photos,
+// choosing where the app wasn't sure, and adding photos to an entry.
+import type { MatchResult, NearPhoto, OwnedEntry, PhotosState, Suggested } from '../../shared/types.ts';
+import { h, note, problem, reason } from '../core/dom.ts';
+import { ask, buttons, type Dialog, dialog } from '../core/overlay.ts';
+import { app } from '../core/state.ts';
+import { longDay, plural } from '../core/words.ts';
+import { api, own, reload } from './owner.ts';
+
+const btn = (text: string, run: () => unknown, kind = '') =>
+  h('button', { type: 'button', class: `btn ${kind}`, onclick: () => run() }, text);
+const gigabytes = (n: number) => (n < 1e9 ? `${Math.max(1, Math.round(n / 1e6))} MB` : `${(n / 1e9).toFixed(1)} GB`);
+const things = (n: number) => plural(n, 'photo or video', 'photos and videos');
+
+let moving: ((done: number, of: number) => void) | null = null;
+/** Shows how far something has come, with a button that stops it. */
+function progress(d: Dialog, title: string, text: string) {
+  const bar = h('progress', { 'aria-label': title });
+  const count = h('p', { class: 'hint' });
+  moving = (done, of) => {
+    bar.max = of || 1;
+    bar.value = done;
+    count.textContent = of ? `${done.toLocaleString('en-GB')} of ${of.toLocaleString('en-GB')}` : '';
+  };
+  const stop = btn('Stop', () => {
+    stop.disabled = true;
+    api.photosStop();
+  });
+  d.fill(title, h('p', { role: 'status' }, text), bar, count, buttons(stop));
+  stop.focus();
+}
+/** A window with work in it that isn't left half way by accident. */
+function working(title: string, kind = '') {
+  let busy = false;
+  const d = dialog(title, [], {
+    class: kind,
+    mayClose: async () => {
+      if (!busy) return true;
+      const stop = await ask(
+        'Stop now?',
+        ['Nothing is lost. You can start again whenever you like.'],
+        [
+          { text: 'Stop', value: 'stop' },
+          { text: 'Carry on', value: '', main: true },
+        ],
+      );
+      if (stop && busy) api.photosStop();
+      return false;
+    },
+    closed: () => {
+      moving = null;
+    },
+  });
+  const run = async <T>(work: () => Promise<T>) => {
+    busy = true;
+    try {
+      return await work();
+    } finally {
+      busy = false;
+    }
+  };
+  const failed = (e: unknown, again: () => unknown) => {
+    d.fill(
+      title,
+      h('p', { role: 'alert' }, reason(e)),
+      buttons(
+        btn('Close', () => d.close()),
+        btn('Try again', again, 'main'),
+      ),
+    );
+  };
+  return { d, run, failed };
+}
+
+// ---------- a light folder ----------
+export async function lightDialog() {
+  const title = 'Make a light folder';
+  const { d, run, failed } = working(title);
+  d.fill(title, h('p', { role: 'status' }, 'Counting the photos...'));
+  const begin = async () => {
+    try {
+      const plan = await api.lightPlan();
+      if (!d.box.open) return;
+      d.fill(
+        title,
+        'This makes a copy of the PetSits folder for a Mac that has the same photos in its Photos app. It has every story, caption, tag and pet, and the selected photos in full.',
+        `The other ${things(plan.photos)} go in as small pictures. On that Mac the app opens the full ones from Photos.`,
+        `It will take up about ${gigabytes(plan.bytes)}. Nothing in this folder changes.`,
+        h(
+          'p',
+          {},
+          h('strong', {}, 'Afterwards, write in the new folder only.'),
+          ' What is changed in one of them doesn’t reach the other. Keep this one: it has all the full photos.',
+        ),
+        buttons(
+          btn('Cancel', () => d.close()),
+          btn('Choose where', make, 'main'),
+        ),
+      );
+      d.box.querySelector<HTMLElement>('.main')?.focus();
+    } catch (e) {
+      failed(e, begin);
+    }
+  };
+  async function make() {
+    try {
+      progress(d, title, 'Copying. This can take a while, and you can leave it to it.');
+      const done = await run(api.lightMake);
+      if (!done) return d.close();
+      d.fill(
+        'The light folder is ready',
+        `It has ${things(done.selected)} in full and ${things(done.photos)} as small pictures.`,
+        done.without > 0 &&
+          `No small picture could be made of ${things(done.without)}. They are in the list all the same.`,
+        'Copy it to the Documents folder of the other Mac, and open Our Pet Sits there. Then choose Connect to Photos in Settings.',
+        buttons(btn('Done', () => d.close(), 'main')),
+      );
+      d.box.querySelector<HTMLElement>('.main')?.focus();
+    } catch (e) {
+      failed(e, begin);
+    }
+  }
+  await begin();
+}
+
+// ---------- connecting ----------
+const TITLE = 'Connect to Photos';
+export async function connectDialog() {
+  const { d, run, failed } = working(TITLE, 'photos-dialog');
+  d.fill(TITLE, h('p', { role: 'status' }, 'One moment...'));
+  let changed = false;
+  const leave = async () => {
+    d.close();
+    if (changed) await reload().catch(problem);
+  };
+  const start = async () => {
+    try {
+      show(await api.photosState());
+    } catch (e) {
+      failed(e, start);
+    }
+  };
+  function show(s: PhotosState) {
+    if (!d.box.open) return;
+    const left = s.all - s.found;
+    if (s.may === 'ask')
+      d.fill(
+        TITLE,
+        'The app can show the full photos from the Photos app on this Mac.',
+        'Your Mac will ask whether Our Pet Sits may see your photos. Choose “Allow Full Access”. That is what Apple calls it, but the app only looks. It never changes or deletes anything in Photos.',
+        buttons(
+          btn('Not now', () => d.close()),
+          btn(
+            'Continue',
+            async () => {
+              try {
+                show(await api.photosAsk());
+              } catch (e) {
+                failed(e, start);
+              }
+            },
+            'main',
+          ),
+        ),
+      );
+    else if (s.may === 'no')
+      d.fill(
+        TITLE,
+        'Our Pet Sits isn’t allowed to look in Photos. Stories and selected photos still work without it.',
+        'To allow it, open System Settings, find Our Pet Sits in the list, and choose Full Access. Then come back here.',
+        buttons(
+          btn('Look again', start),
+          btn('Open System Settings', () => api.photosSettings().catch(problem), 'main'),
+        ),
+      );
+    else if (!s.may || s.may === 'restricted')
+      d.fill(
+        TITLE,
+        s.may
+          ? 'This Mac doesn’t let apps look in Photos. Whoever looks after it can change that.'
+          : 'Photos can’t be reached from here.',
+        buttons(btn('Close', () => d.close(), 'main')),
+      );
+    else
+      d.fill(
+        TITLE,
+        s.may === 'some' &&
+          'Only some of your photos are allowed, so the others can’t be found. You can allow all of them in System Settings.',
+        s.found > 0 && `${things(s.found)} ${s.found === 1 ? 'is' : 'are'} connected.`,
+        left
+          ? `${things(left)} ${left === 1 ? 'hasn’t' : 'haven’t'} been found in Photos yet. The app looks for the same name, time and size, and asks you about any it isn’t sure of.`
+          : s.found
+            ? 'Everything has been found.'
+            : 'There is nothing to look for in this folder. You can add photos to an entry from its Edit page.',
+        buttons(
+          ...(s.may === 'some' ? [btn('Open System Settings', () => api.photosSettings().catch(problem))] : []),
+          ...(left
+            ? [
+                ...(s.found ? [] : [btn('Try ten first', () => find(10))]),
+                btn(s.found ? 'Look for the rest' : 'Look for all of them', () => find(), 'main'),
+              ]
+            : [btn('Done', leave, 'main')]),
+        ),
+      );
+    d.box.querySelector<HTMLElement>('.main')?.focus();
+  }
+  async function find(only?: number) {
+    try {
+      progress(d, TITLE, 'Looking through Photos...');
+      const r = await run(() => api.photosMatch(only));
+      if (!r) return start();
+      if (r.found) changed = true;
+      result(r);
+    } catch (e) {
+      failed(e, start);
+    }
+  }
+  function result(r: MatchResult) {
+    d.fill(
+      TITLE,
+      h('p', { role: 'status' }, r.found ? `Found ${things(r.found)}.` : 'No sure matches this time.'),
+      r.near.length > 0 && `${things(r.near.length)} might be there. You can say which is which, now or another day.`,
+      r.none > 0 &&
+        `${things(r.none)} ${r.none === 1 ? 'isn’t' : 'aren’t'} there. ${r.none === 1 ? 'It keeps its' : 'They keep their'} small picture here.`,
+      buttons(
+        btn('Back', start),
+        ...(r.near.length
+          ? [btn('Done', leave), btn('Choose', () => choose(r.near), 'main')]
+          : [btn('Done', leave, 'main')]),
+      ),
+    );
+    d.box.querySelector<HTMLElement>('.main')?.focus();
+  }
+  function choose(all: NearPhoto[], at = 0) {
+    const one = all[at];
+    if (!one) {
+      d.fill(TITLE, h('p', { role: 'status' }, 'That was the last one.'), buttons(btn('Done', leave, 'main')));
+      d.box.querySelector<HTMLElement>('.main')?.focus();
+      return;
+    }
+    const say = async (cloud: string | null) => {
+      try {
+        await api.photosDecide(one.folder, one.name, cloud);
+        changed = true;
+        // One picture in Photos is one photo here.
+        if (cloud)
+          for (const o of all)
+            if (o !== one && o.folder === one.folder) o.like = o.like.filter((l) => l.cloud !== cloud);
+        next();
+      } catch (e) {
+        problem(e);
+      }
+    };
+    const next = () => {
+      let to = at + 1;
+      while (all[to] && !all[to].like.length) to++;
+      choose(all, to);
+    };
+    const e = app.entries.find((x) => own(x).folder === one.folder);
+    const m = e?.media.find((x) => x.name === one.name);
+    d.fill(
+      'Which one is it?',
+      h('p', { role: 'status' }, `${at + 1} of ${all.length}. ${e ? `From ${e.place}.` : ''}`),
+      h(
+        'div',
+        { class: 'which' },
+        h(
+          'section',
+          {},
+          h('h3', {}, 'The one here'),
+          h('span', { class: 'ph' }, e && m ? h('img', { src: app.thumbUrl(e, m), alt: one.name }) : null),
+          h('p', { class: 'hint' }, one.name),
+        ),
+        h(
+          'section',
+          {},
+          h('h3', {}, 'In Photos'),
+          h(
+            'div',
+            { class: 'grid' },
+            one.like.map((l, n) =>
+              h(
+                'button',
+                { type: 'button', class: 'like', onclick: () => say(l.cloud) },
+                h('span', { class: 'ph' }, h('img', { src: `/asset/${encodeURIComponent(l.id)}`, alt: '' })),
+                h('strong', {}, one.like.length > 1 ? `It’s this one (${n + 1})` : 'It’s this one'),
+                h('span', { class: 'hint' }, WHY[l.why]),
+                h('span', { class: 'hint' }, [l.name, l.size?.join(' × ')].filter(Boolean).join(', ')),
+              ),
+            ),
+          ),
+        ),
+      ),
+      buttons(
+        btn('Finish later', leave),
+        btn('None of these', () => say(null)),
+        btn('Skip', next),
+      ),
+    );
+    d.box.querySelector<HTMLElement>('.like')?.focus();
+  }
+  await start();
+}
+const WHY = {
+  two: 'Another one is just like it',
+  size: 'It has another size, so it may be cropped',
+  name: 'It has another name',
+  time: 'There is no time to compare',
+};
+
+// ---------- photos for an entry ----------
+/** Resolves with what was added. */
+export function suggestDialog(e: OwnedEntry): Promise<{ name: string; kind: 'photo' | 'video' }[]> {
+  return new Promise((ok) => {
+    let added: { name: string; kind: 'photo' | 'video' }[] = [];
+    const title = `Photos from ${e.place}`;
+    const picked = new Set<Suggested>();
+    const d = dialog(title, [h('p', { role: 'status' }, 'Looking in Photos...')], {
+      class: 'wide photos-dialog',
+      closed: () => ok(added),
+    });
+    const stop = (...text: (string | Node)[]) => {
+      d.fill(title, ...text, buttons(btn('Close', () => d.close(), 'main')));
+      d.box.querySelector<HTMLElement>('.main')?.focus();
+    };
+    const load = async () => {
+      const { may } = await api.photosState();
+      if (may !== 'yes' && may !== 'some') {
+        d.fill(
+          title,
+          'The app needs to be connected to Photos first.',
+          buttons(
+            btn('Cancel', () => d.close()),
+            btn(
+              TITLE,
+              () => {
+                d.close();
+                connectDialog();
+              },
+              'main',
+            ),
+          ),
+        );
+        return;
+      }
+      const all = await api.photosSuggest(e.folder!);
+      if (!d.box.open) return;
+      if (!all.length) return stop('There are no other photos in Photos from those days.');
+      const add = btn('Add', save, 'main');
+      const recount = () => {
+        add.disabled = !picked.size;
+        add.textContent = picked.size ? `Add ${things(picked.size)}` : 'Add';
+      };
+      const boxes: { s: Suggested; box: HTMLInputElement }[] = [];
+      const group = (name: string, some: Suggested[]) => {
+        if (!some.length) return null;
+        const mine = some.map((s) => {
+          const box = h('input', {
+            type: 'checkbox',
+            'aria-label': `${s.kind === 'video' ? 'Video' : 'Photo'}, ${longDay(s.name.slice(0, 10))}, ${s.name.slice(11, 16).replace('.', ':')}`,
+            onchange: () => {
+              box.checked ? picked.add(s) : picked.delete(s);
+              recount();
+            },
+          });
+          boxes.push({ s, box });
+          return { s, box };
+        });
+        return h(
+          'section',
+          {},
+          h(
+            'div',
+            { class: 'photos-head flat' },
+            h('h3', {}, `${name} (${some.length})`),
+            btn(
+              'Tick all',
+              () => {
+                for (const { s, box } of mine) {
+                  box.checked = true;
+                  picked.add(s);
+                }
+                recount();
+              },
+              'small',
+            ),
+          ),
+          h(
+            'div',
+            { class: 'grid' },
+            mine.map(({ s, box }) =>
+              h(
+                'label',
+                { class: 'offer' },
+                h(
+                  'span',
+                  { class: `ph ${s.kind}` },
+                  h('img', { src: `/asset/${encodeURIComponent(s.id)}`, alt: '', loading: 'lazy', decoding: 'async' }),
+                ),
+                h('span', { class: 'check' }, box, longDay(s.name.slice(0, 10))),
+              ),
+            ),
+          ),
+        );
+      };
+      d.fill(
+        title,
+        'Taken on those days, and not in this entry yet. Tick the ones that belong. They stay in Photos too.',
+        h(
+          'div',
+          { class: 'offers' },
+          group(
+            `Near ${e.place}`,
+            all.filter((s) => s.near),
+          ),
+          group(
+            'Without a place',
+            all.filter((s) => s.near === null),
+          ),
+          group(
+            'Taken somewhere else',
+            all.filter((s) => s.near === false),
+          ),
+        ),
+        buttons(
+          btn('Cancel', () => d.close()),
+          add,
+        ),
+      );
+      recount();
+      boxes[0]?.box.focus();
+    };
+    async function save() {
+      const some = [...picked];
+      try {
+        const names = await api.photosAdd(e.folder!, some);
+        added = names.map((name, n) => ({ name, kind: some[n].kind }));
+        d.close();
+        note(`${things(added.length)} added.`);
+      } catch (err) {
+        problem(err);
+      }
+    }
+    load().catch((err) => stop(h('p', { role: 'alert' }, reason(err))));
+  });
+}
+
+// ---------- in Settings ----------
+export function photosSettings() {
+  const row = h('div', { class: 'row-tools' });
+  const hint = h('p', { class: 'hint' });
+  const box = h('section', { hidden: true }, h('h3', {}, 'Photos'), row, hint);
+  if (app.entries.length)
+    api
+      .photosState()
+      .then((s) => {
+        const connect = s.may && (s.light || s.all > 0);
+        row.append(
+          ...(connect ? [btn(TITLE, connectDialog)] : []),
+          ...(s.light ? [] : [btn('Make a light folder', lightDialog)]),
+        );
+        hint.textContent = s.light
+          ? connect
+            ? 'This folder has small pictures. The full photos come from the Photos app on this Mac.'
+            : 'This folder has small pictures only. The full photos are in the folder it was made from.'
+          : 'A smaller copy of this folder, for a Mac that has the photos in its Photos app.';
+        box.hidden = !row.childElementCount && !s.light;
+      })
+      .catch(() => {}); // the folder went away while Settings was open
+  return box;
+}
+export const startPhotos = () => api.onPhotosProgress((done, of) => moving?.(done, of));

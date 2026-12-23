@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { FIXTURES, openStory, start } from './app.ts';
+import type { Page } from 'playwright-core';
+import { facts } from '../../src/main/facts.ts';
+import { F1, FIXTURES, faults, openStory, start } from './app.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 type Extra = Record<string, unknown>;
@@ -134,4 +136,98 @@ test('with Photos turned off everything that is in the folder still works', asyn
   await seen.click();
   await r.page.locator('.getting', { hasText: 'isn’t allowed to look in Photos' }).waitFor();
   await r.page.waitForFunction(() => document.querySelector<HTMLImageElement>('.away img')?.naturalWidth);
+});
+
+const shot = (page: Page, name: string) =>
+  process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : null;
+
+test('a light folder is made, connected, and given more photos', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-made-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const to = path.join(home, 'PetSits');
+  const full = await start(t, { PETSITS_LIGHT_TO: to });
+  await full.button('Settings').click();
+  await full.button('Make a light folder').click();
+  await full.page.getByText('write in the new folder only').waitFor();
+  await shot(full.page, 'light-1');
+  assert.deepEqual(await faults(full.page), []);
+  await full.button('Choose where').click();
+  await full.page.getByRole('heading', { name: 'The light folder is ready' }).waitFor();
+  await full.button('Done').click();
+  assert.ok(fs.existsSync(path.join(to, 'Light folder.json')));
+
+  // On the other Mac: a library with one that is sure, one that was cropped, and a new one.
+  const lib = invented(t);
+  const { size } = await facts(path.join(FIXTURES, 'picture-2.jpg'));
+  const taken = (s: string) => Date.parse(`${s}Z`) / 1000 - 3600;
+  const items = [
+    {
+      id: 's/1',
+      cloud: 'c1',
+      name: 'TWO.jpg',
+      kind: 'photo',
+      taken: taken('2030-02-03T09:15:00'),
+      size,
+      file: 'picture-2.jpg',
+    },
+    {
+      id: 's/2',
+      cloud: 'c2',
+      name: 'ONE.jpg',
+      kind: 'photo',
+      taken: taken('2030-02-02T10:00:00'),
+      size: [9, 9],
+      file: 'picture-3.jpg',
+    },
+    {
+      id: 's/3',
+      cloud: 'c3',
+      name: 'IMG_9.JPG',
+      kind: 'photo',
+      taken: taken('2030-02-04T12:00:00'),
+      at: [52.31, -0.62],
+      file: 'picture-3.jpg',
+    },
+  ];
+  lib.set({ may: 'ask', afterAsking: 'no', items });
+  const r = await start(t, { ...lib.env, PETSITS_DIR: to });
+  const { page, button } = r;
+  const file = path.join(to, 'Timeline', F1, 'Photos library.json');
+  const links = () => JSON.parse(fs.readFileSync(file, 'utf8')).photos;
+  await button('Settings').click();
+  await button('Connect to Photos').click();
+  await page.getByText('Allow Full Access').waitFor();
+  await shot(page, 'connect-1');
+  await button('Continue').click();
+  await page.getByText('isn’t allowed to look').waitFor();
+  assert.deepEqual(await faults(page), []);
+  lib.set({ items });
+  await button('Look again').click();
+  await button('Look for all of them').click();
+  await page.getByText('Found 1 photo or video.').waitFor();
+  await shot(page, 'connect-2');
+  assert.equal(links()['2030-02-03 09.15.00 TWO.jpg'].cloud, 'c1');
+  await page.getByRole('button', { name: 'Choose', exact: true }).click();
+  await page.getByRole('heading', { name: 'Which one is it?' }).waitFor();
+  await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.like img')?.naturalWidth);
+  await shot(page, 'connect-3');
+  assert.deepEqual(await faults(page), []);
+  await page.getByRole('button', { name: /^It’s this one/ }).click();
+  await page.getByText('That was the last one.').waitFor();
+  assert.equal(Object.values(links()).filter((l) => (l as { cloud?: string }).cloud === 'c2').length, 1);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.keyboard.press('Escape');
+
+  await openStory(r);
+  await button('Edit').first().click();
+  await button('Find in Photos').click();
+  await page.getByRole('heading', { name: 'Near Little Marrow (1)' }).waitFor();
+  await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.offer img')?.naturalWidth);
+  await page.getByRole('checkbox', { name: /^Photo, 4 February 2030/ }).check();
+  await shot(page, 'suggest');
+  assert.deepEqual(await faults(page), []);
+  await button('Add 1 photo or video').click();
+  await page.getByText('1 photo or video added.').waitFor();
+  assert.ok(Object.keys(links()).some((n) => n.endsWith('IMG_9.JPG')));
+  await page.locator('.tile [aria-label$="IMG_9.JPG"]').first().waitFor();
 });

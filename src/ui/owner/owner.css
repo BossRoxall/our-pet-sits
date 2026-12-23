@@ -747,3 +747,51 @@ dialog.duplicates:not([open]) {
 .update-notice p {
   margin-right: auto;
 }
+
+/* ---------- photos from Photos ---------- */
+.which {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) 2fr;
+  gap: var(--s5);
+}
+.which h3 {
+  margin: 0 0 var(--s2);
+}
+.which .ph,
+.offer .ph {
+  aspect-ratio: 1;
+  width: 100%;
+}
+/* Whole, because the edges are what tells a cropped one from the other. */
+.which .ph img {
+  object-fit: contain;
+}
+.which .hint,
+.offer .check {
+  overflow-wrap: anywhere;
+}
+.like {
+  display: grid;
+  gap: var(--s1);
+  align-content: start;
+  text-align: left;
+  padding: var(--s2);
+  border: 1.5px solid var(--edge);
+  border-radius: 8px;
+}
+.like:hover {
+  background: var(--well);
+}
+.offers {
+  max-height: 60vh;
+  overflow: auto;
+}
+.offer {
+  display: grid;
+  gap: var(--s1);
+  cursor: pointer;
+}
+dialog.photos-dialog:has(.which) {
+  width: min(60rem, 94vw);
+  max-width: none;
+}
