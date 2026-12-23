@@ -2163,7 +2163,10 @@ dialog progress {
     font-size: 1.5rem;
   }
   .panel .pick-month {
-    flex-grow: 1.4 !important;
+    flex-grow: 1.2 !important;
+  }
+  .panel .month input {
+    padding-left: 0.6rem;
   }
   .panel .month > .combo {
     flex: 1 1 0;
