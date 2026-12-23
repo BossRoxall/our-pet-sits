@@ -22,7 +22,7 @@ export function startUpdates({ tell, finish }: Tools) {
     tell(state);
   };
   ipcMain.handle('update-state', () => state);
-  ipcMain.handle('update-check', () => check());
+  ipcMain.handle('update-check', () => (AT ? check() : undefined));
   ipcMain.handle('update-now', async () => {
     if (state.is !== 'ready') return;
     await finish();

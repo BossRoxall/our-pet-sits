@@ -42,6 +42,8 @@ test('checking by hand says what it found, also from Settings', async (t) => {
   });
   const box = r.page.getByRole('dialog', { name: 'Updates' });
   await box.getByText('doesn’t update itself').waitFor();
+  await r.page.waitForTimeout(500);
+  await box.getByText('doesn’t update itself').waitFor(); // and it stays that way
   for (const [s, words] of [
     [{ is: 'checking' }, 'Looking for a new version'],
     [{ is: 'latest' }, 'You have the newest version'],
