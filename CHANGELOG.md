@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- Edited and cropped photos are found in Photos without asking, by the size they have now or had before. So are photos with two marks such as "(1) (2)" in their name, and names with characters that a file can't have.
+- A photo from Photos opens, and is kept when it's selected, with its edits. It used to be the one from before them.
+- A HEIC in Photos that has the name of a JPG here can be opened.
+- Half a light folder, left when the Mac went off, is cleared up the next time one is made in the same place.
+
 ## 0.9.0
 
 - Make a light folder, in Settings: a copy of the PetSits folder for a Mac that has the same photos in its Photos app. It has the stories, captions, tags, pets and selected photos, and small pictures of all the others.

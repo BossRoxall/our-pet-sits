@@ -51,18 +51,18 @@ The files in the folder were downloaded from the same library, so nearly all of 
 
 - the camera's name, such as `IMG_0041`. The ending may differ, because a HEIC may have been downloaded as a JPG. So may `IMG_E0041`, the edited one of `IMG_0041`
 - the time. Our file names have the time on the clock where the photo was taken. Photos has the moment itself. The two may differ by whole quarter hours, up to 14 hours, and by two seconds on top
-- the size in pixels, either way up, before any cropping
+- the size in pixels, either way up: the size it has now, or else the one it had before any cropping
 - photo or video
 - the place, where both have one: within about 5 km
 
-It's a match only if all of these agree, no other item fits, and no other file fits the same item. A size or time that is missing isn't an agreement. The camera starts again at `IMG_0001` after 9,999 photos, so a name alone says little.
+It's a match only if all of these agree, no other item fits, and no other file fits the same item. A size or time that is missing isn't an agreement. The one exception is an edited photo that is alone in having that name and time: it's a match whatever its size, because it may have been edited again since the file was downloaded. The camera starts again at `IMG_0001` after 9,999 photos, so a name alone says little.
 
 Everything else is listed for a person, with the likely ones side by side:
 
 | | Usual reason |
 | --- | --- |
 | More than one fits | The photo is in the library twice |
-| The size is different | It was cropped or made smaller |
+| The size is different, and Photos doesn't say that it was edited | It was made smaller somewhere, or the edit was undone |
 | The name is different, and the size is the same | It came by message or from another app |
 | There is no time to compare | A scan, or a photo that lost its date |
 | Nothing fits | It was deleted from the library, or is in someone else's |

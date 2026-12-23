@@ -28,6 +28,7 @@ test('globe: pick, step, filter by dates and play', async (t) => {
   const journey = page.getByRole('group', { name: 'Journey controls' });
   await journey.getByRole('button', { name: 'Pause' }).click();
   const width = () => page.locator('.progress i').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+  await page.waitForTimeout(100); // the frame that was being drawn when it was pressed
   const before = await width();
   await page.waitForTimeout(900);
   assert.equal(await width(), before, 'the line stays still while paused');
