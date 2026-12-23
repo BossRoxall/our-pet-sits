@@ -445,9 +445,10 @@ test('the journey line fills up, and its end is what moves the journey on', asyn
   await button('5s').click();
   await button('Play the journey').click();
   const line = () =>
-    page.evaluate(() => {
+    page.evaluate(async () => {
       const bar = document.querySelector('.progress i')!;
       const a = bar.getAnimations()[0];
+      await a?.ready; // it says it is paused a frame before it is
       return {
         full: new DOMMatrix(getComputedStyle(bar).transform).a,
         state: a?.playState,
