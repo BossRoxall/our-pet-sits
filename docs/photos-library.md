@@ -144,6 +144,7 @@ Photos knows the moment a photo was taken, and doesn't say in which time zone. T
 2. Originals from iCloud can take many seconds each on a slow connection. The app shows the small picture at once and the full one when it comes.
 3. Deleting a photo from Photos deletes it everywhere, including for this app. Only selected ones are safe in the folder. The full folder has the rest.
 4. Two folders can drift apart, as above.
+5. A few aren't found, fewer than one in a hundred in the first real library, and better matching didn't change that. The cause isn't confirmed. The likely ones are what Photos leaves out of a list unless it's asked: hidden photos and the unpicked frames of a burst. Others may have been deleted since the download. They keep their small pictures, and it was decided to leave it at that.
 
 ## In order
 
@@ -153,6 +154,6 @@ Photos knows the moment a photo was taken, and doesn't say in which time zone. T
 4. Connecting, matching and the list of near misses. Done.
 5. Suggestions for new sits. Done.
 6. A trial on the Mac with the library. Done.
-7. The folder that stays, made with the version after the trial.
+7. The folder that stays, made with the version after the trial. Done.
 
 Sources: Apple on [PHCloudIdentifier](https://developer.apple.com/documentation/photos/phcloudidentifier), [the entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.personal-information.photos-library), [asking for access](https://developer.apple.com/documentation/photokit/delivering-an-enhanced-privacy-experience-in-your-photos-app), [Photos permissions on a Mac](https://support.apple.com/guide/mac-help/mchl244f2895/mac) and [how macOS recognises an updated app](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements); Apple's engineers on [helpers inside an app](https://developer.apple.com/forums/thread/751802) and [local availability](https://developer.apple.com/forums/thread/833066).
