@@ -4,13 +4,19 @@ import type { Entry, MediaItem } from '../../shared/types.ts';
 import { h, iconButton } from './dom.ts';
 import { app } from './state.ts';
 
+// One that is still on its way when it leaves is called off. Otherwise the pictures on screen
+// wait for it, and a page that was closed stays in memory, whole, until its last picture is here.
 const near = new IntersectionObserver(
   (seen) => {
     for (const s of seen) {
-      if (!s.isIntersecting && s.target.isConnected) continue;
-      near.unobserve(s.target);
       const img = s.target.firstElementChild as HTMLImageElement | null;
-      if (img && s.target.isConnected) img.src = img.dataset.src!;
+      if (s.isIntersecting && s.target.isConnected) {
+        if (img && !img.getAttribute('src')) img.src = img.dataset.src!;
+      } else if (!s.target.isConnected) {
+        near.unobserve(s.target);
+        // By itself, it can't keep the rest of its page.
+        if (img && !img.complete) img.remove();
+      } else if (img && !img.complete) img.removeAttribute('src');
     }
   },
   // scrollMargin is the one that reaches into a scrolling part of the page.
@@ -38,7 +44,9 @@ export function photo(e: Entry, m: MediaItem, alt?: string, now = false) {
   };
   const box = h('span', { class: `ph ${m.kind}` }, img);
   if (now) img.src = img.dataset.src!;
-  else near.observe(box);
+  near.observe(box);
+  // Not by the name `box`: that would tie the picture to its page until it's here.
+  img.addEventListener('load', () => img.parentElement && near.unobserve(img.parentElement), { once: true });
   return box;
 }
 

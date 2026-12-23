@@ -146,6 +146,7 @@ export function startOwner() {
     ],
     form: formPage,
     makeThumb,
+    letGo: api.letGo,
   };
   // Pick up stories saved in another program and photos moved by hand. Never
   // while something is open that a redraw would throw away.

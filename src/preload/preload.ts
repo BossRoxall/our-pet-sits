@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import type { Api } from '../shared/types.ts';
 import type { UpdateState } from '../shared/updates.ts';
 
@@ -10,6 +10,7 @@ const call =
 
 const api: Api = {
   platform: process.platform,
+  letGo: () => webFrame.clearCache(),
   load: call('load'),
   chooseFolder: call('choose-folder'),
   getPrefs: call('get-prefs'),

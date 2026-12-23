@@ -235,6 +235,8 @@ export interface Api {
   siteOffline(): Promise<Result<Online>>;
   /** How far a large file, or the clearing up, has come. */
   onSending(fn: (done: number, of: number) => void): void;
+  /** Lets go of pictures that aren't shown any more. */
+  letGo(): void;
   onFocus(fn: () => void): void;
   updateState(): Promise<UpdateState>;
   updateCheck(): Promise<void>;

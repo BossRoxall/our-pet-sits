@@ -51,6 +51,8 @@ export interface Owner {
   notThisPet(p: Pet, e: Entry): Node | '';
   pictureButton(p: Pet, shot: Shot, changed: () => void): Node;
   form(main: HTMLElement, e: Entry | null): () => void;
+  /** Lets go of the pictures of the page that was left. */
+  letGo(): void;
   /** Makes a missing small picture. */
   makeThumb(img: HTMLImageElement, e: Entry, m: MediaItem): void;
 }

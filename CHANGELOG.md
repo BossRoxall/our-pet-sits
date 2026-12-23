@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.1
+
+- Uses less memory with a large library. A story that was closed while its small pictures were still being made used to stay in memory, sometimes many at once.
+- Small pictures on screen come first, ahead of ones that were scrolled past.
+- For the developer: `npm run release -- --apple-chip-only`, and a release no longer ends in an error when git signs its tags.
+
 ## 0.8.0
 
 - The app keeps itself up to date. It looks for a new version when it opens and every six hours, fetches it in the background, and then offers "Restart and update" or "Later". It waits until nobody is writing, watching a slideshow or publishing. "Later" puts the new version in place the next time the app is closed.

@@ -5,7 +5,7 @@
 //   ... --keep-old                  leaves every older version where it is
 //
 // docs/releasing.md says what has to be ready first.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,12 +20,14 @@ const { values: how } = parseArgs({
   options: {
     'dry-run': { type: 'boolean' },
     'keep-old': { type: 'boolean' },
+    'apple-chip-only': { type: 'boolean' },
     // Both are for trying this script itself.
     'skip-tests': { type: 'boolean' },
     'only-send': { type: 'boolean' },
   },
 });
 const dry = how['dry-run'];
+const arches = how['apple-chip-only'] ? ['arm64'] : ARCHES;
 if (how['only-send'] && !process.env.PETSITS_WRANGLER) stop('--only-send is for the test.');
 if (how['skip-tests'] && !dry && !how['only-send']) stop('A real release always runs the tests.');
 const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
@@ -50,7 +52,7 @@ if (!how['only-send']) {
 need(fs.readFileSync('CHANGELOG.md', 'utf8').includes(`## ${version}`), `CHANGELOG.md says nothing about ${version}.`);
 const before = {};
 if (feed)
-  for (const arch of ARCHES) {
+  for (const arch of arches) {
     const r = await fetch(`${feed}/mac/${arch}/releases.json`).catch((e) => ({ status: e.message }));
     if (r.ok) before[arch] = await r.json();
     else need(r.status === 404, `${feed} didn’t answer as it should (${r.status}).`);
@@ -76,16 +78,18 @@ if (!how['only-send']) {
     step('Running the tests. The app will open and close by itself for a few minutes; leave the computer alone');
     if (spawnSync('npm', ['run', 'check'], { stdio: 'inherit' }).status) stop('A test failed, so nothing was made.');
   }
-  step(`Building the app for both kinds of Mac${dry ? '' : ', and having Apple check it. That can take a while'}`);
+  step(
+    `Building the app for ${arches.length > 1 ? 'both kinds of Mac' : 'Macs with an Apple chip'}${dry ? '' : ', and having Apple check it. That can take a while'}`,
+  );
   const env = { ...process.env, MAC_SIGN_IDENTITY: identity, PETSITS_BUILD_FEED: identity ? feed : '' };
   for (const k of ['MAC_NOTARY_PROFILE', 'APPLE_API_KEY']) if (dry) delete env[k];
   if (!dry && !env.APPLE_API_KEY) env.MAC_NOTARY_PROFILE = PROFILE;
-  const args = ['scripts/package.mjs', ...ARCHES.map((a) => `darwin-${a}`), '--dmg', '--out', out];
+  const args = ['scripts/package.mjs', ...arches.map((a) => `darwin-${a}`), '--dmg', '--out', out];
   if (spawnSync(process.execPath, args, { stdio: 'inherit', env }).status)
     stop('It couldn’t be built. Nothing was sent out.');
 
   step('Looking through it for anything private');
-  for (const arch of ARCHES) {
+  for (const arch of arches) {
     const odd = strays(path.join(out, `Our Pet Sits-darwin-${arch}`, 'Our Pet Sits.app'));
     if (odd.length) stop('This doesn’t belong in the app, so nothing was sent out:', ...odd);
   }
@@ -93,14 +97,14 @@ if (!how['only-send']) {
 }
 
 const files = [];
-for (const arch of ARCHES)
+for (const arch of arches)
   for (const [i, name] of [zipName(version, arch), dmgName(version, arch)].entries())
     files.push({
       file: path.join(out, name),
       key: keysOf(version, arch)[i],
       type: ['application/zip', 'application/x-apple-diskimage'][i],
     });
-const lists = ARCHES.map((arch) => {
+const lists = arches.map((arch) => {
   const made = manifest({
     feed: feed || 'https://not-set-up-yet.example',
     arch,
@@ -157,5 +161,6 @@ for (const f of lists) {
 for (const key of gone)
   if (!run(['r2', 'object', 'delete', `${BUCKET}/${key}`, '--remote']).ok)
     console.log(`  ${key} is still there; that does no harm.`);
-if (!how['only-send']) execFileSync('git', ['tag', `v${version}`]);
+if (!how['only-send'] && spawnSync('git', ['tag', '-m', version, `v${version}`], { stdio: 'inherit' }).status !== 0)
+  console.log(`  It went out, but git didn’t mark it. To do that: git tag -m ${version} v${version}`);
 console.log(`\n${version} is out. A first copy can be had from ${feed}\n`);

@@ -53,6 +53,8 @@ export function render() {
   const title = main.querySelector('h1')?.textContent;
   document.title = title ? `${title} - ${NAME}` : NAME;
   const same = shown && key(shown) === key(view);
+  // Once the new page is on screen: until then the old one's pictures still count as in use.
+  if (shown && !same) setTimeout(() => app.owner?.letGo(), 1500);
   shown = { ...view };
   const to = scroller();
   // Coming back to a page puts it where it was; a story opened afresh starts at the top.

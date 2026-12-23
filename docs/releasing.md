@@ -46,6 +46,8 @@ It runs the tests, builds the app for both kinds of Mac, and checks every progra
 
 The version before stays available, and older ones are deleted. `--keep-old` leaves them.
 
+`--apple-chip-only` leaves out Macs with an Intel processor, which saves about half the wait. They stay on the version they have.
+
 There is no way to take a version back from people who have it. If something is wrong with one, release a higher number with the old code.
 
 ## The first copy on a new Mac
