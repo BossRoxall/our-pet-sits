@@ -19,6 +19,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { packager } from '@electron/packager';
 import { makeDmg } from './lib/dmg.mjs';
+import { lookAtSignatures } from './lib/signed.mjs';
 
 process.chdir(path.join(import.meta.dirname, '..'));
 const { version, productName } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
@@ -29,9 +30,7 @@ const { values: how, positionals: targets } = parseArgs({
 });
 if (!targets.length) targets.push(`darwin-${process.arch}`);
 
-const notary = MAC_NOTARY_PROFILE
-  ? { keychainProfile: MAC_NOTARY_PROFILE }
-  : APPLE_API_KEY && { appleApiKey: APPLE_API_KEY, appleApiKeyId: APPLE_API_KEY_ID, appleApiIssuer: APPLE_API_ISSUER };
+const notary = !!(MAC_NOTARY_PROFILE || APPLE_API_KEY);
 if (notary && !MAC_SIGN_IDENTITY) throw new Error('Notarizing needs MAC_SIGN_IDENTITY as well.');
 
 const feed = process.env.PETSITS_BUILD_FEED || '';
@@ -45,13 +44,13 @@ execFileSync(process.execPath, ['scripts/build.mjs'], {
   stdio: 'inherit',
   env: { ...process.env, PETSITS_BUILD_FEED: feed },
 });
-/** Sends a file to Apple, waits for the answer, and attaches it. The app itself goes the same way, through the packager. */
-function notarize(file) {
+/** Sends a file to Apple, waits for the answer, and attaches it to `to`. */
+function notarize(file, to = file) {
   const as = MAC_NOTARY_PROFILE
     ? ['--keychain-profile', MAC_NOTARY_PROFILE]
     : ['--key', APPLE_API_KEY, '--key-id', APPLE_API_KEY_ID, '--issuer', APPLE_API_ISSUER];
   execFileSync('xcrun', ['notarytool', 'submit', file, ...as, '--wait'], { stdio: 'inherit' });
-  execFileSync('xcrun', ['stapler', 'staple', file], { stdio: 'inherit' });
+  execFileSync('xcrun', ['stapler', 'staple', to], { stdio: 'inherit' });
 }
 
 for (const target of targets) {
@@ -82,16 +81,27 @@ for (const target of targets) {
           optionsForFile: (file) => ({
             hardenedRuntime: true,
             ...(file.endsWith(`${productName}.app`) && { entitlements: 'build/entitlements.plist' }),
+            ...(file.endsWith('(Plugin).app') && { entitlements: 'build/entitlements.helper.plist' }),
           }),
         }
       : { identity: '-', identityValidation: false, optionsForFile: () => ({ hardenedRuntime: false }) },
-    ...(notary && { osxNotarize: notary }),
   });
   const app = path.join(dir, `${productName}.app`);
   // With no certificate, any version with the same name will do.
   if (trial && !MAC_SIGN_IDENTITY)
     execFileSync('codesign', ['--force', '--sign', '-', `-r=designated => identifier "${id}"`, app]);
   execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });
+  if (MAC_SIGN_IDENTITY) {
+    const { wrong, count } = lookAtSignatures(app);
+    if (wrong.length) throw new Error(`Apple would turn this down, so it wasn’t sent:\n${wrong.join('\n')}`);
+    console.log(`All ${count} programs in the ${arch} app are signed, hardened and timestamped.`);
+  }
+  if (notary) {
+    const sent = path.join(how.out, `to-apple-${arch}.zip`);
+    execFileSync('ditto', ['-c', '-k', '--keepParent', app, sent]);
+    notarize(sent, app);
+    fs.rmSync(sent);
+  }
   // Gatekeeper's own opinion, so a release that people can't open is caught here.
   if (notary) execFileSync('spctl', ['--assess', '--type', 'execute', '--verbose', app], { stdio: 'inherit' });
   const name = path.join(how.out, `Our-Pet-Sits-${version}-mac-${arch}`);

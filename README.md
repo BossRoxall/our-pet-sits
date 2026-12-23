@@ -102,34 +102,9 @@ Nothing from this folder belongs in the repository. That includes real names and
 
 ## Releasing
 
-1. Update `version` in `package.json` and add the changes to `CHANGELOG.md`.
-2. Run `npm run check`.
-3. Package. With no credentials this gives an app with an ad-hoc signature, which other Macs will refuse until someone approves it in Privacy & Security.
-4. Open the packaged app once on a copy of the folder.
-5. Tag the commit `v<version>`.
+`npm run release` makes a version and sends it to everyone who has the app, which then updates itself. [docs/releasing.md](docs/releasing.md) says what it needs first, and how to put the app on a new Mac.
 
-```bash
-npm run package -- darwin-arm64 darwin-x64
-```
-
-### Signing and notarizing for the Mac
-
-This needs a paid Apple Developer account, once:
-
-1. In Xcode, Settings, Accounts, Manage Certificates, add a "Developer ID Application" certificate. `security find-identity -v -p codesigning` should then list it.
-2. Make an app-specific password at account.apple.com and save it in the keychain under a name of your choice. The command asks for the password; don't put it on the command line.
-
-```bash
-xcrun notarytool store-credentials our-pet-sits --apple-id <Apple ID> --team-id <team ID>
-```
-
-Then for each release:
-
-```bash
-MAC_SIGN_IDENTITY="Developer ID Application: <name> (<team ID>)" MAC_NOTARY_PROFILE=our-pet-sits npm run package -- darwin-arm64 darwin-x64
-```
-
-The script turns on the hardened runtime, sends the app to Apple, attaches the ticket and asks Gatekeeper whether it would open. On a build server, use `APPLE_API_KEY` (path to the `.p8` file), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` in place of the profile. No credential is ever read from, or written to, this folder.
+`npm run package` only builds the app, into `out/`. With no certificate it gets an ad-hoc signature, which other Macs refuse, and it doesn't look for updates.
 
 ## Measuring
 

@@ -8,6 +8,11 @@ Versions follow [Semantic Versioning](https://semver.org).
 - "Check for Updates" in the Our Pet Sits menu, and in Settings with the version number.
 - A disk image to install from, for Macs with an Apple chip and with an Intel processor. Opened from anywhere but Applications, the app offers to move itself there.
 - Clearer words when the PetSits folder isn't there: on a new Mac, after it has been moved, when its drive isn't connected, and when the wrong folder was chosen. Choosing the drive it is on, or the Timeline folder inside it, works as well.
+- iPhone photos (HEIC) open about four times faster, with the right colours. macOS converts them.
+- A Live Photo is one photo. Its second or two of video no longer shows up beside it as a separate video. It stays in the folder, and goes to the Trash with the photo.
+- Photos added from an iPhone get the date they were taken. HEIC files used to be missed.
+- Videos in an offline copy are converted, so they play in any browser, as on the web site.
+- The app's own cache of small and converted pictures has a limit of 6 GB.
 - For the developer: `npm run release` makes, checks and sends out a version, and `npm run updates:setup` makes the place it is sent to. Both have a dry run. See docs/releasing.md.
 
 ## 0.7.0 - 2026-12-22
