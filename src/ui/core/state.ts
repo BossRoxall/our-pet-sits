@@ -42,6 +42,12 @@ export interface Owner {
   /** Beside the entry's name, and beside the word Photos. */
   storyTools(e: Entry): Node[];
   photoTools(e: Entry): Node[];
+  /** Under the heading of a sit: done, skipped or still to do. Empty where there is nothing to sort. */
+  statusBar(e: Entry): Node | '';
+  /** On a Timeline row. */
+  statusMark(e: Entry): Node | '';
+  /** Above the Timeline: how many are left, and a way to the next. */
+  nextPendingButton(): Node | '';
   /** Pets and tags for the photos in `list`, which may change. */
   labels(e: () => Entry, list: () => MediaItem[], changed: (list: MediaItem[]) => void, everywhere?: boolean): Labels;
   selectButton(e: Entry, m: MediaItem, changed: () => void): HTMLButtonElement;

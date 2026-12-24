@@ -852,3 +852,41 @@ dialog.photos-dialog:has(.which, .pairs) {
   width: min(60rem, 94vw);
   max-width: none;
 }
+
+/* Done, skipped or still to do. Always in words, so the colour is never the only sign. */
+.status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s3);
+}
+.status-says {
+  font-weight: 700;
+}
+.status-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.row .sit-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: var(--s1);
+  padding: 0 0.6rem;
+  font-weight: 700;
+  color: var(--link);
+  background: var(--wash);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+/* Skipped is quieter than the others: plain words, no box. */
+.row .sit-status.skipped {
+  color: var(--soft);
+  background: none;
+  border-color: transparent;
+  padding-inline: 0;
+  font-weight: 400;
+}

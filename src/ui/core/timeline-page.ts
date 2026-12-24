@@ -227,6 +227,7 @@ export function timelinePage(main: HTMLElement): () => void {
         'span',
         {},
         h('strong', { class: 'place' }, e.place),
+        app.owner?.statusMark(e),
         e.type === 'Sit' && h('span', { class: 'when' }, [e.country, e.pets].filter(Boolean).join('. ')),
         found
           ? h('span', { class: 'excerpt found' }, found[0], h('mark', {}, found[1]), found[2])
@@ -451,14 +452,19 @@ export function timelinePage(main: HTMLElement): () => void {
     h('h1', { class: 'sr' }, 'Timeline'),
     h(
       'div',
-      { class: 'finder', role: 'search' },
+      { class: 'finder' },
+      app.owner?.nextPendingButton() || '',
       h(
         'div',
-        { class: 'find-row' },
-        h('label', { class: 'find-box' }, icon('search'), h('span', { class: 'sr' }, 'Search the timeline'), input),
-        hung,
+        { class: 'find-all', role: 'search' },
+        h(
+          'div',
+          { class: 'find-row' },
+          h('label', { class: 'find-box' }, icon('search'), h('span', { class: 'sr' }, 'Search the timeline'), input),
+          hung,
+        ),
+        h('div', { class: 'found-row' }, count, chips, showAs),
       ),
-      h('div', { class: 'found-row' }, count, chips, showAs),
     ),
     list,
     dateRail.box,

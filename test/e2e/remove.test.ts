@@ -175,7 +175,7 @@ test('removing photos: leaving with marks asks first', async (t) => {
   await tiles(r).nth(3).focus();
   await page.keyboard.press('Escape');
   await keep();
-  await button('Done').click();
+  await button(/^Done$/).click();
   await keep();
 
   // Yes, leave.
@@ -188,7 +188,7 @@ test('removing photos: leaving with marks asks first', async (t) => {
   await openStory(r);
   await removing(r);
   await tiles(r).nth(0).click();
-  await button('Done').click();
+  await button(/^Done$/).click();
   await page.getByRole('dialog', { name: LEAVE }).getByRole('button', { name: 'Leave' }).click();
   await page.locator('.photos-head.removing').waitFor({ state: 'detached' });
   await page.locator('.photos-head').getByRole('button', { name: 'Remove photos' }).waitFor();

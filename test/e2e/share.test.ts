@@ -78,7 +78,7 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   await page.getByLabel(/isn’t over yet/).uncheck(); // the invented family lives in the future
   await button('Make the copy').click();
   await page.getByText('Your copy is ready').waitFor({ timeout: 20000 });
-  await button('Done').click();
+  await button(/^Done$/).click();
 
   const files = walk(to);
   assert.equal(files.filter((f) => /photos.*\.jpg$/.test(f)).length, 5);

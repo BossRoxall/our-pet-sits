@@ -152,7 +152,7 @@ test('a light folder is made, connected, and given more photos', async (t) => {
   assert.deepEqual(await faults(full.page), []);
   await full.button('Choose where').click();
   await full.page.getByRole('heading', { name: 'The light folder is ready' }).waitFor();
-  await full.button('Done').click();
+  await full.button(/^Done$/).click();
   assert.ok(fs.existsSync(path.join(to, 'Light folder.json')));
 
   // On the other Mac: a library with one that is sure, one that was cropped, and a new one.
@@ -291,7 +291,7 @@ test('many that might be there are sorted a page at a time, and a wrong answer c
   await button('None of these').click();
   await page.getByText('That was the last one.').waitFor();
   assert.equal(links().filter((l) => l.none).length, 1);
-  await button('Done').click();
+  await button(/^Done$/).click();
   await page.keyboard.press('Escape');
   await button('Settings').click();
   await button('Connect to Photos').click();

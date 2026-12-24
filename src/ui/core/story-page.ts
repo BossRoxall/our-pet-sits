@@ -86,6 +86,7 @@ export function storyPage(main: HTMLElement): () => void {
       h('h1', {}, e.place),
       h('p', { class: 'when' }, `${kindText(e)}, ${dates(e)}`),
       e.pets && h('p', { class: 'pets' }, e.pets),
+      app.owner?.statusBar(e),
     ),
     app.owner && h('div', { class: 'row-tools' }, app.owner.storyTools(e)),
   );

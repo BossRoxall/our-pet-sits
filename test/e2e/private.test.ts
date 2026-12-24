@@ -101,7 +101,7 @@ test('words and entries that are just for us stay in the app', async (t) => {
   };
   await makeCopy();
   await page.getByText('Your copy is ready').waitFor();
-  await button('Done').click();
+  await button(/^Done$/).click();
   for (const word of [CANARY, 'Biscuit', 'Dusty', 'Just for us:'])
     assert.deepEqual(has(copy, word), [], `"${word}" in the copy`);
   assert.equal(has(copy, 'Then we went home').length, 1);
