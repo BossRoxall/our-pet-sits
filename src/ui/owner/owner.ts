@@ -61,6 +61,7 @@ async function toggle(e: Entry, m: MediaItem) {
 }
 export function selectButton(e: Entry, m: MediaItem, changed: () => void) {
   const b = h('button', {
+    type: 'button',
     class: 'tick',
     onclick: async () => {
       b.disabled = true;
