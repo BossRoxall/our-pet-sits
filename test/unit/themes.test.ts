@@ -28,6 +28,9 @@ const TEXT: [keyof Tokens, keyof Tokens][] = [
   ['town', 'land'],
   ['town', 'halo'],
   ['soft', 'space'],
+  ['onShared', 'shared'],
+  ['onRemove', 'remove'],
+  ['ink', 'removeWash'],
 ];
 const SHAPES: [keyof Tokens, keyof Tokens][] = [
   ['edge', 'sheet'],
@@ -38,7 +41,14 @@ const SHAPES: [keyof Tokens, keyof Tokens][] = [
   ['between', 'land'],
   ['home', 'land'],
   ['sit', 'sea'],
+  ['shared', 'sheet'],
+  ['shared', 'paper'],
+  ['remove', 'removeWash'],
+  ['remove', 'paper'],
 ];
+
+// The viewer's background is fixed (src/ui/core/style.css), whatever the theme.
+const VIEWER = '#0c1110';
 
 for (const t of THEMES) {
   test(`${t.name}: text is at least 4.5:1, controls and dots 3:1`, () => {
@@ -49,5 +59,11 @@ for (const t of THEMES) {
       low.map((x) => `${x.a} on ${x.b}: ${x.got.toFixed(2)}`),
       [],
     );
+  });
+}
+
+for (const t of THEMES) {
+  test(`${t.name}: shared is at least 3:1 on the viewer's background`, () => {
+    assert.ok(contrast(t.c.shared, VIEWER) >= 3, contrast(t.c.shared, VIEWER).toFixed(2));
   });
 }

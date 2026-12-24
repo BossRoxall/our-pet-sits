@@ -26,6 +26,13 @@ export interface Tokens {
   trip: string;
   focus: string;
   warn: string;
+  /** Sharing (green) and removing (red): the button, and the text on it. */
+  shared: string;
+  onShared: string;
+  remove: string;
+  onRemove: string;
+  /** Background of the bar that appears while removing photos. */
+  removeWash: string;
   /** Map. */
   space: string;
   sea: string;
@@ -67,6 +74,11 @@ export const THEMES: Theme[] = [
       trip: '#9a4a0d',
       focus: '#1f6f94',
       warn: '#8a2d0c',
+      shared: '#1f7a3d',
+      onShared: '#ffffff',
+      remove: '#b3261e',
+      onRemove: '#ffffff',
+      removeWash: '#fbe4e1',
       space: '#dcebf2',
       sea: '#cfe5ef',
       land: '#fbfaf3',
@@ -106,6 +118,11 @@ export const THEMES: Theme[] = [
       trip: '#74520f',
       focus: '#b4540a',
       warn: '#8f2f1c',
+      shared: '#1f7a3d',
+      onShared: '#ffffff',
+      remove: '#b3261e',
+      onRemove: '#ffffff',
+      removeWash: '#f8e5e3',
       space: '#dfe7ec',
       sea: '#c9d8e1',
       land: '#f6f7f4',
@@ -145,6 +162,11 @@ export const THEMES: Theme[] = [
       trip: '#86400f',
       focus: '#7a2f64',
       warn: '#8a2d0c',
+      shared: '#2b6d33',
+      onShared: '#ffffff',
+      remove: '#a82a1a',
+      onRemove: '#ffffff',
+      removeWash: '#f3dcd0',
       space: '#dcd3b9',
       sea: '#c5d2c4',
       land: '#f7efd9',
@@ -184,6 +206,11 @@ export const THEMES: Theme[] = [
       trip: '#eab27c',
       focus: '#8fd0ee',
       warn: '#f3b09a',
+      shared: '#6fcf8a',
+      onShared: '#0a2413',
+      remove: '#d03c32',
+      onRemove: '#ffffff',
+      removeWash: '#34191b',
       space: '#141b19',
       sea: '#1e2d30',
       land: '#3a4740',
@@ -223,6 +250,11 @@ export const THEMES: Theme[] = [
       trip: '#8fc7e0',
       focus: '#a7d8ff',
       warn: '#f5b3a1',
+      shared: '#6fcf8a',
+      onShared: '#0a2413',
+      remove: '#d03c32',
+      onRemove: '#ffffff',
+      removeWash: '#34191f',
       space: '#0e1524',
       sea: '#17233b',
       land: '#33415c',

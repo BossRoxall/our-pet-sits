@@ -30,8 +30,8 @@
   border-radius: 6px;
 }
 .viewer .tick[aria-pressed="true"] {
-  background: #fff;
-  color: #0c1110;
+  background: var(--shared);
+  color: var(--on-shared);
 }
 
 /* Under a photo that fills the window. */
