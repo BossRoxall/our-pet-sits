@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -394,6 +395,11 @@ ipcMain.handle('save-thumb', async (_e, folder: string, sub: string, name: strin
   await writeSafely(out, bytes);
 });
 ipcMain.handle('show-folder', (_e, folder: string) => shell.openPath(L.entryDir(lib(), folder)));
+// Here rather than navigator.clipboard, so the window needs no permissions beyond full screen.
+ipcMain.handle('copy', (_e, text: unknown) => {
+  if (typeof text !== 'string') throw new Error('Only words can be copied.');
+  return clipboard.writeText(text);
+});
 ipcMain.handle('save-entry', async (_e, request: SaveRequest) => {
   await finishDelete();
   return save.saveEntry(lib(), request);

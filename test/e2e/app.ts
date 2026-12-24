@@ -56,6 +56,8 @@ export interface Running {
   userData: string;
   problems: string[];
   button: (name: string | RegExp) => ReturnType<Page['getByRole']>;
+  /** Everything put on the clipboard so far. */
+  copied: () => Promise<string[]>;
 }
 export async function start(t: TestContext, env: Record<string, string> = {}, flags: string[] = []): Promise<Running> {
   const family = makePictures();
@@ -87,8 +89,25 @@ export async function start(t: TestContext, env: Record<string, string> = {}, fl
       renameSync(file, `${dir}/${file.split(/[\\/]/).pop()}`);
     };
   }, trash);
+  // And so is its clipboard: what is copied is kept here. Set `refuse` to have it fail.
+  await app.evaluate(({ clipboard }) => {
+    const g = globalThis as unknown as { copied: string[]; refuse: boolean };
+    Object.assign(g, { copied: [], refuse: false });
+    clipboard.writeText = async (text) => {
+      if (g.refuse) throw new Error('The clipboard is busy');
+      g.copied.push(text);
+    };
+  });
   await page.waitForSelector('main.globe-page');
-  return { app, page, family, userData, problems, button: (name) => page.getByRole('button', { name }) };
+  return {
+    app,
+    page,
+    family,
+    userData,
+    problems,
+    button: (name) => page.getByRole('button', { name }),
+    copied: () => app.evaluate(() => (globalThis as unknown as { copied: string[] }).copied),
+  };
 }
 /** Types in one of the app's lists and takes the first match. */
 export async function pick(page: Page, name: string, text: string) {

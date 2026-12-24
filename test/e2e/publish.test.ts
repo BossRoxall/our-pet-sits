@@ -73,6 +73,24 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   await title('Published');
   await dialog.getByText('copper lantern window otter').waitFor();
   assert.deepEqual(await faults(page), []);
+  // Both buttons copy and say so. When the clipboard won't take it, that is said instead.
+  const at = await dialog.locator('.link-box .address').innerText();
+  const [linkLine, bothLine] = [0, 1].map((n) => dialog.locator('.link-box p').nth(n));
+  await linkLine.getByRole('button', { name: 'Copy link' }).click();
+  await linkLine.getByRole('button', { name: 'Copied' }).waitFor();
+  await bothLine.getByRole('button', { name: 'Copy both' }).click();
+  await bothLine.getByRole('button', { name: 'Copied' }).waitFor();
+  assert.deepEqual(await r.copied(), [at, `Our Pet Sits: ${at}\nPassword: copper lantern window otter`]);
+  await r.app.evaluate(() => {
+    (globalThis as unknown as { refuse: boolean }).refuse = true;
+  });
+  await bothLine.getByRole('button', { name: 'Copy both' }).click();
+  await dialog.getByRole('status').filter({ hasText: 'couldn’t be copied' }).waitFor();
+  assert.equal(await bothLine.getByRole('button').innerText(), 'Copy both');
+  assert.equal((await r.copied()).length, 2);
+  await r.app.evaluate(() => {
+    (globalThis as unknown as { refuse: boolean }).refuse = false;
+  });
   const first = await stored(site.at);
   assert.deepEqual(
     [

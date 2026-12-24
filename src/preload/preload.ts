@@ -39,6 +39,7 @@ const api: Api = {
   setSelected: call('set-selected'),
   saveThumb: call('save-thumb'),
   showFolder: call('show-folder'),
+  copy: call('copy'),
   saveEntry: call('save-entry'),
   deleteEntry: call('delete-entry'),
   undoDelete: call('undo-delete'),

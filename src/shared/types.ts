@@ -288,6 +288,8 @@ export interface Api {
   setSelected(folder: string, name: string, on: boolean): Promise<void>;
   saveThumb(folder: string, sub: string, name: string, bytes: Uint8Array): Promise<void>;
   showFolder(folder: string): Promise<string>;
+  /** Puts words on the clipboard. */
+  copy(text: string): Promise<void>;
   saveEntry(request: SaveRequest): Promise<SaveResult>;
   /** Takes an entry off the timeline. It goes to the Trash a little later, unless it is undone. */
   deleteEntry(was: Was): Promise<void>;

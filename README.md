@@ -36,7 +36,7 @@ PETSITS_DIR=/tmp/PetSits npx electron . --user-data-dir=/tmp/petsits-settings
 | `npm run check` | all of the above |
 | `npm run package` | builds the Mac app for this computer into `out/` |
 
-Set `PETSITS_APP` to a packaged app's program file to run the end-to-end tests against that. `PETSITS_WAIT=60` gives each step longer, in seconds. An Intel app emulated on an Apple silicon Mac takes about 20 seconds to open and most of a minute to change page, which is too slow for these tests, so test that one on a real Intel Mac. `PETSITS_BACKGROUND=1` opens the window without taking focus, `PETSITS_SHARE_TO=<folder>` skips the save dialog when saving an offline copy, and `PETSITS_BOOK_TO=<file>` does the same for a book. Tests use all three. `keys.test.ts` is the exception: it comes to the front and fills the screen, so leave the computer alone for the few seconds it takes. No test touches the keychain or the real web site.
+Set `PETSITS_APP` to a packaged app's program file to run the end-to-end tests against that. `PETSITS_WAIT=60` gives each step longer, in seconds. An Intel app emulated on an Apple silicon Mac takes about 20 seconds to open and most of a minute to change page, which is too slow for these tests, so test that one on a real Intel Mac. `PETSITS_BACKGROUND=1` opens the window without taking focus, `PETSITS_SHARE_TO=<folder>` skips the save dialog when saving an offline copy, and `PETSITS_BOOK_TO=<file>` does the same for a book. Tests use all three. `keys.test.ts` is the exception: it comes to the front and fills the screen, so leave the computer alone for the few seconds it takes. No test touches the keychain, the clipboard or the real web site.
 
 ## How it fits together
 

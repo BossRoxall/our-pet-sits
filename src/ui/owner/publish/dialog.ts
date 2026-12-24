@@ -222,11 +222,22 @@ export async function publishDialog(connect = false) {
   // ---------- what will change ----------
   const link = () => {
     const { at, phrase } = online!;
+    // Said in the dialog: a note would be behind it, where it can't be read.
+    const failed = h('p', { class: 'hint', role: 'status' });
     const copied = (text: string, name: string) => {
+      let back = 0;
       const b = btn(name, async () => {
-        await navigator.clipboard.writeText(text);
+        clearTimeout(back);
+        b.textContent = name;
+        failed.textContent = '';
+        try {
+          await api.copy(text);
+        } catch {
+          failed.textContent = 'That couldn’t be copied. Select the words above and copy them from the Edit menu.';
+          return;
+        }
         b.textContent = 'Copied';
-        setTimeout(() => {
+        back = window.setTimeout(() => {
           b.textContent = name;
         }, 2000);
       });
@@ -245,6 +256,7 @@ export async function publishDialog(connect = false) {
             copied(`Our Pet Sits: ${at}\nPassword: ${phrase}`, 'Copy both'),
           )
         : h('p', {}, 'The password was set on another computer, so it can’t be shown here.'),
+      failed,
     );
   };
   async function overview(news = '') {
