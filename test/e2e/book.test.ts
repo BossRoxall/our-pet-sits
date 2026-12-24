@@ -13,7 +13,7 @@ test('a book: choose, look, save, and change your mind', async (t) => {
   const r = await start(t, { PETSITS_BOOK_TO: to });
   const { page, family } = r;
   const button = (name: string) => page.locator('dialog').getByRole('button', { name, exact: true });
-  const open = () => page.getByRole('button', { name: 'Make a book' }).click();
+  const open = () => page.getByRole('button', { name: 'Make a book', exact: true }).click();
   const files = () => fs.readdirSync(family.root, { recursive: true }).sort();
 
   // With nothing shared there is still a book, and it says why it has no photos.
@@ -154,4 +154,34 @@ test('a book: choose, look, save, and change your mind', async (t) => {
   assert.deepEqual(fs.readdirSync(box), ['Book.pdf']);
   assert.ok(fs.readFileSync(to).equals(pdf));
   assert.equal(r.app.windows().length, 1);
+});
+
+test('a book of the done sits', async (t) => {
+  const r = await start(t, { PETSITS_BOOK_TO: path.join(tempDir(t, 'pets-book-'), 'Book.pdf') });
+  const { page, button: plain } = r;
+  const button = (name: string) => page.locator('dialog').getByRole('button', { name, exact: true });
+  await openStory(r);
+  await plain('Mark as done').click();
+  await page.locator('.status-bar').getByText('Done on').waitFor();
+  await page.getByRole('navigation').getByRole('button', { name: 'Timeline', exact: true }).click();
+  await plain('Filters').click();
+  await page
+    .getByRole('group', { name: 'Status', exact: true })
+    .getByRole('button', { name: /^Done \(\d+\)$/ })
+    .click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Make a book', exact: true }).click();
+  await button('What Timeline shows').click();
+  await page.locator('dialog .count-line', { hasText: /^1 entry/ }).waitFor();
+  await button('See the pages').click();
+  await page.locator('.leaf').waitFor({ timeout: 20_000 });
+  const pages = Number((await page.locator('dialog .count-line').textContent())!.split(' ').at(-1));
+  let words = '';
+  for (let i = 0; i <= pages / 2; i++) {
+    words += await page.locator('.book-spread').innerText();
+    if (i < pages / 2) await button('Next').click();
+  }
+  assert.ok(words.includes('Little Marrow'));
+  assert.ok(!words.includes('Dusty Creek'));
+  assert.doesNotMatch(words, /\bDone\b/);
 });

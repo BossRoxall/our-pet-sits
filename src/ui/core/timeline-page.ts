@@ -39,18 +39,33 @@ let filters: Filters = { ...NO_FILTERS };
 let as: 'entries' | 'photos' = 'entries';
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+const kept = (e: Entry) => app.owner?.statusFilter.keeps(e) ?? true;
+/** Adds the status words, if any, to what the other filters say. */
+const withStatus = (says: string) => [says, app.owner?.statusFilter.says()].filter(Boolean).join(' ');
+
 /** What the timeline is showing now and how to say it, or null when it shows everything. */
 export function found(): { entries: Entry[]; says: string } | null {
   const known = knownIn(app.entries);
   const q = readQuery(filters.text, known);
-  if (!filters.text.trim() && !filters.clauses.length && !filters.from && !filters.to && !filters.photos) return null;
+  if (
+    !filters.text.trim() &&
+    !filters.clauses.length &&
+    !filters.from &&
+    !filters.to &&
+    !filters.photos &&
+    !app.owner?.statusFilter.on()
+  )
+    return null;
   const everyPet = pets();
   const pet = (id: string) => findPet(everyPet, id, app.pets)?.title || 'a pet that has gone';
   const says = [
-    sayAll(filters, q, { pet, countries: known.countries }, 'entries'),
+    withStatus(sayAll(filters, q, { pet, countries: known.countries }, 'entries')),
     (filters.from || filters.to) && rangeText(filters),
   ];
-  return { entries: app.entries.filter((e) => matches(e, filters, q)), says: says.filter(Boolean).join('. ') };
+  return {
+    entries: app.entries.filter((e) => kept(e) && matches(e, filters, q)),
+    says: says.filter(Boolean).join('. '),
+  };
 }
 
 export function timelinePage(main: HTMLElement): () => void {
@@ -98,6 +113,7 @@ export function timelinePage(main: HTMLElement): () => void {
       }),
       'Has photos',
     ),
+    app.owner?.statusFilter.picker(() => set({})) ?? false,
     filters.clauses.length > 0 && chosen(),
   ]);
   /** Each adds a chip, and is then empty again for the next one. */
@@ -203,6 +219,10 @@ export function timelinePage(main: HTMLElement): () => void {
     draw();
     list.scrollTop = 0;
   }
+  const clearAll = () => {
+    app.owner?.statusFilter.clear();
+    set({ ...NO_FILTERS }, true);
+  };
   let wait = 0;
   input.addEventListener('keydown', (k) => {
     if (k.key !== 'Enter' || k.isComposing || !input.value.trim()) return;
@@ -246,7 +266,9 @@ export function timelinePage(main: HTMLElement): () => void {
 
   const photosIn = (q: Query): Shot[] =>
     entries.flatMap((e) =>
-      e.media.filter((m) => (app.owner || m.selected) && photoMatches(e, m, filters, q)).map((m) => ({ e, m })),
+      e.media
+        .filter((m) => kept(e) && (app.owner || m.selected) && photoMatches(e, m, filters, q))
+        .map((m) => ({ e, m })),
     );
   /** The photos themselves, under the name of the entry each is from. */
   function drawPhotos(shots: Shot[]) {
@@ -305,7 +327,7 @@ export function timelinePage(main: HTMLElement): () => void {
   function draw() {
     const q = readQuery(filters.text, known);
     const hits = entries.flatMap((e) => {
-      const hit = matches(e, filters, q);
+      const hit = kept(e) && matches(e, filters, q);
       return hit ? [{ e, hit }] : [];
     });
     const chip = (text: string, part: () => Partial<Filters>) =>
@@ -327,6 +349,14 @@ export function timelinePage(main: HTMLElement): () => void {
     );
     if (filters.from || filters.to) extra.push(chip(rangeText(filters), () => ({ from: '', to: '' })));
     if (filters.photos) extra.push(chip('Has photos', () => ({ photos: false })));
+    const status = app.owner?.statusFilter;
+    if (status?.on())
+      extra.push(
+        chip(status.chip(), () => {
+          status.clear();
+          return {};
+        }),
+      );
     const on = extra.length;
     toggle.replaceChildren(
       icon('filter'),
@@ -334,8 +364,7 @@ export function timelinePage(main: HTMLElement): () => void {
       on ? h('span', { class: 'badge' }, on, h('span', { class: 'sr' }, ' on')) : '',
     );
     const text = filters.text.trim();
-    if (on > 1 || (on && text))
-      extra.push(h('button', { class: 'btn small', onclick: () => set({ ...NO_FILTERS }, true) }, 'Clear all'));
+    if (on > 1 || (on && text)) extra.push(h('button', { class: 'btn small', onclick: () => clearAll() }, 'Clear all'));
     chips.replaceChildren(...extra);
     const asking = !!(on || text);
     showAs.replaceChildren(
@@ -358,7 +387,7 @@ export function timelinePage(main: HTMLElement): () => void {
     const dated = q.range ? `. Dates: ${rangeText(q.range)}` : '';
     if (asking && as === 'photos') {
       const shots = hits.length || filters.any ? photosIn(q) : [];
-      const says = sayAll(filters, q, namer, 'photos');
+      const says = withStatus(sayAll(filters, q, namer, 'photos'));
       count.textContent = `${plural(shots.length, 'photo')}${says && ` ${says}`}${shots.length ? dated : ''}`;
       if (shots.length) return drawPhotos(shots);
       if (hits.length) {
@@ -390,7 +419,7 @@ export function timelinePage(main: HTMLElement): () => void {
       }
     } else {
       const sits = hits.filter((x) => x.e.type === 'Sit').length;
-      const says = sayAll(filters, q, namer, 'entries');
+      const says = withStatus(sayAll(filters, q, namer, 'entries'));
       count.textContent = !asking
         ? `${plural(sits, 'pet sit')}, with the trips and time at home in between`
         : `${sits === hits.length ? plural(sits, 'pet sit') : plural(hits.length, 'entry', 'entries')}${says && ` ${says}`}${
@@ -419,7 +448,7 @@ export function timelinePage(main: HTMLElement): () => void {
                 {
                   class: 'btn main',
                   onclick: () => {
-                    set({ ...NO_FILTERS }, true);
+                    clearAll();
                     input.focus();
                   },
                 },

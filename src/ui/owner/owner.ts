@@ -14,7 +14,7 @@ import { publishDialog, startPublishing } from './publish/dialog.ts';
 import { publishButton, recount } from './publish/since.ts';
 import { trashPhotos } from './remove.ts';
 import { notThisPet, petTools, pictureButton, sameQuestion } from './same-pets.ts';
-import { nextPendingButton, statusBar, statusMark } from './status.ts';
+import { nextPendingButton, statusBar, statusFilter, statusMark } from './status.ts';
 import { makeThumb } from './thumbs.ts';
 import { startUpdates, updateDialog } from './update.ts';
 import { welcome } from './welcome.ts';
@@ -152,6 +152,7 @@ export function startOwner() {
     statusBar,
     statusMark,
     nextPendingButton,
+    statusFilter,
     selectButton,
     trash: (e, list) => trashPhotos(own(e), list),
     trashWord,

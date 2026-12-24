@@ -203,3 +203,89 @@ test('status never reaches friends', async (t) => {
   assert.equal(await friend.locator('.sit-status, .status-bar').count(), 0);
   assert.doesNotMatch((await friend.locator('body').textContent()) || '', /Mark as done|still to do/);
 });
+
+test('the status filter', async (t) => {
+  const r = await withThird(t);
+  const { page, button } = r;
+  const count = page.locator('.count-line');
+  const status = page.getByRole('group', { name: 'Status', exact: true });
+  const pick = (name: string) => status.getByRole('button', { name, exact: true }).click();
+  const showAs = (name: string) =>
+    page.getByRole('group', { name: 'Show what was found as' }).getByRole('button', { name, exact: true }).click();
+  // Dusty Creek is done, Ludlow is skipped, and Little Marrow (the one with photos) is still to do.
+  await timeline(r);
+  await row(r, 'Dusty Creek').click();
+  await button('Mark as done').click();
+  await bar(r).getByText('Done on').waitFor();
+  await timeline(r);
+  await row(r, 'Ludlow').click();
+  await button('Skip for now').click();
+  await bar(r).getByText('Skipped for now').waitFor();
+  await timeline(r);
+
+  await button('Filters').click();
+  assert.equal(await status.getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed'), 'true');
+  await status.getByRole('button', { name: 'Pending (1)', exact: true }).waitFor();
+  await status.getByRole('button', { name: 'Done (1)', exact: true }).waitFor();
+  await status.getByRole('button', { name: 'Skipped (1)', exact: true }).waitFor();
+  // Pressing a choice keeps the focus on it.
+  const done = status.getByRole('button', { name: 'Done (1)', exact: true });
+  await done.focus();
+  await page.keyboard.press('Space');
+  assert.equal(await done.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Done (1)');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Done (1)');
+  await pick('Pending (1)');
+  await page.keyboard.press('Escape');
+  await button('Remove: Status: Pending').waitFor();
+  assert.equal(await page.locator('button.row').count(), 1, 'entries with no status are never kept');
+  await row(r, 'Little Marrow').waitFor();
+  assert.match((await count.textContent())!, /still to do/);
+  await showAs('Photos');
+  await page.locator('.timeline .tile').first().waitFor();
+  assert.deepEqual(
+    await page.locator('.timeline .day h2').evaluateAll((l) => l.map((x) => x.firstChild?.textContent)),
+    ['Little Marrow'],
+  );
+  assert.match((await count.textContent())!, /still to do/);
+  await showAs('Entries');
+  await page.locator('#find').fill('Dusty');
+  await page.getByText('Nothing found', { exact: true }).waitFor();
+  await button('Show everything').click();
+  assert.equal(await page.locator('button.row').count(), 5);
+  assert.equal(await button('Remove: Status: Pending').count(), 0);
+  await button('Filters').click();
+  assert.equal(await status.getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed'), 'true');
+
+  // Done with a search word.
+  await pick('Done (1)');
+  await page.keyboard.press('Escape');
+  await button('Remove: Status: Done').waitFor();
+  await row(r, 'Dusty Creek').waitFor();
+  assert.equal(await page.locator('button.row').count(), 1);
+  assert.match((await count.textContent())!, /marked done/);
+  await page.locator('#find').fill('Marrow');
+  await page.getByText('Nothing found', { exact: true }).waitFor();
+  await page.locator('#find').fill('Dusty');
+  await row(r, 'Dusty Creek').waitFor();
+  await button('Clear all').click();
+  assert.equal(await page.locator('button.row').count(), 5);
+  assert.equal(await button('Remove: Status: Done').count(), 0);
+  await button('Filters').click();
+  assert.equal(await status.getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed'), 'true');
+  await pick('Skipped (1)');
+  await page.keyboard.press('Escape');
+  await row(r, 'Ludlow').waitFor();
+  assert.equal(await page.locator('button.row').count(), 1);
+  // The chip alone takes it off, and the choice is kept across pages.
+  await button('Remove: Status: Skipped').click();
+  assert.equal(await page.locator('button.row').count(), 5);
+  await button('Filters').click();
+  await pick('Done (1)');
+  await page.keyboard.press('Escape');
+  await row(r, 'Dusty Creek').click();
+  await timeline(r);
+  await button('Remove: Status: Done').waitFor();
+  assert.equal(r.problems.length, 0);
+});

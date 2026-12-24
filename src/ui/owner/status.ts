@@ -1,7 +1,7 @@
 // Whether a sit has been dealt with: the bar on its page, the mark on the Timeline and Go to the next pending sit.
 import { hasStatus, nextPending, type Status, statusCount } from '../../shared/status.ts';
 import type { Entry, OwnedEntry } from '../../shared/types.ts';
-import { h, icon, problem } from '../core/dom.ts';
+import { choice, h, icon, problem } from '../core/dom.ts';
 import { app, go } from '../core/state.ts';
 import { longDay } from '../core/words.ts';
 import { api, own, remember } from './owner.ts';
@@ -94,3 +94,41 @@ export function nextPendingButton(): Node | '' {
     ),
   );
 }
+
+/** Which sits the Timeline shows. Kept across pages, as the other filters are. */
+let showing: 'all' | Status = 'all';
+const says: Record<Status, string> = { pending: 'still to do', done: 'marked done', skipped: 'skipped for now' };
+
+export const statusFilter = {
+  picker(changed: () => void): Node {
+    const count = statusCount(owned());
+    const word = (text: string, n: number) => `${text} (${n})`;
+    return h(
+      'div',
+      { class: 'status-filter' },
+      h('strong', { 'aria-hidden': 'true' }, 'Status'),
+      choice<'all' | Status>(
+        'Status',
+        [
+          ['all', 'All'],
+          ['pending', word('Pending', count.pending)],
+          ['done', word('Done', count.done)],
+          ['skipped', word('Skipped', count.skipped)],
+        ],
+        showing,
+        (v) => {
+          showing = v;
+          changed();
+        },
+      ),
+    );
+  },
+  keeps: (e: Entry): boolean => showing === 'all' || (hasStatus(own(e)) && own(e).status === showing),
+  on: (): boolean => showing !== 'all',
+  /** Reads after the word "Entries". */
+  says: (): string => (showing === 'all' ? '' : says[showing]),
+  chip: (): string => (showing === 'all' ? '' : `Status: ${showing[0].toUpperCase()}${showing.slice(1)}`),
+  clear: () => {
+    showing = 'all';
+  },
+};

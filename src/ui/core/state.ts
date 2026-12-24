@@ -48,6 +48,17 @@ export interface Owner {
   statusMark(e: Entry): Node | '';
   /** Above the Timeline: how many are left, and a way to the next. */
   nextPendingButton(): Node | '';
+  /** Which sits the Timeline shows: all, or only those still to do, done or skipped. */
+  statusFilter: {
+    picker(changed: () => void): Node;
+    keeps(e: Entry): boolean;
+    on(): boolean;
+    /** Reads after the word "Entries". */
+    says(): string;
+    /** The chip's words, or nothing when all are shown. */
+    chip(): string;
+    clear(): void;
+  };
   /** Pets and tags for the photos in `list`, which may change. */
   labels(e: () => Entry, list: () => MediaItem[], changed: (list: MediaItem[]) => void, everywhere?: boolean): Labels;
   selectButton(e: Entry, m: MediaItem, changed: () => void): HTMLButtonElement;
