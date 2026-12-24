@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { goodPath, plainPhrase, weakPhrase } from '../../src/shared/site.ts';
@@ -109,7 +111,7 @@ test('nobody reads anything without the password', async (t) => {
   assert.equal(a.headers.etag, undefined);
 
   const front = await ask(at, '/');
-  assert.equal(front.status, 401);
+  assert.equal(front.status, 200);
   assert.match(front.text, /This site is for our friends/);
   assert.doesNotMatch(front.text, secrets);
   assert.match((await ask(at, '/robots.txt')).text, /Disallow: \//);
@@ -132,6 +134,78 @@ test('nobody reads anything without the password', async (t) => {
   // Halfway through its time it is changed for a new one.
   assert.ok((await ask(at, '/', { headers: { cookie: make(now + 500) } })).headers['set-cookie']);
   assert.ok(!JSON.stringify(state).includes('otter'), 'the phrase itself isn’t kept');
+});
+
+test('a link sent in a message gets a card, and the card says nothing about the family', async (t) => {
+  const { at } = await site(t);
+  const agents = [
+    // Apple's LinkPresentation, which iMessage uses, as seen on macOS 26.
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0',
+    'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+    'WhatsApp/2.23.20.0',
+    'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+    'OurPetSits/test',
+  ];
+  const seen = new Set<string>();
+  for (const agent of agents) {
+    // Slack and Facebook ask for the start of the page only.
+    const r = await ask(at, '/', { headers: { 'user-agent': agent, range: 'bytes=0-524288' } });
+    assert.equal(r.status, 200, agent);
+    assert.equal(r.headers['set-cookie'], undefined);
+    assert.equal(r.headers['cache-control'], 'no-store');
+    assert.equal(r.headers.vary, 'cookie');
+    seen.add(r.text.replace(/nonce="[0-9a-f]+"/, ''));
+  }
+  assert.equal(seen.size, 1, 'the same for everyone');
+  const page = [...seen][0];
+  const meta = (k: string) => new RegExp(`<meta (?:property|name)="${k}" content="([^"]*)">`).exec(page)?.[1];
+  assert.equal(meta('og:title'), 'Our Pet Sits');
+  assert.match(meta('og:description')!, /password/);
+  assert.equal(meta('og:image'), `${at}/card.png`);
+  assert.equal(meta('og:url'), `${at}/`);
+  assert.equal(meta('twitter:card'), 'summary_large_image');
+  assert.equal(meta('robots'), 'noindex,nofollow');
+  assert.match(page, /<link rel="apple-touch-icon" href="\/apple-touch-icon.png">/);
+  assert.doesNotMatch(page, /pip|moss|picture of|window\.x|<title>one/);
+
+  const robots = (await ask(at, '/robots.txt')).text;
+  assert.match(robots, /^User-agent: \*\nDisallow: \/\n/);
+  assert.match(robots, /\nUser-agent: facebookexternalhit\n(User-agent: .+\n)*Allow: \/\n$/);
+  assert.match(robots, /\nUser-agent: Twitterbot\n/);
+  assert.match(robots, /\nUser-agent: Slackbot-LinkExpanding\n/);
+
+  const size = (b: Buffer) => [b.readUInt32BE(16), b.readUInt32BE(20)];
+  const pictures = {
+    '/card.png': ['image/png', 'card.png', [1200, 630]],
+    '/apple-touch-icon.png': ['image/png', 'apple-touch-icon.png', [180, 180]],
+    '/apple-touch-icon-precomposed.png': ['image/png', 'apple-touch-icon.png', [180, 180]],
+    '/favicon.ico': ['image/x-icon', 'favicon.ico', null],
+  } as const;
+  const look = async () => {
+    for (const [to, [type, file, wh]] of Object.entries(pictures)) {
+      const r = await ask(at, to);
+      assert.equal(r.status, 200, to);
+      assert.equal(r.headers['content-type'], type);
+      assert.ok(r.body.equals(await readFile(path.join(import.meta.dirname, '../../site/pictures', file))), to);
+      if (wh) assert.deepEqual(size(r.body), wh, to);
+      assert.equal(r.headers['cross-origin-resource-policy'], 'cross-origin');
+      assert.match(String(r.headers['cache-control']), /^public/);
+      assert.match(String(r.headers['x-robots-tag']), /noindex/);
+      assert.equal(r.headers['x-content-type-options'], 'nosniff');
+      const head = await ask(at, to, { method: 'HEAD' });
+      assert.deepEqual([head.status, head.headers['content-length'], head.text], [200, String(r.body.length), '']);
+    }
+  };
+  await look();
+  assert.equal((await ask(at, '/card.png', { method: 'POST' })).status, 405);
+  // Everything else keeps to its own site.
+  assert.equal((await ask(at, '/')).headers['cross-origin-resource-policy'], 'same-origin');
+  assert.equal((await ask(at, `/${PHOTO('pip')}`)).headers['cross-origin-resource-policy'], 'same-origin');
+  // There before anything is published, and after the site is taken offline.
+  await order(at, 'POST /offline');
+  await pause();
+  assert.equal((await ask(at, '/')).status, 503);
+  await look();
 });
 
 test('with the password: the page, its files, and parts of them', async (t) => {
@@ -158,11 +232,13 @@ test('with the password: the page, its files, and parts of them', async (t) => {
   assert.equal(front.headers['content-encoding'], 'gzip');
   assert.match(gunzipSync(front.body).toString(), /<title>one/);
   assert.equal(front.headers['cache-control'], 'private, no-cache');
+  assert.deepEqual([front.headers.vary, front.headers['cross-origin-resource-policy']], ['cookie', 'same-origin']);
   assert.equal((await get('/', { 'if-none-match': String(front.headers.etag) })).status, 304);
 
   const photo = await get(`/${PHOTO('pip')}`);
   assert.deepEqual([photo.status, photo.text, photo.headers['content-type']], [200, 'picture of pip', 'image/jpeg']);
   assert.equal(photo.headers['cache-control'], 'private, max-age=31536000, immutable');
+  assert.equal(photo.headers['cross-origin-resource-policy'], 'same-origin');
   for (const [range, status, text, says] of [
     ['bytes=0-6', 206, 'picture', 'bytes 0-6/14'],
     ['bytes=11-', 206, 'pip', 'bytes 11-13/14'],
@@ -301,7 +377,8 @@ test('friends see the old site until the new one is whole; then undo and unpubli
   await order(at, 'PUT /password', { phrase: 'marble teapot harbour finch' });
   await pause();
   const out = await ask(at, '/', { headers: { cookie } });
-  assert.equal(out.status, 401);
+  assert.equal(out.status, 200);
+  assert.match(out.text, /Type the password/);
   assert.equal(out.headers['clear-site-data'], '"cache"');
   assert.equal(await get(`/${PHOTO('pip')}`), 401);
   assert.equal((await enter(at, PHRASE, '192.0.2.20')).r.status, 401);

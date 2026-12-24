@@ -9,6 +9,8 @@
   "workers_dev": true,
   // No second address for every version that was ever put up.
   "preview_urls": false,
+  // The pictures a message shows for the link go inside the Worker, so they are there before anything is published.
+  "rules": [{ "type": "Data", "globs": ["**/*.png", "**/*.ico"] }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "our-pet-sits" }],
   "durable_objects": { "bindings": [{ "name": "GUESSES", "class_name": "Guesses" }] },
   "exports": { "Guesses": { "type": "durable-object", "storage": "sqlite" } },

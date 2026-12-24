@@ -15,11 +15,23 @@ const ALWAYS = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'cross-origin-opener-policy': 'same-origin',
-  'cross-origin-resource-policy': 'same-origin',
   'strict-transport-security': 'max-age=31536000',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), browsing-topics=()',
 };
 const LOCAL = /^(localhost|127\.0\.0\.1)$/;
+// Search engines stay out. What makes the card for a link sent in a message may look, and finds only what anyone can see.
+const ROBOTS = `User-agent: *
+Disallow: /
+
+User-agent: facebookexternalhit
+User-agent: Facebot
+User-agent: Twitterbot
+User-agent: WhatsApp
+User-agent: TelegramBot
+User-agent: Discordbot
+User-agent: Slackbot-LinkExpanding
+Allow: /
+`;
 
 export default {
   async fetch(r, env): Promise<Response> {
@@ -33,6 +45,7 @@ export default {
     const headers = new Headers(out.headers);
     for (const [k, v] of Object.entries(ALWAYS)) headers.set(k, v);
     if (!headers.has('content-security-policy')) headers.set('content-security-policy', CSP);
+    if (!headers.has('cross-origin-resource-policy')) headers.set('cross-origin-resource-policy', 'same-origin');
     return new Response(out.body, {
       status: out.status,
       headers,
@@ -49,7 +62,9 @@ async function answer(r: Request, env: Env): Promise<Response> {
     return new Response(null, { status: 301, headers: { location: `https://${url.host}${url.pathname}` } });
   }
   if (url.pathname.startsWith(`${ORDERS}/`)) return orders(r, url, env);
-  if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n');
+  if (url.pathname === '/robots.txt') return new Response(ROBOTS);
+  if (Object.hasOwn(pages.PICTURES, url.pathname) && (r.method === 'GET' || r.method === 'HEAD'))
+    return pages.picture(r, url.pathname);
 
   const state = await stateNow(env);
   if (url.pathname === '/enter') {
@@ -75,7 +90,8 @@ async function answer(r: Request, env: Env): Promise<Response> {
   // Someone who was let in before the password changed: their browser is told to forget what it kept.
   const forget = cookieOf(r) ? { 'set-cookie': noCookie, 'clear-site-data': '"cache"' } : undefined;
   const who = await known(r, state);
-  if (who === 'no') return front ? (state.online ? pages.askPassword(forget) : pages.closed(forget)) : nothing(401);
+  if (who === 'no')
+    return front ? (state.online ? pages.askPassword(url.origin, forget) : pages.closed(forget)) : nothing(401);
   if (!state.online || !state.current) return front ? pages.closed(forget) : nothing(404);
 
   const { page, paths } = await filesOf(env, state.current.id);
@@ -101,6 +117,8 @@ async function send(r: Request, env: Env, path: string, front: boolean): Promise
   const headers = new Headers({
     'content-type': typeOf(path),
     'cache-control': front ? 'private, no-cache' : 'private, max-age=31536000, immutable',
+    // The same address is the password page for everyone else.
+    ...(front && { vary: 'cookie' }),
     ...(squeezed(path) ? { 'content-encoding': 'gzip' } : { 'accept-ranges': 'bytes' }),
   });
   // Already squeezed: to be passed on as it is.

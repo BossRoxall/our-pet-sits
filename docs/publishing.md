@@ -109,6 +109,7 @@ Storage is the only part that could ever cost money. Above 10 GB it is about 2 c
 - Friends' password: words are suggested, and weak ones are refused. After ten wrong tries in 15 minutes from one home, 60 in an hour from one part of the internet, or 600 in an hour from everywhere, the site stops accepting tries for a while. Someone determined could use that to keep new friends out for a time. Friends who are already in aren't affected.
 - A friend stays signed in for about 90 days, through a cookie that pages can't read.
 - Search engines are told to stay away, and can't see past the password in any case.
+- A link sent in a message shows a card with the name Our Pet Sits, a line saying friends need the password, and a paw print. It is the same for everyone and says nothing about the family. The card and the icons are the only files anyone can fetch without the password. `scripts/icon.py` draws them, into `site/pictures`.
 - Cloudflare holds a fingerprint of the publish key and a salted hash of the password.
 - Cloudflare itself could read what is stored, as any web host could. Leave out anything that would matter.
 - Friends can pass on the link and the password. Change the password to start again.

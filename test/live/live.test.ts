@@ -26,8 +26,11 @@ test('the temporary site does on Cloudflare what it does here', { timeout: 300_0
     for (const to of [`/${PHOTO('pip')}`, `/${DATA('one')}`, '/state.json', '/files/state.json', '/versions/'])
       assert.deepEqual([(await ask(at, to)).status, (await ask(at, to)).text], [401, ''], to);
     const door = await ask(at, '/');
-    assert.equal(door.status, 401);
+    assert.equal(door.status, 200);
+    assert.match(door.text, /<meta property="og:image" content="https?:[^"]+\/card\.png">/);
     assert.match(String(door.headers['x-robots-tag']), /noindex/);
+    const card = await ask(at, '/card.png');
+    assert.deepEqual([card.status, card.headers['content-type']], [200, 'image/png']);
     assert.equal((await enter(at, 'wrong wrong wrong')).r.status, 401);
   });
 
