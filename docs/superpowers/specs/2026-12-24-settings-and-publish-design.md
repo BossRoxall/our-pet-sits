@@ -98,7 +98,7 @@ The connection step opens on top of Settings, as it does today (both are modal `
 A short note in Advanced:
 
 - If they use Apple's Migration Assistant, the PetSits folder and the Photos library come across with everything else, and the app needs nothing from them.
-- If the new Mac is set up from scratch, copy the PetSits folder to the new Mac's home folder, then open the app. If it asks where the folder is, choose it (the app already has this step, `findRoot` in `src/main/library.ts`).
+- If the new Mac is set up from scratch, copy the PetSits folder to the new Mac's home folder, beside Documents and not in it, then open the app. The app looks there by itself (`getRoot` in `src/main/settings.ts`). If it asks where the folder is, choose it (the app already has this step, `findRoot` in `src/main/library.ts`).
 - If this is a light folder (it has `Light folder.json`, and the app knows, `photosState().light`), the note adds one line: turn on iCloud Photos on the new Mac and let it finish downloading before choosing Connect to Photos. Until then those photos show as small pictures. Nothing is lost, because the links are kept in the folder.
 - If the folder is in iCloud Drive (`api.inCloud()`), the note says to move it to the home folder first, and points to **About iCloud Drive** in the Photos group. A copy made from iCloud Drive can leave out files that are only in the cloud.
 - A **Show the PetSits folder** button opens the folder in Finder, so it's clear which folder to copy and where it is.

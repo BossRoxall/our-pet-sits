@@ -16,7 +16,7 @@ npm start
 
 npm does not run Electron's own download step, which is what the second line is for.
 
-By default the app opens `~/Documents/PetSits`. Never develop against a folder you care about. Make a copy and point the app at it, with its own settings:
+Until a folder is chosen, the app opens the first of `~/Documents/PetSits`, `~/OurPetSits` (a light folder) and `~/PetSits` that is there. Never develop against a folder you care about. Make a copy and point the app at it, with its own settings:
 
 ```bash
 cp -Rc ~/Documents/PetSits /tmp/PetSits

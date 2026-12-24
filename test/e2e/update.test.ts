@@ -79,10 +79,13 @@ test('Settings says whether the app is up to date, and Check now asks', async (t
     });
   });
   const count = () => r.app.evaluate(() => (globalThis as { asked?: number }).asked || 0);
+  const version = await r.app.evaluate(({ app }) => app.getVersion());
   await r.button('Settings').click();
   const dialog = r.page.locator('dialog.settings');
   const line = dialog.locator('.update-says');
   await line.getByText('This copy doesn’t update itself.').waitFor();
+  // The same words as the Updates window, after the version this is.
+  assert.equal(await line.textContent(), `This is version ${version}. This copy doesn’t update itself.`);
   assert.equal(await dialog.getByRole('button', { name: 'Check now' }).count(), 0);
   assert.equal(await dialog.getByText('looks by itself every six hours').count(), 0);
   assert.equal(await r.page.getByRole('dialog', { name: 'Updates' }).count(), 0);
@@ -91,7 +94,7 @@ test('Settings says whether the app is up to date, and Check now asks', async (t
   await say(r, { is: 'idle' });
   await line.getByText('Not checked yet.').waitFor();
   await say(r, { is: 'latest', checked: new Date().toISOString() });
-  await line.getByText('Up to date. Checked just now.').waitFor();
+  await line.getByText('You have the newest version. Checked just now.').waitFor();
   await dialog.getByText('looks by itself every six hours').waitFor();
   await dialog.getByRole('button', { name: 'Check now' }).click();
   await r.page.waitForTimeout(300);
@@ -99,12 +102,13 @@ test('Settings says whether the app is up to date, and Check now asks', async (t
   assert.equal(await r.page.getByRole('dialog', { name: 'Updates' }).count(), 0);
   await say(r, { is: 'getting', version: '9.9.9' });
   await line.getByText('Version 9.9.9 is on its way.').waitFor();
+  assert.equal(await line.textContent(), `This is version ${version}. Version 9.9.9 is on its way.`);
   assert.equal(await dialog.getByRole('button', { name: 'Check now' }).count(), 0);
   await say(r, ready);
   await line.getByText('Version 9.0.0 is ready.').waitFor();
   await dialog.getByRole('button', { name: 'Restart and update' }).waitFor();
   await say(r, { is: 'failed' });
-  await line.getByText('Last tried a while ago.').waitFor();
+  await line.getByText('It wasn’t possible to look for a new version. Last tried a while ago.').waitFor();
   await dialog.getByRole('button', { name: 'Check now' }).waitFor();
   assert.deepEqual(await faults(r.page), []);
 });

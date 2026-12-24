@@ -12,7 +12,16 @@ let notice: HTMLElement | null = null;
 let open: { d: Dialog; draw(): void } | null = null;
 let line: { draw(): void } | null = null; // the newest one in Settings. An older one is off the page and draws harmlessly
 
-/** How long ago a check finished, in the family's words. */
+/** What each state is, in the same words in the Updates window and in Settings. Each adds its own after. */
+const SAYS: Record<UpdateState['is'], (version?: string) => string> = {
+  off: () => 'This copy doesn’t update itself.',
+  idle: () => 'Not checked yet.',
+  checking: () => 'Looking for a new version...',
+  latest: () => 'You have the newest version.',
+  getting: (v) => `Version ${v} is on its way.`,
+  ready: (v) => `Version ${v} is ready.`,
+  failed: () => 'It wasn’t possible to look for a new version.',
+};
 
 async function restart(e: Event) {
   const button = e.currentTarget as HTMLButtonElement;
@@ -72,16 +81,13 @@ export function updateDialog() {
   });
   const draw = () => {
     const { is, version } = state;
-    const says = {
-      off: 'This copy of the app doesn’t update itself.',
-      idle: 'Looking for a new version…',
-      checking: 'Looking for a new version…',
-      latest: 'You have the newest version.',
-      getting: `Version ${version} is on its way. You can close this and carry on. The app will say when it is ready.`,
-      ready: `Version ${version} is ready. The app closes, and opens again by itself in about half a minute.`,
-      failed:
-        'It wasn’t possible to look for a new version just now. Check the internet connection, or try again later.',
-    }[is];
+    const more = {
+      getting: ' You can close this and carry on. The app will say when it is ready.',
+      ready: ' The app closes, and opens again by itself in about half a minute.',
+      failed: ' Check the internet connection, or try again later.',
+    }[is as 'getting'];
+    // Opening this window starts a check, so one that hasn't begun yet is about to.
+    const says = SAYS[is === 'idle' ? 'checking' : is](version) + (more || '');
     const close = (text: string, main = false) =>
       h('button', { type: 'button', class: `btn${main ? ' main' : ''}`, onclick: () => d.close() }, text);
     d.fill(
@@ -115,17 +121,9 @@ export function updatesSettings(): Node {
   const draw = () => {
     const { is, version, checked } = state;
     const last = checked ? checkedAgo(checked) : 'a while ago';
-    const said = {
-      off: 'This copy doesn’t update itself.',
-      idle: 'Not checked yet.',
-      checking: 'Checking for a new version...',
-      latest: `Up to date. Checked ${last}.`,
-      getting: `Version ${version} is on its way.`,
-      ready: `Version ${version} is ready.`,
-      failed: `It couldn’t check just now. Last tried ${last}.`,
-    }[is];
+    const more = { latest: ` Checked ${last}.`, failed: ` Last tried ${last}.` }[is as 'latest'];
     const button = { idle: check, latest: check, failed: check, ready: now }[is as 'idle'];
-    says.textContent = `Version ${APP_VERSION}. ${said}`;
+    says.textContent = `This is version ${APP_VERSION}. ${SAYS[is](version)}${more || ''}`;
     // A button that goes away mustn't take the keyboard with it.
     const had = box.contains(document.activeElement) && document.activeElement !== box;
     const b = button?.();

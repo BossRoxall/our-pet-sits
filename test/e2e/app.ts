@@ -222,6 +222,7 @@ export async function connected(t: TestContext) {
  * Stands between the app and the site, to make things go wrong there. A mode of '' lets everything through.
  * hold     the third file sent and those after it wait until publishing is stopped
  * wait     every request waits until `release`, which answers that the key is wrong, or lets it through
+ * newer    the site says it is newer than the app
  */
 export async function siteFaults(r: Running) {
   await r.app.evaluate(({ net }) => {
@@ -242,13 +243,14 @@ export async function siteFaults(r: Running) {
       }
       if (g.mode === 'offline') throw new Error('net::ERR_INTERNET_DISCONNECTED');
       if (g.mode === 'key') return new Response('{"error":"key"}', { status: 401 });
+      if (g.mode === 'newer' && String(to).includes('/status')) return new Response('{"api":99}');
       if (o.method === 'PUT' && String(to).includes('/file') && g.mode === 'hold' && ++g.sent > 2)
         await new Promise<void>((_ok, no) => o.signal!.addEventListener('abort', () => no(new Error('aborted'))));
       return real(to, o);
     }) as typeof net.fetch;
   });
   return {
-    mode: (m: '' | 'offline' | 'key' | 'hold' | 'wait') =>
+    mode: (m: '' | 'offline' | 'key' | 'hold' | 'wait' | 'newer') =>
       r.app.evaluate((_e, to) => {
         (globalThis as unknown as { mode: string }).mode = to;
       }, m),

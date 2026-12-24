@@ -37,12 +37,18 @@ const change = oneAtATime(async (part: Saved) => {
 export const atHome = () => path.join(app.getPath('home'), LIGHT);
 /** The folder someone chose, if they ever did. */
 export const chosenRoot = () => read().root;
+/** Where to look when nobody has chosen: in Documents, a light folder, or beside Documents as the note on moving says. */
+const likely = () => [
+  path.join(app.getPath('documents'), 'PetSits'),
+  atHome(),
+  path.join(app.getPath('home'), 'PetSits'),
+];
 export const getRoot = () =>
   (TRIAL && path.join(TRIAL, 'PetSits')) ||
   process.env.PETSITS_DIR ||
   chosenRoot() ||
-  [path.join(app.getPath('documents'), 'PetSits'), atHome()].find((d) => fs.existsSync(d)) ||
-  path.join(app.getPath('documents'), 'PetSits');
+  likely().find((d) => fs.existsSync(d)) ||
+  likely()[0];
 export const setRoot = (root: string) => change({ root });
 export const getPrefs = () => read().prefs || {};
 export const setPrefs = (prefs: Prefs) => change({ prefs });

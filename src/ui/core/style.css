@@ -2121,6 +2121,8 @@ dialog progress {
   display: grid;
   gap: 1rem;
   justify-items: start;
+  /* main is as tall as the window: the rows keep together at the top, and the buttons their own height. */
+  align-content: start;
 }
 .welcome h1 {
   font-size: 2.3rem;

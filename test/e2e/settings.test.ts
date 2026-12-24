@@ -253,8 +253,8 @@ test('the site line for each problem', async (t) => {
   assert.equal(await address.inputValue(), elsewhere);
 });
 
-test('the site check gives up after ten seconds', async (t) => {
-  const { r, page } = await ready(t);
+test('the site check gives up after ten seconds, and shows a late answer', async (t) => {
+  const { site, r, page } = await ready(t);
   const f = await siteFaults(r);
   await f.mode('wait');
   const began = Date.now();
@@ -267,6 +267,32 @@ test('the site check gives up after ten seconds', async (t) => {
   await size.getByRole('button', { name: 'Large', exact: true, pressed: true }).waitFor();
   await reads(says, AWAY, 12_000 - (Date.now() - began));
   assert.ok(Date.now() - began >= 9_000, 'it waits for the site first');
+  // The same question is still out, and its answer is shown when it comes, as after a Keychain prompt.
+  await f.mode('');
+  await f.release('ok');
+  await reads(says, CONNECTED(site.at));
+});
+
+test('the site line when the site is newer than the app', async (t) => {
+  const { r, dialog, bar, connect, title } = await connected(t);
+  await bar.click();
+  await connect();
+  await title('A password for your friends');
+  await press(dialog, 'Cancel');
+  await dialog.waitFor({ state: 'detached' });
+  const f = await siteFaults(r);
+  await f.mode('newer');
+  const told = 'This app needs an update. The site is newer than this app. Install the newest Our Pet Sits first.';
+  let { line, says } = await siteLine(r);
+  await reads(says, told);
+  assert.equal(await line.getByRole('button').count(), 0);
+  // Pointed at Check now only when there is one to press.
+  await r.app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('update-state');
+    ipcMain.handle('update-state', () => ({ is: 'latest' }));
+  });
+  ({ line, says } = await siteLine(r));
+  await reads(says, `${told} Use Check now under Updates.`);
 });
 
 // Each opening of Settings has a line of its own, so an answer meant for a closed one goes nowhere.
@@ -313,7 +339,7 @@ const MOVING = {
   drive:
     'This PetSits folder is on another drive, not on this Mac. Migration Assistant doesn’t bring it across. Plug the drive into the new Mac, or copy the folder from it.',
   scratch:
-    'Setting up the new Mac from scratch? Copy the PetSits folder to its home folder, then open Our Pet Sits. If it asks where the folder is, choose it.',
+    'Setting up the new Mac from scratch? Copy the PetSits folder to its home folder, beside Documents and not in it, then open Our Pet Sits. If it asks where the folder is, choose it.',
   light: 'This is a light folder.',
   cloud: 'This folder is in iCloud Drive. Move it to your home folder before copying it',
 };
@@ -365,4 +391,34 @@ test('moving to a new mac: the note, its button, and what changes it', async (t)
   assert.equal(await m.has(MOVING.cloud), 1);
   assert.equal(await m.has(MOVING.light), 0);
   assert.deepEqual(await faults(r.page), []);
+});
+
+test('a PetSits folder in the home folder, as the note says, opens without being asked for', async (t) => {
+  const r = await start(t);
+  const home = fs.realpathSync(tempDir(t, 'pets-home-'));
+  const documents = path.join(home, 'Documents');
+  fs.mkdirSync(documents);
+  const there = path.join(home, 'PetSits');
+  fs.renameSync(r.family.root, there);
+  // A Mac with nothing chosen yet, and the folder copied beside Documents.
+  await r.app.evaluate(
+    ({ app }, to) => {
+      app.setPath('home', to.home);
+      app.setPath('documents', to.documents);
+      delete process.env.PETSITS_DIR;
+    },
+    { home, documents },
+  );
+  await r.page.reload();
+  await r.page.waitForSelector('main.globe-page');
+  await r.app.evaluate(({ shell }) => {
+    const g = globalThis as unknown as { shown: string[] };
+    g.shown = [];
+    shell.showItemInFolder = (p) => {
+      g.shown.push(p);
+    };
+  });
+  const m = await moving(r);
+  await m.note.getByRole('button', { name: 'Show the PetSits folder', exact: true }).click();
+  assert.deepEqual(await r.app.evaluate(() => (globalThis as unknown as { shown: string[] }).shown), [there]);
 });

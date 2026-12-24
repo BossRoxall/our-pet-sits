@@ -43,7 +43,7 @@ function movingNote() {
             : 'If you use Apple’s Migration Assistant, the PetSits folder and your photos come across with everything else, and there is nothing to do here.',
       );
     said.push(
-      'Setting up the new Mac from scratch? Copy the PetSits folder to its home folder, then open Our Pet Sits. If it asks where the folder is, choose it.',
+      'Setting up the new Mac from scratch? Copy the PetSits folder to its home folder, beside Documents and not in it, then open Our Pet Sits. If it asks where the folder is, choose it.',
     );
     if (light === true)
       said.push(

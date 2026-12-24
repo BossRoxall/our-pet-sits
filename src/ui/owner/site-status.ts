@@ -4,6 +4,7 @@ import { h, reason } from '../core/dom.ts';
 import { api } from './owner.ts';
 import { publishDialog } from './publish/dialog.ts';
 import { PROBLEMS } from './publish/problems.ts';
+import { recount } from './publish/since.ts';
 
 /** How long the site has to answer before it counts as out of reach. */
 const LIMIT = 10_000;
@@ -30,10 +31,13 @@ export function siteStatus(): Node {
   const connect = (text: string, main = true) => button(text, () => publishDialog(true, check), main);
   const again = (main = true) => button('Try again', check, main);
   const show = ([words, b]: Said) => {
+    // A late answer can take away the button the keyboard is on, and the keyboard mustn't leave with it.
+    const had = node.contains(document.activeElement);
     says.textContent = words;
     row.replaceChildren(...(b ? [b] : []));
+    if (had && !node.contains(document.activeElement)) (b || node).focus();
     // Back to the button, for whoever pressed the one before it.
-    if (b && document.activeElement === node) b.focus();
+    else if (b && document.activeElement === node) b.focus();
   };
 
   async function trouble(code: SiteProblem): Promise<Said> {
@@ -62,18 +66,18 @@ export function siteStatus(): Node {
     }
     return [title, again()];
   }
-  async function look(): Promise<Said> {
+  /** Still the newest check, in a Settings that is still open. */
+  const newest = (mine: number) => mine === turn && node.isConnected;
+  async function look(mine: number): Promise<Said> {
     const { at } = await api.siteInfo();
     if (!at) return trouble('none');
-    let timer = 0;
-    const r = await Promise.race([
-      api.siteStatus(),
-      new Promise<null>((ok) => {
-        timer = window.setTimeout(() => ok(null), LIMIT);
-      }),
-    ]).finally(() => clearTimeout(timer));
-    if (!r) return [AWAY, again(false)];
+    // Out of reach for now, but the answer is still shown when it comes: the first check after an update
+    // can wait on the Keychain asking whether the app may have the key.
+    const timer = window.setTimeout(() => newest(mine) && show([AWAY, again(false)]), LIMIT);
+    const r = await api.siteStatus().finally(() => clearTimeout(timer));
     if (!r.ok) return trouble(r.problem);
+    // The check may have brought published.json up to date, and the Publish button counts from it.
+    recount();
     const { at: there, status } = r.value;
     return status.hasPassword
       ? [
@@ -92,12 +96,12 @@ export function siteStatus(): Node {
     show(['Checking the connection to the site...']);
     let said: Said;
     try {
-      said = await look();
+      said = await look(mine);
     } catch (e) {
       said = [reason(e), again()];
     }
     // An answer to an older question, or to a Settings that has closed since.
-    if (mine !== turn || !node.isConnected) return;
+    if (!newest(mine)) return;
     show(said);
   }
 
