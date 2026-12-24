@@ -38,11 +38,12 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   assert.ok(await dialog.locator('.main').isDisabled());
   await dialog.getByText(/not over yet: .*Little Marrow/).waitFor();
   await dialog.getByLabel(/isn’t over yet/).uncheck();
-  // The first publish lists what it will add, the same way a later one does.
-  await dialog.getByRole('heading', { name: 'Publishing now will:', exact: true }).waitFor();
-  await dialog.getByRole('heading', { name: 'Add', exact: true }).waitFor();
+  // The first publish says what it will add in a sentence, then lists the sits.
+  const adds = 'Publishing now will add 1 entry with 2 photos and 1 video:';
+  await dialog.getByRole('heading', { name: adds, exact: true }).waitFor();
+  assert.equal(await dialog.getByRole('heading', { name: 'Add', exact: true }).count(), 0);
+  assert.equal(await dialog.getByText('Publishing now will:').count(), 0);
   assert.match(await dialog.locator('.changes ul').innerText(), /Little Marrow/);
-  await dialog.getByText('1 entry with 2 photos and 1 video.').waitFor();
   assert.equal(await dialog.getByText('Changes since you last published').count(), 0);
 
   // The preview is the very same pages.

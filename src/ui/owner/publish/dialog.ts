@@ -364,23 +364,20 @@ export async function publishDialog(connect = false, closed?: () => void) {
   function changes({ changes: c, data }: Plan, before: boolean) {
     if (before && !howMany(c)) return h('p', {}, 'Your friends already see everything as it is now.');
     const name = (e: Entry) => h('strong', {}, `${e.place}, ${dates(e)}`);
-    const list = (title: string, items: Node[]) =>
-      items.length ? [h('h4', {}, title), h('ul', { class: 'names' }, items)] : [];
+    const names = (items: Node[]) => h('ul', { class: 'names' }, items);
+    const list = (title: string, items: Node[]) => (items.length ? [h('h4', {}, title), names(items)] : []);
+    const added = c.added.map((e) =>
+      h('li', {}, name(e), e.media.length ? `: ${pictures(e.media.map((m) => m.file!))}` : ''),
+    );
+    // With nothing online, everything is added, so the heading says how much and the sits follow.
+    const title = before
+      ? 'Publishing now will:'
+      : `Publishing now will add ${plural(data.entries.length, 'entry', 'entries')} with ${pictures(data.entries.flatMap((e) => e.media.map((m) => m.file!)))}:`;
     return h(
       'section',
-      { class: 'changes', tabindex: '0', 'aria-label': 'Publishing now will:' },
-      h('h3', {}, 'Publishing now will:'),
-      // With nothing online, everything is added, so the total comes first.
-      !before &&
-        h(
-          'p',
-          {},
-          `${plural(data.entries.length, 'entry', 'entries')} with ${pictures(data.entries.flatMap((e) => e.media.map((m) => m.file!)))}.`,
-        ),
-      ...list(
-        'Add',
-        c.added.map((e) => h('li', {}, name(e), e.media.length ? `: ${pictures(e.media.map((m) => m.file!))}` : '')),
-      ),
+      { class: 'changes', tabindex: '0', 'aria-label': title },
+      h('h3', {}, title),
+      ...(before ? list('Add', added) : [names(added)]),
       ...list(
         'Update',
         c.updated.map(({ entry, what }) => h('li', {}, name(entry), `: ${what.join(', ')}`)),
