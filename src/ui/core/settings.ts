@@ -91,7 +91,7 @@ export function settingsDialog() {
       if (app.view.page === 'story') app.render();
     },
   );
-  const easy = group('Easy to see', [
+  const easy = group('Text and colours', [
     setting(
       'Text size',
       choice(
@@ -187,19 +187,14 @@ export function settingsDialog() {
   const groups = [easy];
   if (owned) {
     photosGroup = group('Photos', [owned.photos], { hidden: true }) as HTMLElement;
-    groups.push(
-      group('Your web site', [owned.site]),
-      group('Updates', [owned.updates]),
-      maps,
-      photosGroup,
-      keys,
-      group(null, [owned.advanced], { class: 'advanced-group' }),
-    );
+    groups.push(group('Your web site', [owned.site]), group('Updates', [owned.updates]), maps, photosGroup, keys);
   } else groups.push(maps, keys);
   dialog(
     'Settings',
     [
       h('div', { class: 'groups' }, groups),
+      // Across the bottom, after both columns.
+      owned && group(null, [owned.advanced], { class: 'advanced-group' }),
       h(
         'p',
         { class: 'hint' },

@@ -32,7 +32,7 @@ test('settings come in groups, each setting with its help', async (t) => {
   await button('Settings').click();
   await page.locator('dialog .group').first().waitFor();
   assert.deepEqual(await titles(page), [
-    'Easy to see',
+    'Text and colours',
     'Your web site',
     'Updates',
     'Maps and stories',
@@ -47,29 +47,52 @@ test('settings come in groups, each setting with its help', async (t) => {
   assert.match((await size.locator('.hint').textContent()) || '', /⌘\+/);
 });
 
+/** The cards in the columns, then Advanced, with where each sits on the screen and how far apart cards in a column are meant to be. */
 const position = (page: Page) =>
-  page.locator('dialog .group').evaluateAll((all) =>
-    all
-      .filter((g) => g.getClientRects().length)
-      .map((g) => {
-        const r = g.getBoundingClientRect();
-        return { top: Math.round(r.top), left: Math.round(r.left) };
-      }),
-  );
+  page.evaluate(() => {
+    const box = (g: Element) => {
+      const r = g.getBoundingClientRect();
+      return { name: g.querySelector('h3')?.textContent || '', top: r.top, left: Math.round(r.left), bottom: r.bottom };
+    };
+    const shown = (g: Element) => g.getClientRects().length > 0;
+    const gap = parseFloat(getComputedStyle(document.querySelector('dialog .group')!).marginBottom);
+    return {
+      gap,
+      cards: [...document.querySelectorAll('dialog .groups .group')].filter(shown).map(box),
+      advanced: [...document.querySelectorAll('dialog .advanced-group')].filter(shown).map(box),
+    };
+  });
 
 test('two columns when wide, one when narrow', async (t) => {
   const { page, button } = await start(t);
   await button('Settings').click();
   await page.locator('dialog .group').first().waitFor();
   const wide = await position(page);
-  assert.equal(wide[0].top, wide[1].top);
-  assert.notEqual(wide[0].left, wide[1].left);
+  const lefts = [...new Set(wide.cards.map((c) => c.left))].sort((a, b) => a - b);
+  assert.equal(lefts.length, 2, 'two columns');
+  assert.ok(wide.gap > 0, 'a gap between cards in a column');
+  for (const left of lefts) {
+    const column = wide.cards.filter((c) => c.left === left).sort((a, b) => a.top - b.top);
+    for (const [i, card] of column.entries()) {
+      if (i === 0) continue;
+      const above = column[i - 1];
+      assert.ok(card.top >= above.bottom, `${card.name} starts below ${above.name}`);
+      assert.ok(card.top - above.bottom <= wide.gap + 1, `${card.name} starts no lower than it has to`);
+    }
+  }
+  const lowest = Math.max(...wide.cards.map((c) => c.bottom));
+  for (const a of wide.advanced) assert.ok(a.top - lowest >= 8, 'Advanced is below both columns, with room between');
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 900, height: 620 });
   await button('Settings').click();
   await page.locator('dialog .group').first().waitFor();
   const narrow = await position(page);
-  assert.equal(new Set(narrow.map((p) => p.left)).size, 1);
+  assert.equal(new Set([...narrow.cards, ...narrow.advanced].map((c) => c.left)).size, 1);
+  const above = Math.max(...narrow.cards.map((c) => c.bottom));
+  for (const a of narrow.advanced) {
+    const gap = a.top - above;
+    assert.ok(gap >= 8 && gap <= 30, `one gap above Advanced, not none or two: ${gap}`);
+  }
 });
 
 /** Tab round the window once, and say which groups the focus went through, in order. */
@@ -92,15 +115,24 @@ async function tabbed(page: Page) {
   }
   return seen;
 }
-/** The groups that hold something to tab to, as they are laid out on the screen. */
-const byScreen = (page: Page) =>
-  page.evaluate(() =>
+/**
+ * The groups that hold something to tab to, in the order the screen reads them: the left column from top to bottom,
+ * then the next column, then Advanced, which runs across the bottom.
+ */
+const byScreen = async (page: Page) => {
+  const { cards, advanced } = await position(page);
+  const withTabs = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('dialog .group')]
       .filter((g) => g.getClientRects().length && g.querySelector('button, input, summary'))
-      .map((g) => ({ name: g.querySelector('h3')!.textContent!, r: g.getBoundingClientRect() }))
-      .sort((a, b) => Math.round(a.r.top) - Math.round(b.r.top) || a.r.left - b.r.left)
-      .map((g) => g.name),
+      .map((g) => g.querySelector('h3')!.textContent!),
   );
+  const lefts = [...new Set(cards.map((c) => c.left))].sort((a, b) => a - b);
+  const ordered = [
+    ...lefts.flatMap((left) => cards.filter((c) => c.left === left).sort((a, b) => a.top - b.top)),
+    ...advanced,
+  ];
+  return ordered.map((c) => c.name).filter((name) => withTabs.includes(name));
+};
 
 test('tab order follows what is on screen', async (t) => {
   const { page, button } = await start(t);

@@ -42,7 +42,7 @@ These came from Ross, or from him reacting to the mockup (`.superpowers/brainsto
 
 Each group has a heading. Every setting in it has a one-line hint under its control.
 
-1. **Easy to see.** Text size, Spacing and Colours. Text size gains a hint; the draft is "Makes the words bigger everywhere in the app. ⌘+ and ⌘− do the same from any page."
+1. **Text and colours.** Text size, Spacing and Colours. Text size gains a hint; the draft is "Makes the words bigger everywhere in the app. ⌘+ and ⌘− do the same from any page."
 2. **Your web site.** The connection status line described below, owner only.
 3. **Updates.** The version, whether it is up to date and when it last checked, and **Check now**. The hint says the app also looks by itself every six hours (it already does, `src/main/updates.ts`). Owner only.
 4. **Maps and stories.** Map, Shape of the map, Time at each stop, Open stories as. Open stories as gains a hint.
@@ -50,7 +50,7 @@ Each group has a heading. Every setting in it has a one-line hint under its cont
 6. **Keyboard.** Shortcuts of one key.
 7. **Advanced**, closed until opened. **Moving to a new Mac** and **Make a light folder**. Owner only.
 
-On a wide window the groups are cards in two columns, with Advanced across the full width at the bottom. On a narrow window they stack in one column. The order in the page's markup is the order above, so Tab and screen readers go through groups 1 to 7 whichever way they are laid out. The version and credits line stays at the foot.
+On a wide window the groups are cards in two flowing columns: each card sits directly under the one above it, so a short card never leaves a gap beside a tall one. Advanced runs across the full width at the bottom, after both columns. On a narrow window they stack in one column. The order in the page's markup is the order above, so Tab and screen readers go down the left column, then the right, then Advanced. That is groups 1 to 7 whichever way they are laid out. The Colours choices are small tiles, about half the size they were, so three or more fit in a row of a card; each keeps its name, a clear checked state and a focus ring. The version and credits line stays at the foot.
 
 In a friends' copy only groups 1, 4 and 6 exist, so their page is shorter but grouped the same way.
 
@@ -111,7 +111,7 @@ Settled without Ross. Marked so he can check them.
 
 - **⌘+ and ⌘− change Text size.** The View menu's Zoom In and Zoom Out (`src/main/main.ts`, the menu template) scale the whole window today, separately from the Text size setting. In the app they become custom menu items, with the same names and shortcuts, that send a message to the window, which steps Text size through Normal, Large and Larger with `setPrefs` as Settings does. They stop at either end rather than wrapping. Actual Size sets Normal. The window's own zoom factor is set back to 1 once, so a window zoomed by the old items doesn't stay zoomed. Friends' copies in a browser keep the browser's own zoom, and their Text size hint leaves out the sentence about ⌘+ and ⌘−, which only the app's hint has.
 - **When the site check runs.** Once each time Settings opens, and again after the connection step closes, using the same calls the Publish window uses (`api.siteInfo()`, then `api.siteStatus()`). The time limit is 10 seconds and lives in Settings, not in `siteStatus()`, so the Publish window's own retries are unchanged. Past the limit the line says "Can't reach it". A result that arrives after Settings was closed, or after a newer check began, is ignored (a turn counter, as `dialog.ts` uses). The rest of Settings is usable while it runs. "Checked just now" means this check. No timer and no background checking.
-- **Wide and narrow.** Settings is already `dialog.wide`, up to 60rem wide. The groups use a grid of two columns when the dialog's content is at least about 44rem wide (a container query on the dialog, or `repeat(auto-fit, minmax(21rem, 1fr))` capped at two columns), and one column below that. The dialog doesn't get wider.
+- **Wide and narrow.** Settings is already `dialog.wide`, up to 60rem wide. The groups use CSS columns (`columns: 2 24rem`), each card kept whole with `break-inside: avoid` and a gap under it. That gives two columns once each can be 24rem wide, so the window is two columns at 1360 px and one at 900 px at every text size, and one column below that. The dialog doesn't get wider. Advanced sits after the columns, not in one. The Colours tiles are about 6.5rem wide with a swatch about half the old height.
 - **Updates line.** It reads the state that `src/main/updates.ts` already keeps (`api.updateState()`), so opening Settings doesn't start a check. **Check now** does, as **Check for updates** does today.
 - **Help text wording.** Each new hint is one plain sentence. Existing hints stay as they are.
 - **The Advanced section** is a `<details>`, closed by default. It remembers being opened only for as long as Settings is open.
@@ -127,7 +127,7 @@ Settled without Ross. Marked so he can check them.
 
 ## Tests
 
-- **End to end, Settings:** the groups appear in order, each with its heading; every setting has a hint; the two-column layout at 1360 px wide and one column at 900 px; Tab order follows groups 1 to 7 in both.
+- **End to end, Settings:** the groups appear in order, each with its heading; every setting has a hint; two flowing columns with no gaps at 1360 px wide and one column at 900 px; Tab order goes down the left column, then the right, then Advanced.
 - **End to end, the web site status:** each state from a stand-in site (connected, not set up, key refused, key missing, can't reach it, wrong address), each with its words and the right button, and each button opening the connection step. The check with no internet ends within its time limit.
 - **End to end, a friends' copy:** Settings has groups 1, 4 and 6 only.
 - **End to end, the keyboard:** ⌘+ and ⌘− step Text size and Settings shows the new value.
