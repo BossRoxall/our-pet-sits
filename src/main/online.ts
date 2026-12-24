@@ -91,6 +91,8 @@ export interface Tools {
   thumb: (file: string) => Promise<string>;
   tell: (sent: number, of: number) => void;
 }
+/** Tests: windows are never shown, and never slowed for being out of sight. */
+const HIDDEN = !!process.env.PETSITS_HIDDEN;
 let preview: { window: BrowserWindow; files: Map<string, string | Buffer>; photos: Map<string, Source> } | null = null;
 const TYPES: Record<string, string> = {
   html: 'text/html',
@@ -185,10 +187,10 @@ export function startOnline(tools: Tools) {
       height: 800,
       minWidth: 340,
       title: 'Preview: what your friends will see',
-      show: !process.env.PETSITS_BACKGROUND,
-      webPreferences: { sandbox: true },
+      show: !process.env.PETSITS_BACKGROUND && !HIDDEN,
+      webPreferences: { sandbox: true, backgroundThrottling: !HIDDEN },
     });
-    if (process.env.PETSITS_BACKGROUND) window.showInactive();
+    if (process.env.PETSITS_BACKGROUND && !HIDDEN) window.showInactive();
     preview = { window, files, photos: new Map(photos) };
     window.setMenuBarVisibility(false);
     window.on('page-title-updated', (e) => e.preventDefault());
@@ -203,7 +205,7 @@ export function startOnline(tools: Tools) {
   /** While something is being sent, the Mac stays awake, and the app keeps its speed behind other windows. */
   let awake: number | null = null;
   const keepGoing = (on: boolean) => {
-    for (const w of BrowserWindow.getAllWindows()) w.webContents.setBackgroundThrottling(!on);
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.setBackgroundThrottling(!on && !HIDDEN);
     if (awake !== null) powerSaveBlocker.stop(awake);
     awake = on ? powerSaveBlocker.start('prevent-app-suspension') : null;
   };

@@ -2,24 +2,14 @@
 //
 // Playwright hands keys straight to the page and tells it that it always has the focus, so by itself it
 // can't see a window that has lost the keyboard. The window is asked too, which is why this test comes to
-// the front. Leave the computer alone while it runs.
-// If someone has used it in the last minute this is left out, and says so.
+// the front, and why it runs only with PETSITS_FOCUS_TESTS=1. Leave the computer alone while it runs.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { openStory, start } from './app.ts';
 
-/** Seconds since anyone touched the mouse or the keyboard. */
-const idle = () =>
-  process.platform === 'darwin'
-    ? Number(/HIDIdleTime" = (\d+)/.exec(spawnSync('ioreg', ['-c', 'IOHIDSystem'], { encoding: 'utf8' }).stdout)?.[1]) /
-      1e9
-    : Infinity;
-
 test('keys work as soon as something is opened with the mouse', async (t) => {
-  if (idle() < 60 && !process.env.PETSITS_KEYS)
-    return t.skip('someone is using this computer: run it with PETSITS_KEYS=1');
-  const r = await start(t, { PETSITS_BACKGROUND: '' });
+  if (!process.env.PETSITS_FOCUS_TESTS) return t.skip('it takes the screen: run it with PETSITS_FOCUS_TESTS=1');
+  const r = await start(t, { PETSITS_HIDDEN: '' });
   const { app, page, button } = r;
   const listening = () =>
     app.evaluate(({ BrowserWindow }) => {

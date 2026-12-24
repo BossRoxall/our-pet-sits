@@ -1,5 +1,6 @@
 // Runs the built app on an invented family in a temporary folder.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -11,9 +12,31 @@ import { F1, makeFamily } from '../unit/family.ts';
 
 const project = path.join(import.meta.dirname, '..', '..');
 export const FIXTURES = path.join(project, 'test', 'fixtures');
-const electron = createRequire(import.meta.url)('electron') as unknown as string;
+const require = createRequire(import.meta.url);
+/** On a Mac, a copy of Electron that never has a Dock icon. Made once for each version, as a clone, so it costs no space. */
+function dockless() {
+  const electron = require('electron') as unknown as string;
+  if (process.platform !== 'darwin') return electron;
+  const bundle = path.resolve(electron, '..', '..', '..');
+  const { version } = require('electron/package.json') as { version: string };
+  const dir = path.join(os.tmpdir(), `pets-electron-${version}`);
+  if (!fs.existsSync(dir)) {
+    const making = `${dir}.${process.pid}`;
+    fs.mkdirSync(making);
+    execFileSync('cp', ['-cR', bundle, making]);
+    const plist = path.join(making, 'Electron.app/Contents/Info.plist');
+    execFileSync('plutil', ['-replace', 'LSUIElement', '-bool', 'YES', plist]);
+    try {
+      fs.renameSync(making, dir);
+    } catch {
+      fs.rmSync(making, { recursive: true, force: true }); // another test made it first
+    }
+  }
+  return path.join(dir, 'Electron.app', path.relative(bundle, electron));
+}
 /** Set PETSITS_APP to a packaged app's program file to test that instead. */
 const packaged = process.env.PETSITS_APP;
+const program = packaged || dockless();
 
 export const F_USA = '2030-06-10 to 2030-06-20 - USA - Dusty Creek, Nevada';
 const PHOTOS = {
@@ -65,9 +88,9 @@ export async function start(t: TestContext, env: Record<string, string> = {}, fl
   assert.ok(family.root.startsWith(os.tmpdir()), 'tests must run in a temporary folder');
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-app-'));
   const app = await _electron.launch({
-    executablePath: packaged || electron,
+    executablePath: program,
     args: [...(packaged ? [] : [project]), `--user-data-dir=${userData}`, ...flags],
-    env: { ...(process.env as Record<string, string>), PETSITS_DIR: family.root, PETSITS_BACKGROUND: '1', ...env },
+    env: { ...(process.env as Record<string, string>), PETSITS_DIR: family.root, PETSITS_HIDDEN: '1', ...env },
   });
   const page = await app.firstWindow();
   page.setDefaultTimeout(Number(process.env.PETSITS_WAIT || 8) * 1000);

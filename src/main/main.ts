@@ -49,6 +49,9 @@ import { LIMITS, tidy } from './tidy-cache.ts';
 import { offerToMove, startUpdates } from './updates.ts';
 
 const BACKGROUND = settings.trial || process.env.PETSITS_BACKGROUND;
+/** Tests: the window is never shown and there is no Dock icon, so the Mac stays free to use. */
+const HIDDEN = !!process.env.PETSITS_HIDDEN;
+if (HIDDEN) app.dock?.hide();
 
 const DIST = import.meta.dirname;
 const UI = path.join(DIST, 'ui');
@@ -490,7 +493,7 @@ startUpdates({ tell: (s) => win?.webContents.send('update', s), finish: finishDe
 
 // ---------- window ----------
 function createWindow() {
-  const quiet = !!BACKGROUND; // tests: don't jump in front of someone's work
+  const quiet = !!BACKGROUND || HIDDEN; // tests: don't jump in front of someone's work
   win = new BrowserWindow({
     width: 1360,
     height: 880,
@@ -499,9 +502,9 @@ function createWindow() {
     title: 'Our Pet Sits',
     show: !quiet,
     backgroundColor: themeFor(readPrefs(settings.getPrefs()).theme, nativeTheme.shouldUseDarkColors).c.paper,
-    webPreferences: { preload: path.join(DIST, 'preload.cjs'), spellcheck: true },
+    webPreferences: { preload: path.join(DIST, 'preload.cjs'), spellcheck: true, backgroundThrottling: !HIDDEN },
   });
-  if (quiet) win.showInactive();
+  if (quiet && !HIDDEN) win.showInactive();
   const page = win.webContents;
   page.setWindowOpenHandler(({ url }) => {
     // The credits, and links the family put in their stories.
@@ -606,7 +609,9 @@ else {
       (d, done) =>
         done({ requestHeaders: { ...d.requestHeaders, 'User-Agent': `OurPetSits/${app.getVersion()} (desktop app)` } }),
     );
-    session.defaultSession.setPermissionRequestHandler((_w, permission, done) => done(permission === 'fullscreen'));
+    session.defaultSession.setPermissionRequestHandler((_w, permission, done) =>
+      done(permission === 'fullscreen' && !HIDDEN),
+    );
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
         ...(process.platform === 'darwin' ? [appMenu] : [{ role: 'fileMenu' as const }]),
