@@ -40,7 +40,7 @@ const LINKS = {
   '2030-02-03 11.15.00 IMG_0104.JPG': { size: [40, 30] },
 };
 
-test('photos kept in Photos: seen, opened, selected and taken out, with clear words when they can’t be had', async (t) => {
+test('photos kept in Photos: seen, opened, shared and taken out, with clear words when they can’t be had', async (t) => {
   const lib = invented(t);
   lib.set({ offline: true });
   const r = await start(t, lib.env);
@@ -79,9 +79,9 @@ test('photos kept in Photos: seen, opened, selected and taken out, with clear wo
   lib.set();
   await page.locator('.getting').getByRole('button', { name: 'Try again' }).click();
   await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.stage > img')?.naturalWidth);
-  // Selecting brings the original here, under its own name.
-  await page.locator('.viewer .top').getByRole('button', { name: 'Select' }).click();
-  await page.locator('.viewer .top').getByRole('button', { name: 'Selected' }).waitFor();
+  // Sharing brings the original here, under its own name.
+  await page.locator('.viewer .top').getByRole('button', { name: 'Share' }).click();
+  await page.locator('.viewer .top').getByRole('button', { name: 'Shared' }).waitFor();
   const chosen = path.join(family.dir, 'Selected images', '2030-02-03 11.05.00 IMG_0102.JPG');
   assert.deepEqual(fs.readFileSync(chosen), fs.readFileSync(path.join(FIXTURES, 'picture-3.jpg')));
   await page.keyboard.press('ArrowRight');

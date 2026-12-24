@@ -592,3 +592,48 @@ test('compact spacing applies at once, is remembered, and keeps everything big e
   await button('Edit').click();
   assert.deepEqual(await small(), []);
 });
+
+test("share wording and the Edit page's Share button", async (t) => {
+  const r = await start(t);
+  const { page, button } = r;
+  const words = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.photos-head, .tile, .photos .hint')].map((x) => x.textContent || '').join('\n'),
+    );
+  await openStory(r);
+  await page.getByText('Shared (0)').waitFor();
+  const first = page.locator('.tile').nth(0);
+  const second = page.locator('.tile').nth(1);
+  assert.equal(await first.locator('.tick').textContent(), 'Share');
+  assert.doesNotMatch(await words(), /select/i);
+  await first.locator('.tick').click();
+  await page.getByText('Shared (1)').waitFor();
+  assert.equal(await first.locator('.tick').textContent(), 'Shared');
+  assert.ok(await first.evaluate((x) => x.classList.contains('shared')));
+  await page
+    .locator('.seg-ctl')
+    .getByRole('button', { name: /^Shared/ })
+    .click();
+  assert.doesNotMatch(await words(), /select/i);
+  await page.locator('.seg-ctl').getByRole('button', { name: /^All/ }).click();
+
+  await button('Edit').click();
+  await page.locator('.tile .open').first().waitFor();
+  const a = page.locator('.tile').nth(0);
+  const b = page.locator('.tile').nth(1);
+  assert.equal(await a.locator('.tick').textContent(), 'Shared');
+  assert.ok(await a.evaluate((x) => x.classList.contains('shared')));
+  assert.equal(await b.locator('.tick').textContent(), 'Share');
+  assert.doesNotMatch(await words(), /select/i);
+  await b.locator('.tick').click();
+  await b.getByRole('button', { name: 'Shared' }).waitFor();
+  assert.ok(await b.evaluate((x) => x.classList.contains('shared')));
+  await button('Cancel').click();
+  await button('Leave without saving')
+    .click({ timeout: 700 })
+    .catch(() => {});
+  await page.waitForSelector('main.story-page');
+  await page.getByText('Shared (2)').waitFor();
+  assert.ok(await second.evaluate((x) => x.classList.contains('shared')));
+  assert.equal(await second.locator('.tick').textContent(), 'Shared');
+});

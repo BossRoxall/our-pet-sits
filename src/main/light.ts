@@ -1,5 +1,5 @@
 // "Make a light folder": a PetSits folder for a Mac that has the photos in its Photos library.
-// It has everything except the originals nobody selected. The folder it's made from is only read.
+// It has everything except the originals nobody shared. The folder it's made from is only read.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';

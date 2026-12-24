@@ -356,7 +356,7 @@ export async function setSelected(
   const [a, b] = await Promise.all([fsp.readFile(original), fsp.readFile(chosen)]);
   if (!a.equals(b))
     throw new Error(
-      'The selected copy was edited, so it was left in place. Remove it from the folder if you no longer want it.',
+      'The shared copy was edited, so it was left in place. Remove it from the folder if you no longer want it.',
     );
   await fsp.unlink(chosen);
 }

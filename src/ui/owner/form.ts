@@ -30,7 +30,7 @@ import { dates, plural } from '../core/words.ts';
 import { BROKEN_HELP, short } from './broken.ts';
 import { send } from './change.ts';
 import { duplicatesDialog } from './duplicates.ts';
-import { accept, api, own, trashWord } from './owner.ts';
+import { accept, api, own, selectButton, trashWord } from './owner.ts';
 import { suggestDialog } from './photos-dialogs.ts';
 import { isAway } from './photos-library.ts';
 import { storyEditor } from './story-editor.ts';
@@ -523,7 +523,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       ...(e?.media || []).map((m) =>
         h(
           'div',
-          { class: `tile${m.selected ? ' on' : ''}` },
+          { class: `tile${m.selected ? ' shared' : ''}` },
           h(
             'button',
             {
@@ -547,6 +547,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
               },
             }),
           ),
+          selectButton(e!, m, drawOld),
           captions.get(m),
         ),
       ),

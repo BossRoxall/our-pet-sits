@@ -59,7 +59,7 @@ async function toggle(e: Entry, m: MediaItem) {
   if (!on) m.from = 'All images';
   remember();
 }
-function selectButton(e: Entry, m: MediaItem, changed: () => void) {
+export function selectButton(e: Entry, m: MediaItem, changed: () => void) {
   const b = h('button', {
     class: 'tick',
     onclick: async () => {
@@ -75,7 +75,7 @@ function selectButton(e: Entry, m: MediaItem, changed: () => void) {
     },
   });
   const draw = () => {
-    b.textContent = m.selected ? 'Selected' : 'Select';
+    b.replaceChildren(...(m.selected ? [icon('check'), 'Shared'] : ['Share']));
     b.setAttribute('aria-pressed', String(m.selected));
   };
   draw();

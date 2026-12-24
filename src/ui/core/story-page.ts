@@ -186,7 +186,7 @@ export function storyPage(main: HTMLElement): () => void {
       );
     const only = show('selected');
     const recount = () => {
-      only.textContent = `Selected (${chosen(e).length})`;
+      only.textContent = `Shared (${chosen(e).length})`;
     };
     recount();
     const days = new Map<string, MediaItem[]>();
@@ -199,9 +199,9 @@ export function storyPage(main: HTMLElement): () => void {
       tile?.querySelector('.open')?.setAttribute('aria-label', nameOf(m));
       tile?.querySelector('img')?.setAttribute('alt', altText(e, m));
       if (marking) return;
-      tile?.classList.toggle('on', m.selected);
+      tile?.classList.toggle('shared', m.selected);
       tile?.querySelector('.tick')?.replaceWith(app.owner!.selectButton(e, m, () => refresh(m)));
-      // In the Selected list a photo fades rather than vanishing, so nothing jumps
+      // In the Shared list a photo fades rather than vanishing, so nothing jumps
       // and a mistaken press can be taken back.
       tile?.classList.toggle('gone', now() === 'selected' && !m.selected);
     };
@@ -212,7 +212,7 @@ export function storyPage(main: HTMLElement): () => void {
     const tileFor = (m: MediaItem) => {
       const tile = h(
         'div',
-        { class: `tile${app.owner && m.selected && !marking ? ' on' : ''}` },
+        { class: `tile${app.owner && m.selected && !marking ? ' shared' : ''}` },
         h(
           'button',
           {
@@ -319,7 +319,9 @@ export function storyPage(main: HTMLElement): () => void {
           h(
             'span',
             { class: 'hint' },
-            now() === 'selected' ? 'These go in the copy you share.' : 'Select the ones you want people to see.',
+            now() === 'selected'
+              ? 'These go in the copy you share.'
+              : 'Press Share on the ones you want people to see.',
           ),
         app.owner &&
           h(
@@ -340,7 +342,7 @@ export function storyPage(main: HTMLElement): () => void {
               h('div', { class: 'grid' }, items.map(tileFor)),
             ),
           )
-        : [h('p', { class: 'hint pad' }, 'None selected yet. Go to All and press Select on the ones you like.')]),
+        : [h('p', { class: 'hint pad' }, 'Nothing is shared yet. Go to All and press Share on the ones you like.')]),
     );
     if (marking) showMarks();
   }

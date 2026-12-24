@@ -16,15 +16,15 @@ test('a book: choose, look, save, and change your mind', async (t) => {
   const open = () => page.getByRole('button', { name: 'Make a book' }).click();
   const files = () => fs.readdirSync(family.root, { recursive: true }).sort();
 
-  // With nothing selected there is still a book, and it says why it has no photos.
+  // With nothing shared there is still a book, and it says why it has no photos.
   await open();
-  await page.locator('dialog').getByText('No photos are selected yet').waitFor();
+  await page.locator('dialog').getByText('No photos are shared yet').waitFor();
   assert.match((await page.locator('dialog .count-line').textContent())!, /^4 entries with 0/);
   await page.keyboard.press('Escape');
 
   await openStory(r);
   for (const n of [5, 4, 3, 0]) await page.locator('.tile .tick').nth(n).click(); // the video, the HEIC and two JPEGs
-  await page.getByText('Selected (4)').waitFor();
+  await page.getByText('Shared (4)').waitFor();
   await page.evaluate(async (folder) => {
     const [e] = ((await window.petsits!.load()) as { entries: { media: { name: string; selected: boolean }[] }[] })
       .entries;
@@ -36,10 +36,10 @@ test('a book: choose, look, save, and change your mind', async (t) => {
   const before = files();
 
   await open();
-  await page.locator('dialog .count-line', { hasText: '1 entry with 3 selected photos' }).waitFor();
+  await page.locator('dialog .count-line', { hasText: '1 entry with 3 shared photos' }).waitFor();
   await button('I’ll choose').click();
   await button('Tick all').click();
-  await page.locator('dialog .count-line', { hasText: '4 entries with 3 selected photos' }).waitFor();
+  await page.locator('dialog .count-line', { hasText: '4 entries with 3 shared photos' }).waitFor();
   await page.getByLabel('Title').fill('Pips (and Moss) Łódź');
   await page.locator('.cover-choices button').nth(1).click();
   await button('Square').click();

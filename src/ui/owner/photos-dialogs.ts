@@ -84,7 +84,7 @@ export async function lightDialog() {
       if (!d.box.open) return;
       d.fill(
         title,
-        'This makes a copy of the PetSits folder for a Mac that has the same photos in its Photos app. It has every story, caption, tag and pet, and the selected photos in full.',
+        'This makes a copy of the PetSits folder for a Mac that has the same photos in its Photos app. It has every story, caption, tag and pet, and the shared photos in full.',
         `The other ${things(plan.photos)} go in as small pictures. On that Mac the app opens the full ones from Photos.`,
         `It will take up about ${gigabytes(plan.bytes)}. Nothing in this folder changes.`,
         h(
@@ -173,7 +173,7 @@ export async function connectDialog(then?: () => void, closed?: () => void) {
     else if (s.may === 'no')
       d.fill(
         TITLE,
-        'Our Pet Sits isn’t allowed to look in Photos. Stories and selected photos still work without it.',
+        'Our Pet Sits isn’t allowed to look in Photos. Stories and shared photos still work without it.',
         'To allow it, open System Settings, find Our Pet Sits in the list, and choose Full Access. Then come back here.',
         buttons(
           btn('Look again', start),

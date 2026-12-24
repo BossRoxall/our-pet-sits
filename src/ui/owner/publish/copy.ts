@@ -22,7 +22,7 @@ export async function copyDialog() {
   const nothing = h(
     'p',
     { class: 'warn', role: 'alert', hidden: true },
-    'With these choices nothing is left to copy. Untick one, or select some photos first.',
+    'With these choices nothing is left to copy. Untick one, or share some photos first.',
   );
   let making = false;
   let stop = false;
@@ -33,11 +33,11 @@ export async function copyDialog() {
         'p',
         {},
         picks.length
-          ? `This makes a folder your friends can open in any web browser. It will have the ${plural(picks.length, 'photo or video', 'photos and videos')} you selected, from ${plural(places, 'entry', 'entries')}.`
-          : 'This makes a folder your friends can open in any web browser. You haven’t selected any photos yet, so it would only have the stories.',
+          ? `This makes a folder your friends can open in any web browser. It will have the ${plural(picks.length, 'photo or video', 'photos and videos')} you shared, from ${plural(places, 'entry', 'entries')}.`
+          : 'This makes a folder your friends can open in any web browser. You haven’t shared any photos yet, so it would only have the stories.',
       ),
       h('p', {}, 'Your friends can look but can’t change anything.'),
-      h('label', { class: 'check' }, only, h('span', {}, 'Only include entries with selected photos')),
+      h('label', { class: 'check' }, only, h('span', {}, 'Only include entries with shared photos')),
       h(
         'label',
         { class: 'check' },

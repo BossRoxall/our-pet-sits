@@ -14,12 +14,19 @@
   border-color: var(--accent);
 }
 .tick[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
+  background: var(--shared);
+  border-color: var(--shared);
+  color: var(--on-shared);
 }
-.tile.on .ph {
-  box-shadow: 0 0 0 4px var(--accent);
+.tile.shared .ph {
+  box-shadow: 0 0 0 4px var(--shared);
+}
+.tick[aria-pressed="true"] .icon {
+  margin-right: 0.3rem;
+}
+.tile:has(.bin) .tick {
+  right: auto;
+  left: 0.5rem;
 }
 .tile.gone .ph {
   opacity: 0.35;

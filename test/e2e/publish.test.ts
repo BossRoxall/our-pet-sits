@@ -34,7 +34,7 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   const { site, r, page, bar, dialog, inside, title, connect } = await connected(t);
   await openStory(r);
   for (const n of [5, 4, 3]) await page.locator('.tile .tick').nth(n).click(); // the video, the HEIC and one JPEG
-  await page.getByText('Selected (3)').waitFor();
+  await page.getByText('Shared (3)').waitFor();
 
   await bar.click();
   await connect('not-the-key-but-long-enough');

@@ -77,7 +77,7 @@ export async function bookDialog() {
     const now = found();
     if (wish.which === 'found' && !now) wish.which = 'all';
     wish.picked ||= new Set(open.filter((e) => pictures(e).length).map((e) => e.id));
-    // Nobody has selected any yet: a book of stories, rather than one with nothing in it.
+    // Nobody has shared any yet: a book of stories, rather than one with nothing in it.
     const none = !open.some((e) => pictures(e).length);
     const entries = () => {
       const all =
@@ -105,14 +105,14 @@ export async function bookDialog() {
           count();
         },
       }),
-      'Only entries with selected photos',
+      'Only entries with shared photos',
     );
     let shown: string | null = null;
     function count() {
       const list = entries();
       const shots = list.flatMap((e) => pictures(e).map((m): Shot => ({ e, m })));
       says.textContent = list.length
-        ? `${plural(list.length, 'entry', 'entries')} with ${plural(shots.length, 'selected photo')}, oldest first.`
+        ? `${plural(list.length, 'entry', 'entries')} with ${plural(shots.length, 'shared photo')}, oldest first.`
         : 'Nothing is chosen yet, so there is no book to make.';
       go.disabled = !list.length;
       only.hidden = none || wish.which === 'hand';
@@ -144,8 +144,8 @@ export async function bookDialog() {
             'p',
             { class: 'hint' },
             none
-              ? 'No photos are selected yet, so this book would only have words and maps. To put photos in it, open a story and press Select on the ones you like.'
-              : 'No photos are selected in these entries, so the cover has only words.',
+              ? 'No photos are shared yet, so this book would only have words and maps. To put photos in it, open a story and press Share on the ones you like.'
+              : 'No photos are shared in these entries, so the cover has only words.',
           ),
         );
     }
