@@ -105,7 +105,10 @@ export async function start(t: TestContext, env: Record<string, string> = {}, fl
   stopAtEnd(t, async () => {
     await app
       .windows()[0]
-      ?.evaluate(() => window.petsits?.setUnsaved(false))
+      ?.evaluate(() => {
+        window.petsits?.setUnsaved(false);
+        window.petsits?.setMarked(0);
+      })
       .catch(() => {});
     await app.close();
   });
@@ -145,6 +148,33 @@ export async function start(t: TestContext, env: Record<string, string> = {}, fl
     copied: () => app.evaluate(() => (globalThis as unknown as { copied: string[] }).copied),
   };
 }
+/**
+ * Closes the window as its red button would, and says what it asked. Playwright can't press a native
+ * message box, so this one presses the first button (Keep editing, Keep them marked) by itself, and the
+ * window stays open either way.
+ */
+export const closing = async (r: Running) => {
+  // A round trip after what the page last told the app, so that it has arrived.
+  await r.page.evaluate(() => window.petsits!.versionSince());
+  return r.app.evaluate(({ BrowserWindow, dialog }) => {
+    const asked: { message: string; detail?: string; buttons?: string[] }[] = [];
+    const was = dialog.showMessageBoxSync;
+    dialog.showMessageBoxSync = ((_w: unknown, o: Electron.MessageBoxSyncOptions) => {
+      asked.push({ message: o.message, detail: o.detail, buttons: o.buttons });
+      return o.cancelId ?? 0;
+    }) as typeof dialog.showMessageBoxSync;
+    const w = BrowserWindow.getAllWindows()[0];
+    const stay = (e: Electron.Event) => e.preventDefault();
+    w.on('close', stay);
+    try {
+      w.close();
+    } finally {
+      w.off('close', stay);
+      dialog.showMessageBoxSync = was;
+    }
+    return asked;
+  });
+};
 /** Types in one of the app's lists and takes the first match. */
 export async function pick(page: Page, name: string, text: string) {
   await page.getByRole('combobox', { name }).fill(text);

@@ -21,6 +21,11 @@
   border-color: var(--accent);
   color: var(--on-accent);
 }
+/* While a share is under way. Not :disabled, which would take the keyboard away. */
+.tick.share[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
 .tick.share[aria-pressed="true"] {
   background: var(--shared);
   border-color: var(--shared);
@@ -889,4 +894,20 @@ dialog.photos-dialog:has(.which, .pairs) {
   border-color: transparent;
   padding-inline: 0;
   font-weight: 400;
+}
+/* In the Filters panel, in line with the pickers above it (.month in style.css). */
+.status-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.status-filter > span {
+  min-width: 6.4rem;
+}
+@media (max-width: 560px) {
+  .status-filter {
+    display: grid;
+    justify-items: start;
+    gap: 0.2rem;
+  }
 }

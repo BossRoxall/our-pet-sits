@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { parse, serialize } from '../../src/main/csv.ts';
 import { takenAt } from '../../src/main/facts.ts';
 import { readLibrary } from '../../src/main/library.ts';
@@ -294,10 +294,14 @@ test('removing a duplicate goes through the Trash and hands its selection to the
   assert.deepEqual(fs.readdirSync(sel), ['2030-02-02 10.58.21 A.JPG']);
 });
 
-test('a removal started while a share is fetching waits, and takes the shared copy too', async (t) => {
+/** A photo that is only in Photos, and a share of it that waits on iCloud until `release`. */
+function slowShare(t: TestContext) {
   const f = makeFamily(t);
-  const sel = path.join(f.dir, 'Selected images');
-  const name = 'Photos only.jpg';
+  const name = '2030-02-02 11.00.00 Photos only.jpg';
+  fs.writeFileSync(
+    path.join(f.dir, 'Photos library.json'),
+    JSON.stringify({ format: 1, photos: { [name]: { cloud: 'c1' } } }),
+  );
   const cached = path.join(tempDir(t, 'fetched-'), name);
   fs.writeFileSync(cached, 'big');
   let release!: () => void;
@@ -308,18 +312,40 @@ test('a removal started while a share is fetching waits, and takes the shared co
     await slow;
     return cached;
   });
+  return { f, name, sharing, release, sel: path.join(f.dir, 'Selected images') };
+}
+/** What `p` comes to, as long as it doesn't wait for the share. */
+const soon = <T>(p: Promise<T>) =>
+  Promise.race([
+    p,
+    new Promise<never>((_, no) => setTimeout(() => no(new Error('it waited for the share')), 1000).unref()),
+  ]);
+
+test('a removal made while a share is fetching goes first, and the photo doesn’t come back as shared', async (t) => {
+  const { f, name, sharing, release, sel } = slowShare(t);
   const trashed: string[] = [];
-  const removing = trashPhotos(f.library, F1, [name], async (p) => {
-    trashed.push(p);
-    fs.rmSync(p);
-  });
-  await new Promise((r) => setTimeout(r, 50));
+  const r = await soon(
+    trashPhotos(f.library, F1, [name], async (p) => {
+      trashed.push(p);
+      fs.rmSync(p);
+    }),
+  );
+  assert.deepEqual(r, { done: [name], failed: [] });
   assert.deepEqual(trashed, []);
   release();
+  await assert.rejects(sharing, /taken out of this entry/);
+  assert.deepEqual(fs.existsSync(sel) ? fs.readdirSync(sel) : [], []);
+  assert.ok(!(await entriesOf(f.root))[0].media.some((m) => m.name === name));
+});
+
+test('a status change made while a share is fetching doesn’t wait for it', async (t) => {
+  const { f, name, sharing, release, sel } = slowShare(t);
+  const [e] = await entriesOf(f.root);
+  await soon(setStatus(f.library, was(e), 'done', '2030-02-24'));
+  assert.equal((await entriesOf(f.root))[0].status, 'done');
+  release();
   await sharing;
-  assert.deepEqual(await removing, { done: [name], failed: [] });
-  assert.deepEqual(trashed, [path.join(sel, name)]);
-  assert.deepEqual(fs.readdirSync(sel), []);
+  assert.deepEqual(fs.readdirSync(sel), [name]);
 });
 
 test('keepShared leaves a photo that is shared', async (t) => {

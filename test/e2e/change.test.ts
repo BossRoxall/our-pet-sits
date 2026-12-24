@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { F1, FIXTURES, openStory, start } from './app.ts';
+import { closing, F1, FIXTURES, openStory, start } from './app.ts';
 
 test('adding a sit, with photos, makes its folder, its row and its point', async (t) => {
   const r = await start(t);
@@ -57,6 +57,14 @@ test('leaving with unsaved changes asks first', async (t) => {
   await openStory(r);
   await button('Edit').click();
   await page.locator('#story').fill('Half a thought');
+  // Closing the window asks too.
+  assert.deepEqual(await closing(r), [
+    {
+      message: 'You have changes that aren’t saved.',
+      detail: 'If you leave now, what you typed will be lost.',
+      buttons: ['Keep editing', 'Leave without saving'],
+    },
+  ]);
   await page.getByRole('navigation').getByRole('button', { name: 'Globe' }).click();
   await button('Keep editing').click();
   assert.equal(await page.locator('#story').innerText(), 'Half a thought');

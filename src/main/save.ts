@@ -6,16 +6,17 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import * as N from '../shared/names.ts';
 import { type Status, statusCell } from '../shared/status.ts';
-import type {
-  Comparison,
-  Conflict,
-  Failure,
-  FieldName,
-  FileInfo,
-  RowKey,
-  SaveRequest,
-  SaveResult,
-  Was,
+import {
+  type Comparison,
+  type Conflict,
+  type Failure,
+  type FieldName,
+  type FileInfo,
+  type RowKey,
+  type SaveRequest,
+  type SaveResult,
+  SHARED_NOW,
+  type Was,
 } from '../shared/types.ts';
 import * as D from './change-details.ts';
 import * as C from './csv.ts';
@@ -393,7 +394,7 @@ async function trashAll(
       const chosen = L.mediaPath(library, folder, L.SELECTED, name);
       const isChosen = await L.exists(chosen);
       // It may have been shared since it was marked.
-      if (keepShared && isChosen) throw new Error('It is shared now, so it was left.');
+      if (keepShared && isChosen) throw new Error(SHARED_NOW);
       if (keeper && isChosen) await L.setSelected(library, folder, keeper, true);
       if (keeper) await D.joinPhotos(library, folder, keeper, name);
       if (await L.exists(all)) await trash(all);
@@ -488,5 +489,19 @@ export const setStatus = oneAtATime(setStatusOne);
 export const removeEntry = oneAtATime(removeOne);
 export const addPhotos = oneAtATime(addAll);
 export const trashPhotos = oneAtATime(trashAll);
-// In the same queue, or a removal could finish while a share is still fetching and the photo would come back.
-export const setSelected = oneAtATime(L.setSelected);
+const putSelected = oneAtATime(L.setSelected);
+/**
+ * A photo that is only in Photos is fetched first, outside the queue, so nothing else waits for iCloud.
+ * Only putting it in place takes its turn, and by then it may have been taken out of the entry.
+ */
+export async function setSelected(
+  library: Library,
+  folder: string,
+  name: string,
+  on: boolean,
+  fetch?: () => Promise<string>,
+): Promise<void> {
+  const has = (sub: string) => L.exists(L.mediaPath(library, folder, sub, name));
+  const needed = on && fetch && !(await has(L.ALL)) && !(await has(L.SELECTED));
+  return putSelected(library, folder, name, on, needed ? await fetch() : undefined);
+}

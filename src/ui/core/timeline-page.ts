@@ -40,8 +40,8 @@ let as: 'entries' | 'photos' = 'entries';
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const kept = (e: Entry) => app.owner?.statusFilter.keeps(e) ?? true;
-/** Adds the status words, if any, to what the other filters say. */
-const withStatus = (says: string) => [says, app.owner?.statusFilter.says()].filter(Boolean).join(' ');
+/** Adds the status words, if any, to what the other filters say: "with Pip, marked done". */
+const withStatus = (says: string) => [says, app.owner?.statusFilter.says()].filter(Boolean).join(', ');
 
 /** What the timeline is showing now and how to say it, or null when it shows everything. */
 export function found(): { entries: Entry[]; says: string } | null {

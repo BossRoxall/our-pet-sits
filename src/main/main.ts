@@ -78,6 +78,8 @@ protocol.registerSchemesAsPrivileged([
 let win: BrowserWindow | null = null;
 let library: L.Library | null = null;
 let unsaved = false;
+/** Photos marked for removing on the page, which closing the window would forget. */
+let marked = 0;
 const lib = () => {
   if (!library) throw new Error('The PetSits folder isn’t open.');
   return library;
@@ -431,6 +433,9 @@ ipcMain.handle('find-places', (_e, text: string) => findPlaces(String(text)));
 ipcMain.on('unsaved', (_e, value: boolean) => {
   unsaved = value;
 });
+ipcMain.on('marked', (_e, count: number) => {
+  marked = Number.isInteger(count) && count > 0 ? count : 0;
+});
 
 ipcMain.handle('share-start', async () => {
   let dir = process.env.PETSITS_SHARE_TO;
@@ -550,23 +555,33 @@ function createWindow() {
     ]).popup();
   });
   win.on('close', (e) => {
-    if (!unsaved) {
+    if (!unsaved && !marked) {
       if (!going) return;
       e.preventDefault();
       finishDelete().then(() => win?.close());
       return;
     }
+    // In what the page last said it holds. The first button keeps it.
     const choice = dialog.showMessageBoxSync(win!, {
       type: 'warning',
-      message: 'You have changes that aren’t saved.',
-      detail: 'If you leave now, what you typed will be lost.',
-      buttons: ['Keep editing', 'Leave without saving'],
+      ...(unsaved
+        ? {
+            message: 'You have changes that aren’t saved.',
+            detail: 'If you leave now, what you typed will be lost.',
+            buttons: ['Keep editing', 'Leave without saving'],
+          }
+        : {
+            message: `Leave without removing the ${marked === 1 ? '1 marked photo' : `${marked} marked photos`}?`,
+            detail: 'Nothing has been removed. Only the marks are forgotten.',
+            buttons: ['Keep them marked', 'Leave'],
+          }),
       defaultId: 0,
       cancelId: 0,
     });
     e.preventDefault();
     if (choice === 0) return;
     unsaved = false;
+    marked = 0;
     win!.close();
   });
   win.on('closed', () => {

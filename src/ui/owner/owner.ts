@@ -42,6 +42,8 @@ export function accept(r: LoadResult | null) {
   if (r.problems.join() !== told) note(r.problems[0] || '');
   told = r.problems.join();
   if (r.cloud) cloudOnce();
+  // A redraw would forget photos marked for removing. The next look, once they are gone, picks this up.
+  if (document.querySelector('.tile.marked-remove')) return;
   const now = JSON.stringify([r.entries, r.pets]);
   if (now === snapshot) return;
   snapshot = now;
@@ -65,8 +67,10 @@ export function selectButton(e: Entry, m: MediaItem, changed: () => void) {
   const b = h('button', {
     type: 'button',
     class: 'tick share',
+    // Busy rather than disabled: a disabled button loses the keyboard, and a photo from iCloud can take a while.
     onclick: async () => {
-      b.disabled = true;
+      if (b.getAttribute('aria-disabled') === 'true') return;
+      b.setAttribute('aria-disabled', 'true');
       try {
         await toggle(e, m);
         draw();
@@ -74,7 +78,7 @@ export function selectButton(e: Entry, m: MediaItem, changed: () => void) {
       } catch (err) {
         problem(err);
       }
-      b.disabled = false;
+      b.removeAttribute('aria-disabled');
     },
   });
   const draw = () => {
@@ -156,6 +160,7 @@ export function startOwner() {
     selectButton,
     trash: (e, list) => trashPhotos(own(e), list),
     trashWord,
+    holding: (on, count = 0) => api.setMarked(on ? count : 0),
     aboutPhoto,
     labels,
     sameQuestion,

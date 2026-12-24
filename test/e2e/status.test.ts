@@ -44,11 +44,10 @@ test('marking a sit done and back', async (t) => {
   assert.equal(after[0], `${before[0]},Status`);
   assert.equal(after[1], `${before[1]},Done ${today()}`);
   assert.deepEqual(after.slice(2), before.slice(2), 'no other line changes');
-  // The focus stays in the bar.
-  assert.equal(
-    await page.evaluate(() => document.activeElement === document.querySelector('.status-bar button')),
-    true,
-  );
+  // The focus goes on to the next pending sit, so a second Enter doesn't undo it.
+  const focused = () =>
+    page.evaluate(() => document.activeElement?.closest('.status-bar') && document.activeElement.textContent);
+  assert.equal(await focused(), 'Go to the next pending sit');
   await timeline(r);
   await row(r, 'Little Marrow').locator('.sit-status', { hasText: 'Done' }).waitFor();
   assert.equal(await row(r, 'Dusty Creek').locator('.sit-status', { hasText: 'To do' }).count(), 1);
@@ -61,7 +60,14 @@ test('marking a sit done and back', async (t) => {
   await row(r, 'Little Marrow').click();
   await button('Set back to pending').click();
   await bar(r).getByRole('button', { name: 'Mark as done' }).waitFor();
+  assert.equal(await focused(), 'Mark as done');
   assert.equal(rowLines(family.csv())[1], `${before[1]},`);
+  // Skipping goes on to the next one in the same way.
+  await button('Skip for now').click();
+  await bar(r).getByText('Skipped for now').waitFor();
+  assert.equal(await focused(), 'Go to the next pending sit');
+  await button('Set back to pending').click();
+  await bar(r).getByRole('button', { name: 'Mark as done' }).waitFor();
   await timeline(r);
   await row(r, 'Little Marrow').locator('.sit-status', { hasText: 'To do' }).waitFor();
 });
@@ -136,7 +142,12 @@ test('skipped is passed over by next pending', async (t) => {
   await button('Skip for now').click();
   await bar(r).getByText('Skipped for now').waitFor();
   assert.match(family.csv(), /,Skipped \d{4}-\d\d-\d\d\r\n/);
-  assert.equal(await bar(r).getByRole('button', { name: 'Go to the next pending sit' }).count(), 0);
+  // The bar offers the next one too, with the focus on it.
+  const next = bar(r).getByRole('button', { name: 'Go to the next pending sit' });
+  await next.waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Go to the next pending sit');
+  await next.click();
+  await page.getByRole('heading', { level: 1, name: 'Dusty Creek, Nevada' }).waitFor();
   await timeline(r);
   await row(r, 'Little Marrow').locator('.sit-status', { hasText: 'Skipped' }).waitFor();
   await page.getByText('1 of 2 still to do').waitFor();
@@ -144,6 +155,9 @@ test('skipped is passed over by next pending', async (t) => {
   await page.getByRole('heading', { level: 1, name: 'Dusty Creek, Nevada' }).waitFor();
   await button('Mark as done').click();
   await bar(r).getByText('Done on').waitFor();
+  // None is left to go to, so the focus is on the first button.
+  assert.equal(await next.count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Set back to pending');
   await timeline(r);
   await page.getByText('Every sit is done or skipped.').waitFor();
   assert.equal(await button('Go to the next pending sit').count(), 0);
@@ -269,6 +283,8 @@ test('the status filter', async (t) => {
   await page.getByText('Nothing found', { exact: true }).waitFor();
   await page.locator('#find').fill('Dusty');
   await row(r, 'Dusty Creek').waitFor();
+  // Joined to the other words as they would be said.
+  assert.match((await count.textContent())!, /\S, marked done/);
   await button('Clear all').click();
   assert.equal(await page.locator('button.row').count(), 5);
   assert.equal(await button('Remove: Status: Done').count(), 0);

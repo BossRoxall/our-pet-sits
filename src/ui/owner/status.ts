@@ -32,12 +32,12 @@ export function statusBar(entry: Entry): Node | '' {
         : [
             h('span', { class: 'status-says', role: 'status' }, e.status === 'done' ? doneText(e) : 'Skipped for now'),
             press('Set back to pending', 'pending'),
-            e.status === 'done' && next
+            next
               ? h(
                   'button',
                   {
                     type: 'button',
-                    class: 'btn main',
+                    class: 'btn main next-pending',
                     disabled: busy,
                     onclick: () => goTo(next, { from: app.view.from }),
                   },
@@ -59,7 +59,8 @@ export function statusBar(entry: Entry): Node | '' {
       problem(err);
     }
     draw();
-    box.querySelector('button')?.focus();
+    // Not on Set back to pending, where a second Enter would undo it.
+    (box.querySelector<HTMLElement>('.next-pending') || box.querySelector('button'))?.focus();
   }
   draw();
   return box;
@@ -106,7 +107,7 @@ export const statusFilter = {
     return h(
       'div',
       { class: 'status-filter' },
-      h('strong', { 'aria-hidden': 'true' }, 'Status'),
+      h('span', { 'aria-hidden': 'true' }, 'Status'),
       choice<'all' | Status>(
         'Status',
         [

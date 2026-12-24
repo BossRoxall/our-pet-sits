@@ -197,6 +197,8 @@ export interface Failure {
   name: string;
   why: string;
 }
+/** Why trashPhotos with keepShared left a photo. The window looks for it, to show the photo as shared. */
+export const SHARED_NOW = 'It is shared now, so it was left.';
 export interface FileInfo {
   size: number;
   w?: number;
@@ -319,6 +321,8 @@ export interface Api {
   compareFiles(folder: string): Promise<Comparison>;
   findPlaces(text: string): Promise<Place[]>;
   setUnsaved(unsaved: boolean): void;
+  /** How many photos are marked for removing, so that closing the window asks about them. */
+  setMarked(count: number): void;
   shareStart(): Promise<boolean>;
   sharePhoto(name: string, bytes: Uint8Array): Promise<void>;
   shareVideo(name: string, folder: string, sub: string, original: string): Promise<void>;

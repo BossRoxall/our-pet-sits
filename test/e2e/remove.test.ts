@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { F1, faults, openStory, type Running, start } from './app.ts';
+import { closing, F1, faults, openStory, type Running, start } from './app.ts';
 
 /** Little Marrow, with its second photo shared. */
 async function ready(t: TestContext, enter = true) {
@@ -165,11 +165,18 @@ test('removing photos: leaving with marks asks first', async (t) => {
   const views = page.getByRole('group', { name: 'How to show this story' }).getByRole('button');
   for (const b of await views.all()) assert.equal(await b.isDisabled(), true);
   await button('Settings').click();
-  await page.getByRole('group', { name: 'Open stories as' }).getByRole('button', { name: 'Side by side' }).click();
+  const side = page.getByRole('group', { name: 'Open stories as' }).getByRole('button', { name: 'Side by side' });
+  await side.click();
   await keep();
+  // Kept marked, so the choice stays as it was.
+  assert.equal(await side.getAttribute('aria-pressed'), 'false');
   await page.keyboard.press('Escape');
   await page.getByRole('dialog', { name: 'Settings' }).waitFor({ state: 'detached' });
   await says(r, 'Removing photos: 1 marked');
+  await button('Settings').click();
+  assert.equal(await side.getAttribute('aria-pressed'), 'false');
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Settings' }).waitFor({ state: 'detached' });
 
   // Escape and Done ask the same.
   await tiles(r).nth(3).focus();
@@ -192,6 +199,56 @@ test('removing photos: leaving with marks asks first', async (t) => {
   await page.getByRole('dialog', { name: LEAVE }).getByRole('button', { name: 'Leave' }).click();
   await page.locator('.photos-head.removing').waitFor({ state: 'detached' });
   await page.locator('.photos-head').getByRole('button', { name: 'Remove photos' }).waitFor();
+});
+
+const closeAsks = (n: number) => [
+  {
+    message: `Leave without removing the ${n === 1 ? '1 marked photo' : `${n} marked photos`}?`,
+    detail: 'Nothing has been removed. Only the marks are forgotten.',
+    buttons: ['Keep them marked', 'Leave'],
+  },
+];
+
+test('removing photos: closing the window with marks asks first', async (t) => {
+  const r = await ready(t);
+  const { page, button } = r;
+  assert.deepEqual(await closing(r), [], 'nothing marked, nothing to ask');
+  await tiles(r).nth(0).click();
+  await tiles(r).nth(2).click();
+  await tiles(r).nth(3).click();
+  await says(r, 'Removing photos: 3 marked');
+  assert.deepEqual(await closing(r), closeAsks(3));
+  await says(r, 'Removing photos: 3 marked');
+  await tiles(r).nth(3).click();
+  await says(r, 'Removing photos: 2 marked');
+  assert.deepEqual(await closing(r), closeAsks(2));
+
+  // Moved to the Trash: nothing is marked any more.
+  await button('Move 2 to the Trash').click();
+  await page
+    .getByRole('dialog', { name: 'Move 2 photos to the Trash?' })
+    .getByRole('button', { name: 'Move to the Trash' })
+    .click();
+  await page.locator('.note', { hasText: '2 photos moved to the Trash' }).waitFor();
+  await says(r, 'Removing photos: 0 marked');
+  assert.deepEqual(await closing(r), []);
+
+  // Done, and yes, leave. The first is the shared one now.
+  await tiles(r).nth(1).click();
+  assert.deepEqual(await closing(r), closeAsks(1));
+  await button(/^Done$/).click();
+  await page.getByRole('dialog', { name: LEAVE }).getByRole('button', { name: 'Leave' }).click();
+  await page.locator('.photos-head.removing').waitFor({ state: 'detached' });
+  assert.deepEqual(await closing(r), []);
+
+  // Gone to another page.
+  await removing(r);
+  await tiles(r).nth(1).click();
+  assert.deepEqual(await closing(r), closeAsks(1));
+  await page.getByRole('navigation').getByRole('button', { name: 'Timeline' }).click();
+  await page.getByRole('dialog', { name: LEAVE }).getByRole('button', { name: 'Leave' }).click();
+  await page.waitForSelector('main.timeline-page');
+  assert.deepEqual(await closing(r), []);
 });
 
 test('removing photos: every photo shared, nothing to mark', async (t) => {
@@ -246,5 +303,17 @@ test('removing photos: keyboard', async (t) => {
   await page.keyboard.press('Escape');
   await page.locator('.photos-head.removing').waitFor({ state: 'detached' });
   assert.equal(await page.locator('dialog[open]').count(), 0);
+  // The focus is back on the button that started it.
+  const focused = () => page.evaluate(() => document.activeElement?.textContent);
+  assert.equal(await focused(), 'Remove photos');
   assert.doesNotMatch(await list(), /Removing photos/);
+  // And the same from Done, and from Tags and pets.
+  await removing(r);
+  await page.locator('.photos-head.removing').getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('.photos-head.removing').waitFor({ state: 'detached' });
+  assert.equal(await focused(), 'Remove photos');
+  await page.locator('.photos-head').getByRole('button', { name: 'Tags and pets' }).click();
+  await page.locator('.photos-head.marking').getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('.photos-head.marking').waitFor({ state: 'detached' });
+  assert.equal(await focused(), 'Tags and pets');
 });

@@ -66,6 +66,8 @@ export interface Owner {
   trash(e: Entry, list: MediaItem[]): Promise<string[]>;
   /** What the Trash is called on this computer. */
   trashWord: string;
+  /** The page holds `count` photos marked for removing, or none. Closing the window asks about them. */
+  holding(on: boolean, count?: number): void;
   /** `next` goes to the next photo, and says whether there was one. */
   aboutPhoto(next: () => boolean, changed: (m: MediaItem) => void): About;
   /** On the Pets page: which are the same, above the list and on a pet's own page. */

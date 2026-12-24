@@ -70,7 +70,7 @@ On a sit's page a **Remove photos** button turns the photo grid into a removal m
 - Nothing changes a status except these buttons. Editing a done sit leaves it done, and doesn't report a clash with the status change.
 - On the Timeline each entry with a status carries a mark: a tick for done, a quieter mark for skipped, "To do" or nothing for pending.
 - The Timeline's Filters panel gets **Status: All / Pending / Done / Skipped**, with counts. Pending hides done and skipped entries. It combines with the other filters as they combine with each other.
-- The Timeline has **Go to the next pending sit**, with "14 of 52 still to do" beside it. It opens the earliest pending entry by date, and skipped entries are passed over. After Mark as done, the status bar offers the same button.
+- The Timeline has **Go to the next pending sit**, with "14 of 52 still to do" beside it. It opens the earliest pending entry by date, and skipped entries are passed over. After Mark as done or Skip for now, the status bar offers the same button, with the focus on it.
 - Status is for the family only. It never goes into a shared copy, the web site, an offline copy or the printed book. `src/shared/share-data.ts` lists what goes to friends field by field and must not gain it. The status bar, the filter and the next-pending button are owner-only.
 
 ## The builder's calls

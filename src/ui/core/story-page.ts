@@ -162,6 +162,8 @@ export function storyPage(main: HTMLElement): () => void {
   let releaseMode = () => {};
   /** Photos are marked for removing, and anything that redraws the page would forget them. */
   const holding = () => mode === 'remove' && marked.size > 0;
+  /** So that closing the window asks about them too. */
+  const tell = () => app.owner?.holding(holding(), marked.size);
   /** A shared photo can't be removed. */
   const markable = (m: MediaItem) => mode !== 'remove' || !m.selected;
   const videos = () => e.media.filter((m) => m.kind === 'video');
@@ -172,29 +174,36 @@ export function storyPage(main: HTMLElement): () => void {
     return it === 'videos' && (!v.length || v.length === e.media.length) ? 'all' : it;
   };
   const listed = () => ({ all: e.media, selected: chosen(e), videos: videos() })[now()];
-  const forget = async () =>
-    !holding() ||
-    (await ask(
-      `Leave without removing the ${plural(marked.size, 'marked photo')}?`,
-      ['Nothing has been removed. Only the marks are forgotten.'],
-      [
-        { text: 'Leave', value: 'yes' },
-        { text: 'Keep them marked', value: '', main: true },
-      ],
-    )) === 'yes';
+  const forget = async () => {
+    if (!holding()) return true;
+    const yes =
+      (await ask(
+        `Leave without removing the ${plural(marked.size, 'marked photo')}?`,
+        ['Nothing has been removed. Only the marks are forgotten.'],
+        [
+          { text: 'Leave', value: 'yes' },
+          { text: 'Keep them marked', value: '', main: true },
+        ],
+      )) === 'yes';
+    // Forgotten now, so closing the window doesn't ask a second time.
+    if (yes) app.owner?.holding(false, 0);
+    return yes;
+  };
   const done = async () => (await app.mayLeave()) && setMode(null);
-  /** Draws the photos again where they were, with the focus on Done or on the mode's button. */
-  function redraw() {
+  /** Draws the photos again where they were, with the focus on Done, or on the button of the mode that was `left`. */
+  function redraw(left: typeof mode = null) {
     const page = photos.closest('.scroller');
     const at = page?.scrollTop || 0;
     drawPhotos();
     if (page) page.scrollTop = at;
-    photos.querySelector<HTMLElement>('.marks')?.focus({ preventScroll: true });
+    photos.querySelector<HTMLElement>(left ? `.to-${left}` : '.marks')?.focus({ preventScroll: true });
   }
   function setMode(next: typeof mode) {
+    const left = mode;
     mode = next;
     marked.clear();
     lastMarked = null;
+    tell();
     releaseMode();
     releaseMode = () => {};
     if (next === 'remove') {
@@ -211,7 +220,7 @@ export function storyPage(main: HTMLElement): () => void {
         { keys: ['Escape'], says: 'Done', run: done },
       ]);
     }
-    redraw();
+    redraw(next ? null : left);
   }
   function drawPhotos() {
     if (!e.media.length && mode) return setMode(null);
@@ -267,7 +276,9 @@ export function storyPage(main: HTMLElement): () => void {
       tile?.querySelector('img')?.setAttribute('alt', altText(e, m));
       if (mode) return;
       tile?.classList.toggle('shared', m.selected);
-      tile?.querySelector('.tick')?.replaceWith(app.owner!.selectButton(e, m, () => refresh(m)));
+      // One that was just pressed has drawn itself, and keeps the keyboard.
+      const tick = tile?.querySelector('.tick');
+      if (tick !== document.activeElement) tick?.replaceWith(app.owner!.selectButton(e, m, () => refresh(m)));
       // In the Shared list a photo fades rather than vanishing, so nothing jumps
       // and a mistaken press can be taken back.
       tile?.classList.toggle('gone', now() === 'selected' && !m.selected);
@@ -349,6 +360,7 @@ export function storyPage(main: HTMLElement): () => void {
         tile.querySelector('.open')?.setAttribute('aria-pressed', String(marked.has(m)));
       }
       lockViews(holding());
+      tell();
       together?.draw();
     };
     function mark(m: MediaItem, run: boolean) {
@@ -435,8 +447,8 @@ export function storyPage(main: HTMLElement): () => void {
           h(
             'div',
             { class: 'row-tools' },
-            h('button', { class: 'btn small marks', onclick: () => setMode('tags') }, 'Tags and pets'),
-            h('button', { class: 'btn small', onclick: () => setMode('remove') }, 'Remove photos'),
+            h('button', { class: 'btn small to-tags', onclick: () => setMode('tags') }, 'Tags and pets'),
+            h('button', { class: 'btn small to-remove', onclick: () => setMode('remove') }, 'Remove photos'),
             write,
             app.owner.photoTools(e),
           ),
@@ -470,6 +482,7 @@ export function storyPage(main: HTMLElement): () => void {
     releaseMode();
     // Not a question left behind for a page that has no photos drawn.
     app.mayLeave = nothingToAsk;
+    app.owner?.holding(false);
     leaveStrip();
   };
 }

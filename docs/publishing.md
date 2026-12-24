@@ -1,6 +1,6 @@
 # Publishing
 
-The Publish button puts a view-only copy of the stories and selected photos at one web address. Friends open the link, type a shared password once, and can look but change nothing. The site runs on Cloudflare, in an account that belongs to whoever sets it up.
+The Publish button puts a view-only copy of the stories and shared photos at one web address. Friends open the link, type a shared password once, and can look but change nothing. The site runs on Cloudflare, in an account that belongs to whoever sets it up.
 
 The setup below is done once, by someone comfortable with a terminal. After that, publishing happens in the app and nobody needs to see Cloudflare again.
 
@@ -35,7 +35,7 @@ These never leave the Mac:
 
 - words in a story marked "Just for us", and entries marked to be kept out
 - folders that aren't in `timeline.csv`, because the row is what says whether an entry is private
-- photos that aren't selected
+- photos that aren't shared
 - owners' names from the list, though a name written in a story stays in it
 - the place, camera and other details stored inside photos and videos, including the separate location track that action cameras and drones record
 - by default, any sit that hasn't ended yet, so nobody can tell when the house is empty

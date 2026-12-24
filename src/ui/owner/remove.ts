@@ -1,13 +1,10 @@
 // Removing photos from an entry, from the Remove photos mode on its page.
-import type { MediaItem, OwnedEntry } from '../../shared/types.ts';
+import { type MediaItem, type OwnedEntry, SHARED_NOW } from '../../shared/types.ts';
 import { h, note, problem } from '../core/dom.ts';
 import { ask } from '../core/overlay.ts';
 import { plural } from '../core/words.ts';
 import { api, remember, trashWord } from './owner.ts';
 import { isAway } from './photos-library.ts';
-
-/** As trashAll in src/main/save.ts says it. */
-const SHARED = 'It is shared now, so it was left.';
 
 /** Asks once, then moves them to the Trash. Those only in Photos only leave the entry. Answers with the names that went. */
 export async function trashPhotos(e: OwnedEntry, list: MediaItem[]): Promise<string[]> {
@@ -40,7 +37,7 @@ export async function trashPhotos(e: OwnedEntry, list: MediaItem[]): Promise<str
     e.media = e.media.filter((m) => !r.done.includes(m.name));
     // One shared since it was marked is shown as shared now.
     for (const f of r.failed) {
-      const m = f.why === SHARED && list.find((x) => x.name === f.name);
+      const m = f.why === SHARED_NOW && list.find((x) => x.name === f.name);
       if (m) m.selected = true;
     }
     remember();

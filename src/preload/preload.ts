@@ -55,6 +55,7 @@ const api: Api = {
   compareFiles: call('compare-files'),
   findPlaces: call('find-places'),
   setUnsaved: (unsaved) => ipcRenderer.send('unsaved', unsaved),
+  setMarked: (count) => ipcRenderer.send('marked', count),
   shareStart: call('share-start'),
   sharePhoto: call('share-photo'),
   shareVideo: call('share-video'),

@@ -314,6 +314,11 @@ export async function readLibrary(root: string): Promise<Read | null> {
   return { library, entries, pets, problems };
 }
 
+const stillLinked = async (dir: string, name: string) => {
+  const l = (await readLinks(dir)).get(name);
+  return !!l && !l.out;
+};
+
 /** Resolve a folder in the timeline, refusing anything that would leave it. */
 export function entryDir({ timeline }: Library, folder: string): string {
   if (!parseFolder(folder) || folder !== path.basename(folder) || folder.includes('\\'))
@@ -327,21 +332,27 @@ export function mediaPath(library: Library, folder: string, sub: string, name: s
   return path.join(dir, sub, name);
 }
 
-/** `fetched` gets a photo that has no file here. */
+/** `fetched` is a copy, from Photos, of a photo that has no file here. */
 export async function setSelected(
   library: Library,
   folder: string,
   name: string,
   on: boolean,
-  fetched?: () => Promise<string>,
+  fetched?: string,
 ): Promise<void> {
   const original = mediaPath(library, folder, ALL, name);
   const chosen = mediaPath(library, folder, SELECTED, name);
   if (on) {
     if (await exists(chosen)) return;
+    const here = await exists(original);
+    // Fetched before its turn came, so it may have been taken out of the entry meanwhile.
+    if (!here && !(fetched && (await stillLinked(entryDir(library, folder), name))))
+      throw new Error(
+        'It moved, or was taken out of this entry, before it could be shared. Press Share again if it should be.',
+      );
     await fsp.mkdir(path.dirname(chosen), { recursive: true });
     // FICLONE: where the disk allows it, the copy shares its storage with the original.
-    const from = fetched && !(await exists(original)) ? await fetched() : original;
+    const from = here ? original : fetched!;
     // Under another name until all of it is there: a copy from the cache may be on another disk.
     const making = path.join(path.dirname(chosen), `.${name}.${process.pid}.tmp`);
     try {

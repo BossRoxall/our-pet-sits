@@ -610,6 +610,15 @@ test("share wording and the Edit page's Share button", async (t) => {
   await page.getByText('Shared (1)').waitFor();
   assert.equal(await first.locator('.tick').textContent(), 'Shared');
   assert.ok(await first.evaluate((x) => x.classList.contains('shared')));
+  // Pressed from the keyboard, the button keeps the focus.
+  await second.locator('.tick').focus();
+  await page.keyboard.press('Space');
+  await page.getByText('Shared (2)').waitFor();
+  assert.equal(await second.locator('.tick').textContent(), 'Shared');
+  assert.ok(await second.locator('.tick').evaluate((x) => x === document.activeElement));
+  await page.keyboard.press('Space');
+  await page.getByText('Shared (1)').waitFor();
+  assert.ok(await second.locator('.tick').evaluate((x) => x === document.activeElement));
   await page
     .locator('.seg-ctl')
     .getByRole('button', { name: /^Shared/ })
