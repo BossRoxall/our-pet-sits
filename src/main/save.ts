@@ -426,3 +426,5 @@ export const saveEntry = oneAtATime(saveOne);
 export const removeEntry = oneAtATime(removeOne);
 export const addPhotos = oneAtATime(addAll);
 export const trashPhotos = oneAtATime(trashAll);
+// In the same queue, or a removal could finish while a share is still fetching and the photo would come back.
+export const setSelected = oneAtATime(L.setSelected);

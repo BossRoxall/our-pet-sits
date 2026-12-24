@@ -520,8 +520,10 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     captions.clear();
     for (const m of e?.media || []) captions.set(m, captionBox(typed.get(m) ?? m.caption ?? '', m.name));
     old.replaceChildren(
-      ...(e?.media || []).map((m) =>
-        h(
+      ...(e?.media || []).map((m) => {
+        // Only this tile changes, so focus stays on the button and other shares keep going.
+        const share = selectButton(e!, m, () => tile.classList.toggle('shared', m.selected));
+        const tile = h(
           'div',
           { class: `tile${m.selected ? ' shared' : ''}` },
           h(
@@ -547,10 +549,11 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
               },
             }),
           ),
-          selectButton(e!, m, drawOld),
+          share,
           captions.get(m),
-        ),
-      ),
+        );
+        return tile;
+      }),
     );
     drawPhotos();
   }
@@ -693,6 +696,8 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     }
     saving = true;
     saveButton.disabled = true;
+    // Share, the bin boxes and captions were read or aimed at the folder as it was.
+    old.inert = true;
     saveButton.textContent = 'Saving';
     try {
       const change = changes();
@@ -773,6 +778,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     } finally {
       saving = false;
       saveButton.disabled = false;
+      old.inert = false;
       saveButton.textContent = 'Save';
     }
   }

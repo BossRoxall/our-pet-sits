@@ -390,7 +390,7 @@ ipcMain.handle('light-make', async () => {
 });
 ipcMain.handle('photo-trouble', (_e, folder: string, name: string) => fromPhotos.why(folder, name));
 ipcMain.handle('set-selected', (_e, folder: string, name: string, on: boolean) =>
-  L.setSelected(lib(), folder, name, on, () => fromPhotos.original(lib(), folder, name)),
+  save.setSelected(lib(), folder, name, on, () => fromPhotos.original(lib(), folder, name)),
 );
 ipcMain.handle('save-thumb', async (_e, folder: string, sub: string, name: string, bytes: Uint8Array) => {
   const out = await cached('thumbs', L.mediaPath(lib(), folder, sub, name));

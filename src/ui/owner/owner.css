@@ -9,11 +9,19 @@
   background: var(--sheet);
   color: var(--ink);
   border: 1.5px solid var(--edge);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .tick:hover {
   border-color: var(--accent);
 }
 .tick[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.tick.share[aria-pressed="true"] {
   background: var(--shared);
   border-color: var(--shared);
   color: var(--on-shared);
@@ -36,7 +44,7 @@
   min-height: var(--control);
   border-radius: 6px;
 }
-.viewer .tick[aria-pressed="true"] {
+.viewer .tick.share[aria-pressed="true"] {
   background: var(--shared);
   color: var(--on-shared);
 }

@@ -628,14 +628,14 @@ test("share wording and the Edit page's Share button", async (t) => {
   await b.locator('.tick').click();
   await b.getByRole('button', { name: 'Shared' }).waitFor();
   assert.ok(await b.evaluate((x) => x.classList.contains('shared')));
+  // Only this tile changed: the button is still there and still has the keyboard.
+  assert.ok(await b.locator('.tick').evaluate((x) => x === document.activeElement));
   // Pressing Share is not pressing Save: still on the form, nothing submitted.
   assert.equal(await page.locator('main.story-page').count(), 0);
   assert.equal(await page.locator('form.entry-form').count(), 1);
   await button('Cancel').click();
-  await button('Leave without saving')
-    .click({ timeout: 700 })
-    .catch(() => {});
   await page.waitForSelector('main.story-page');
+  assert.equal(await page.getByText('Leave without saving?').count(), 0);
   await page.getByText('Shared (2)').waitFor();
   assert.ok(await second.evaluate((x) => x.classList.contains('shared')));
   assert.equal(await second.locator('.tick').textContent(), 'Shared');

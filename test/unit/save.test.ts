@@ -6,8 +6,9 @@ import { parse, serialize } from '../../src/main/csv.ts';
 import { takenAt } from '../../src/main/facts.ts';
 import { readLibrary } from '../../src/main/library.ts';
 import { writeSafely } from '../../src/main/safely.ts';
-import { addPhotos, compareFiles, removeEntry, saveEntry, trashPhotos } from '../../src/main/save.ts';
+import { addPhotos, compareFiles, removeEntry, saveEntry, setSelected, trashPhotos } from '../../src/main/save.ts';
 import type { OwnedEntry, SaveResult } from '../../src/shared/types.ts';
+import { tempDir } from '../tmp.ts';
 import { CSV, F1, F2, makeFamily } from './family.ts';
 
 const entriesOf = async (root: string) => (await readLibrary(root))!.entries;
@@ -282,6 +283,34 @@ test('removing a duplicate goes through the Trash and hands its selection to the
   assert.deepEqual(r, { done: ['copy.jpg'], failed: [] });
   assert.deepEqual(trashed, [path.join(all, 'copy.jpg'), path.join(sel, 'copy.jpg')]);
   assert.deepEqual(fs.readdirSync(sel), ['2030-02-02 10.58.21 A.JPG']);
+});
+
+test('a removal started while a share is fetching waits, and takes the shared copy too', async (t) => {
+  const f = makeFamily(t);
+  const sel = path.join(f.dir, 'Selected images');
+  const name = 'Photos only.jpg';
+  const cached = path.join(tempDir(t, 'fetched-'), name);
+  fs.writeFileSync(cached, 'big');
+  let release!: () => void;
+  const slow = new Promise<void>((r) => {
+    release = r;
+  });
+  const sharing = setSelected(f.library, F1, name, true, async () => {
+    await slow;
+    return cached;
+  });
+  const trashed: string[] = [];
+  const removing = trashPhotos(f.library, F1, [name], async (p) => {
+    trashed.push(p);
+    fs.rmSync(p);
+  });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(trashed, []);
+  release();
+  await sharing;
+  assert.deepEqual(await removing, { done: [name], failed: [] });
+  assert.deepEqual(trashed, [path.join(sel, name)]);
+  assert.deepEqual(fs.readdirSync(sel), []);
 });
 
 test('two writes of one file at the same moment both finish', async (t) => {
