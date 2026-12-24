@@ -196,6 +196,13 @@ test('a light folder is made, connected, and given more photos', async (t) => {
   const links = () => JSON.parse(fs.readFileSync(file, 'utf8')).photos;
   await button('Settings').click();
   await page.getByRole('heading', { name: 'Photos', exact: true }).waitFor();
+  // A light folder is told what to keep, and isn't offered a light folder of its own.
+  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
+  await page.getByRole('heading', { name: 'Moving to a new Mac', exact: true }).waitFor();
+  await page.getByText('This is a light folder.').waitFor();
+  assert.equal(await page.getByText('Keep the full folder until the new Mac shows the full photos.').count(), 1);
+  assert.equal(await page.getByText('This folder is in iCloud Drive. Move it').count(), 0);
+  assert.equal(await button('Make a light folder').isVisible(), false);
   await button('Connect to Photos').click();
   await page.getByText('Allow Full Access').waitFor();
   await shot(page, 'connect-1');
@@ -341,6 +348,10 @@ test('a folder in iCloud Drive opens when its files are here, and the app says w
   assert.deepEqual(await faults(page), []);
   await says.getByRole('button', { name: 'Not now' }).click();
   await button('Settings').click();
+  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
+  await page.getByRole('heading', { name: 'Moving to a new Mac', exact: true }).waitFor();
+  await page.getByText('This folder is in iCloud Drive. Move it to your home folder before copying it').waitFor();
+  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
   await button('About iCloud Drive').click();
   await says.getByRole('button', { name: 'Leave it there' }).click();
   await page.keyboard.press('Escape');

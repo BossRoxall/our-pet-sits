@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { manifest, old } from '../../scripts/lib/release.ts';
-import { findRoot, missingDrive } from '../../src/main/library.ts';
+import { findRoot, missingDrive, onOtherDrive } from '../../src/main/library.ts';
 import { type Feed, feedFor, newer, newest, nextState } from '../../src/shared/updates.ts';
 import { tempDir } from '../tmp.ts';
 import { makeFamily } from './family.ts';
@@ -74,4 +74,20 @@ test('the PetSits folder is found from what someone is likely to pick', (t) => {
   assert.equal(findRoot(drive), path.join(drive, 'OurPetSits'));
   assert.equal(missingDrive('/Volumes/No such drive 4711/PetSits'), 'No such drive 4711');
   assert.equal(missingDrive(f.root), undefined);
+});
+
+test('a folder is on another drive only where its links lead there', () => {
+  const links: Record<string, string> = {
+    '/Users/ann/PetSits': '/Volumes/Photos drive/PetSits',
+    '/Volumes/Macintosh HD/Users/ann/PetSits': '/Users/ann/PetSits',
+  };
+  const real = (p: string) => links[p] ?? p;
+  assert.equal(onOtherDrive('/Users/ann/PetSits', real), true, 'a home folder that points at a drive');
+  assert.equal(onOtherDrive('/Volumes/Macintosh HD/Users/ann/PetSits', real), false, 'the Mac’s own disk');
+  assert.equal(onOtherDrive('/Volumes/Photos drive/PetSits', real), true);
+  assert.equal(onOtherDrive('/Users/bob/PetSits', real), false);
+  const gone = () => {
+    throw new Error('ENOENT');
+  };
+  assert.equal(onOtherDrive('/Volumes/Unplugged/PetSits', gone), true, 'a drive that isn’t connected');
 });

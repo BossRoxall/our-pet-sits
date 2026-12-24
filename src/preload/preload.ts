@@ -15,6 +15,7 @@ const api: Api = {
   chooseFolder: call('choose-folder'),
   inCloud: call('in-cloud'),
   letCloud: call('let-cloud'),
+  onOtherDrive: call('on-other-drive'),
   showRoot: call('show-root'),
   versionSince: call('version-since'),
   getPrefs: call('get-prefs'),

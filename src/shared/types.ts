@@ -264,6 +264,8 @@ export interface Api {
   inCloud(): Promise<boolean>;
   /** It may stay there, so don't bring it up again. */
   letCloud(): Promise<void>;
+  /** Whether the folder is on another drive, not on this Mac. */
+  onOtherDrive(): Promise<boolean>;
   /** Shows the whole folder in Finder. */
   showRoot(): Promise<void>;
   /** The day this version was first opened on this computer, as 2030-02-01. */

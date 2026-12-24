@@ -305,3 +305,64 @@ test('cancelling the connection step checks again', async (t) => {
   await reads(says, AWAY);
   assert.equal(await f.asked(), before + 1);
 });
+
+// ---------- moving to a new Mac ----------
+const MOVING = {
+  migration:
+    'If you use Apple’s Migration Assistant, the PetSits folder and your photos come across with everything else, and there is nothing to do here.',
+  drive:
+    'This PetSits folder is on another drive, not on this Mac. Migration Assistant doesn’t bring it across. Plug the drive into the new Mac, or copy the folder from it.',
+  scratch:
+    'Setting up the new Mac from scratch? Copy the PetSits folder to its home folder, then open Our Pet Sits. If it asks where the folder is, choose it.',
+  light: 'This is a light folder.',
+  cloud: 'This folder is in iCloud Drive. Move it to your home folder before copying it',
+};
+
+/** Settings, opened afresh with Advanced open, once the note on moving has been drawn. */
+async function moving({ page }: Running) {
+  const open = page.locator('dialog.settings');
+  if (await open.count()) {
+    await page.keyboard.press('Escape');
+    await open.waitFor({ state: 'detached' });
+  }
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
+  await page.getByRole('heading', { name: 'Moving to a new Mac', exact: true }).waitFor();
+  const note = open.locator('.setting', { has: page.getByRole('heading', { name: 'Moving to a new Mac' }) });
+  return { note, has: (text: string) => note.getByText(text, { exact: false }).count() };
+}
+
+test('moving to a new mac: the note, its button, and what changes it', async (t) => {
+  const r = await start(t);
+  await r.app.evaluate(({ shell }) => {
+    const g = globalThis as unknown as { shown: string[] };
+    g.shown = [];
+    shell.showItemInFolder = (p) => {
+      g.shown.push(p);
+    };
+  });
+  let m = await moving(r);
+  assert.equal(await m.has(MOVING.migration), 1);
+  assert.equal(await m.has(MOVING.scratch), 1);
+  assert.equal(await m.has(MOVING.drive), 0);
+  assert.equal(await m.has(MOVING.light), 0);
+  assert.equal(await m.has(MOVING.cloud), 0);
+  assert.equal(await m.note.locator('.hint').first().isVisible(), true);
+  await m.note.getByRole('button', { name: 'Show the PetSits folder', exact: true }).click();
+  const shown = await r.app.evaluate(() => (globalThis as unknown as { shown: string[] }).shown);
+  assert.deepEqual(shown, [r.family.root]);
+
+  await r.app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('on-other-drive');
+    ipcMain.handle('on-other-drive', () => true);
+    ipcMain.removeHandler('in-cloud');
+    ipcMain.handle('in-cloud', () => true);
+  });
+  m = await moving(r);
+  assert.equal(await m.has(MOVING.drive), 1);
+  assert.equal(await m.has(MOVING.migration), 0);
+  assert.equal(await m.has(MOVING.scratch), 1);
+  assert.equal(await m.has(MOVING.cloud), 1);
+  assert.equal(await m.has(MOVING.light), 0);
+  assert.deepEqual(await faults(r.page), []);
+});
