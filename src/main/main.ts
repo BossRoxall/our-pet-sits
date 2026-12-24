@@ -472,12 +472,12 @@ ipcMain.handle('book-photo', (_e, id: string, bytes: Uint8Array) => book.addPhot
 ipcMain.handle('book-pages', (_e, html: string[], size: { w: number; h: number }) => book.addPages(html, size));
 ipcMain.handle('book-finish', async (_e, title: string, chapters: { title: string; page: number }[]) => {
   const file = await book.finish(title, chapters);
-  win?.webContents.setBackgroundThrottling(true);
+  win?.webContents.setBackgroundThrottling(!HIDDEN);
   if (!process.env.PETSITS_BOOK_TO) shell.showItemInFolder(file);
 });
 ipcMain.handle('book-cancel', async () => {
   await book.cancel();
-  win?.webContents.setBackgroundThrottling(true);
+  win?.webContents.setBackgroundThrottling(!HIDDEN);
 });
 
 const online = {

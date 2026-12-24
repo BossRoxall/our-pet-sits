@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { openStory, start } from './app.ts';
 
 test('keys work as soon as something is opened with the mouse', async (t) => {
-  if (!process.env.PETSITS_FOCUS_TESTS) return t.skip('it takes the screen: run it with PETSITS_FOCUS_TESTS=1');
+  if (process.env.PETSITS_FOCUS_TESTS !== '1') return t.skip('it takes the screen: run it with PETSITS_FOCUS_TESTS=1');
   const r = await start(t, { PETSITS_HIDDEN: '' });
   const { app, page, button } = r;
   const listening = () =>

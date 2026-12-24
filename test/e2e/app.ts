@@ -13,14 +13,16 @@ import { F1, makeFamily } from '../unit/family.ts';
 const project = path.join(import.meta.dirname, '..', '..');
 export const FIXTURES = path.join(project, 'test', 'fixtures');
 const require = createRequire(import.meta.url);
-/** On a Mac, a copy of Electron that never has a Dock icon. Made once for each version, as a clone, so it costs no space. */
+/** On a Mac, a copy of Electron that never has a Dock icon. Made once for each version and kind of chip, as a clone, so it costs no space. */
 function dockless() {
   const electron = require('electron') as unknown as string;
   if (process.platform !== 'darwin') return electron;
   const bundle = path.resolve(electron, '..', '..', '..');
   const { version } = require('electron/package.json') as { version: string };
-  const dir = path.join(os.tmpdir(), `pets-electron-${version}`);
-  if (!fs.existsSync(dir)) {
+  const dir = path.join(os.tmpdir(), `pets-electron-${version}-${process.arch}`);
+  const copy = path.join(dir, 'Electron.app', path.relative(bundle, electron));
+  if (!fs.existsSync(copy)) {
+    fs.rmSync(dir, { recursive: true, force: true }); // what is left of one that was partly deleted
     const making = `${dir}.${process.pid}`;
     fs.mkdirSync(making);
     execFileSync('cp', ['-cR', bundle, making]);
@@ -32,7 +34,7 @@ function dockless() {
       fs.rmSync(making, { recursive: true, force: true }); // another test made it first
     }
   }
-  return path.join(dir, 'Electron.app', path.relative(bundle, electron));
+  return copy;
 }
 /** Set PETSITS_APP to a packaged app's program file to test that instead. */
 const packaged = process.env.PETSITS_APP;
