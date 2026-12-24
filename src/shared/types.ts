@@ -296,7 +296,13 @@ export interface Api {
   undoDelete(): Promise<boolean>;
   /** `names` has what each file is called now, or null for one that failed. */
   addPhotos(folder: string, files: File[]): Promise<{ added: string[]; failed: Failure[]; names: (string | null)[] }>;
-  trashPhotos(folder: string, names: string[], keeper?: string): Promise<{ done: string[]; failed: Failure[] }>;
+  /** `keeper` takes over a shared copy. With `keepShared`, a photo that is shared is left where it is. */
+  trashPhotos(
+    folder: string,
+    names: string[],
+    keeper?: string,
+    keepShared?: boolean,
+  ): Promise<{ done: string[]; failed: Failure[] }>;
   changePhotos(folder: string, names: string[], change: PhotoChange): Promise<DetailsResult>;
   /** Renames a tag everywhere, joining it to one that is already called that. Null takes it off every photo. */
   changeTag(tag: string, to: string | null): Promise<number>;

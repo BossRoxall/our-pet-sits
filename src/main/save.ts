@@ -314,13 +314,17 @@ async function addAll(library: Library, folder: string, files: string[]) {
   return { added, failed, names };
 }
 
-/** Moves photos, with any selected copy, to the Trash. `keeper` takes over a selection. */
+/**
+ * Moves photos, with any selected copy, to the Trash. `keeper` takes over a selection.
+ * With `keepShared`, one that has a selected copy is left alone instead.
+ */
 async function trashAll(
   library: Library,
   folder: string,
   names: string[],
   trash: (file: string) => Promise<void>,
   keeper?: string,
+  keepShared?: boolean,
 ) {
   const done: string[] = [],
     failed: Failure[] = [];
@@ -333,6 +337,8 @@ async function trashAll(
       const all = L.mediaPath(library, folder, L.ALL, name);
       const chosen = L.mediaPath(library, folder, L.SELECTED, name);
       const isChosen = await L.exists(chosen);
+      // It may have been shared since it was marked.
+      if (keepShared && isChosen) throw new Error('It is shared now, so it was left.');
       if (keeper && isChosen) await L.setSelected(library, folder, keeper, true);
       if (keeper) await D.joinPhotos(library, folder, keeper, name);
       if (await L.exists(all)) await trash(all);

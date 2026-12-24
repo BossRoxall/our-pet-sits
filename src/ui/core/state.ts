@@ -45,6 +45,10 @@ export interface Owner {
   /** Pets and tags for the photos in `list`, which may change. */
   labels(e: () => Entry, list: () => MediaItem[], changed: (list: MediaItem[]) => void, everywhere?: boolean): Labels;
   selectButton(e: Entry, m: MediaItem, changed: () => void): HTMLButtonElement;
+  /** Asks, then moves the photos to the Trash. Answers with the names of those that went. */
+  trash(e: Entry, list: MediaItem[]): Promise<string[]>;
+  /** What the Trash is called on this computer. */
+  trashWord: string;
   /** `next` goes to the next photo, and says whether there was one. */
   aboutPhoto(next: () => boolean, changed: (m: MediaItem) => void): About;
   /** On the Pets page: which are the same, above the list and on a pet's own page. */

@@ -49,7 +49,7 @@ There are two kinds, both made in `src/ui/core/overlay.ts`. Nothing else may ope
 
 ### Photos
 
-- Selecting is one click and never opens anything. Tags and pets for many photos at once are behind their own button, which turns the grid to marking until Done.
+- Sharing is one click and never opens anything. Removing many photos is its own mode, with a red bar, until Done; shared photos can't be removed in it. Tags and pets for many photos at once are behind their own button, which turns the grid to marking until Done.
 - Captions, tags and pets are never asked for. A photo without them looks finished.
 - A caption is saved with Enter, which also goes to the next photo. It is what a screen reader says for the photo.
 - A photo is shown whole wherever it is the thing being looked at, and always in the book.

@@ -99,9 +99,9 @@ test('photos kept in Photos: seen, opened, shared and taken out, with clear word
   assert.deepEqual([...new Set(asked)].sort(), ['here', 'original', 'small']);
 
   // Taking one out of the entry leaves Photos alone, and it stays out.
-  await button('Edit').first().click();
-  await page.getByRole('checkbox', { name: 'Remove 2030-02-03 11.00.00 IMG_0101.HEIC' }).check();
-  await button('Take 1 photo out').click();
+  await page.locator('.photos-head').getByRole('button', { name: 'Remove photos' }).click();
+  await tile('IMG_0101').locator('.open').click();
+  await button('Take 1 out').click();
   const ask = page.getByRole('dialog', { name: 'Take 1 photo out of this entry?' });
   await ask.getByText('nothing changes there').waitFor();
   await ask.getByRole('button', { name: 'Take out' }).click();

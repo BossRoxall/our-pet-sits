@@ -408,8 +408,8 @@ ipcMain.handle('save-entry', async (_e, request: SaveRequest) => {
   return save.saveEntry(lib(), request);
 });
 ipcMain.handle('add-photos', (_e, folder: string, files: string[]) => save.addPhotos(lib(), folder, files));
-ipcMain.handle('trash-photos', (_e, folder: string, names: string[], keeper?: string) =>
-  save.trashPhotos(lib(), folder, names, (f) => shell.trashItem(f), keeper),
+ipcMain.handle('trash-photos', (_e, folder: string, names: string[], keeper?: string, keepShared?: boolean) =>
+  save.trashPhotos(lib(), folder, names, (f) => shell.trashItem(f), keeper, keepShared === true),
 );
 ipcMain.handle('change-photos', (_e, folder: string, names: string[], change: PhotoChange) =>
   details.changePhotos(lib(), folder, names, change),

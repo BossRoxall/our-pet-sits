@@ -12,6 +12,7 @@ import { photosSettings, startPhotos } from './photos-dialogs.ts';
 import { isAway, whyAway } from './photos-library.ts';
 import { publishDialog, startPublishing } from './publish/dialog.ts';
 import { publishButton, recount } from './publish/since.ts';
+import { trashPhotos } from './remove.ts';
 import { notThisPet, petTools, pictureButton, sameQuestion } from './same-pets.ts';
 import { makeThumb } from './thumbs.ts';
 import { startUpdates, updateDialog } from './update.ts';
@@ -148,6 +149,8 @@ export function startOwner() {
         ? [h('button', { class: 'btn small', onclick: () => duplicatesDialog(own(e)) }, 'Find duplicates')]
         : [],
     selectButton,
+    trash: (e, list) => trashPhotos(own(e), list),
+    trashWord,
     aboutPhoto,
     labels,
     sameQuestion,
@@ -179,9 +182,10 @@ export function startOwner() {
     whyAway,
   };
   // Pick up stories saved in another program and photos moved by hand. Never
-  // while something is open that a redraw would throw away.
+  // while something is open that a redraw would throw away, such as photos marked for removing.
   api.onFocus(() => {
-    if (!document.querySelector('dialog[open], .panel') && app.view.page !== 'form') reload().catch(problem);
+    if (!document.querySelector('dialog[open], .panel, .tile.marked-remove') && app.view.page !== 'form')
+      reload().catch(problem);
   });
   api.onProblem((text) => note(text));
   startPhotos();

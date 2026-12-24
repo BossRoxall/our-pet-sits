@@ -31,6 +31,8 @@ const TEXT: [keyof Tokens, keyof Tokens][] = [
   ['onShared', 'shared'],
   ['onRemove', 'remove'],
   ['ink', 'removeWash'],
+  // The hint in the Remove photos bar.
+  ['soft', 'removeWash'],
 ];
 const SHAPES: [keyof Tokens, keyof Tokens][] = [
   ['edge', 'sheet'],
@@ -45,6 +47,9 @@ const SHAPES: [keyof Tokens, keyof Tokens][] = [
   ['shared', 'paper'],
   ['remove', 'removeWash'],
   ['remove', 'paper'],
+  // The Remove photos bar: its buttons' edges and the focus outline on it.
+  ['ink', 'removeWash'],
+  ['focus', 'removeWash'],
 ];
 
 // The viewer's background is fixed (src/ui/core/style.css), whatever the theme.

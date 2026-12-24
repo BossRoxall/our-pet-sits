@@ -32,7 +32,6 @@ import { send } from './change.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { accept, api, own, selectButton, trashWord } from './owner.ts';
 import { suggestDialog } from './photos-dialogs.ts';
-import { isAway } from './photos-library.ts';
 import { storyEditor } from './story-editor.ts';
 import { shrinkBlob } from './thumbs.ts';
 
@@ -347,8 +346,6 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
   });
   const fresh = h('div', { class: 'grid' });
   const old = h('div', { class: 'grid' });
-  const marked = new Set<MediaItem>();
-  const trash = h('button', { type: 'button', class: 'btn danger', onclick: removeMarked });
   const oldHead = h('div', { class: 'photos-head flat' });
   // ---------- photos that are in Photos ----------
   const find = h('button', { type: 'button', class: 'btn', onclick: look }, 'Check for photos');
@@ -504,15 +501,10 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     const fresh = adding.length + picks.length;
     freshHead.textContent = fresh ? `${plural(fresh, 'new one')}, added when you press Save` : '';
     const n = e?.media.length || 0;
-    trash.hidden = !marked.size;
-    trash.textContent = [...marked].every(isAway)
-      ? `Take ${plural(marked.size, 'photo')} out`
-      : `Move ${plural(marked.size, 'photo')} to the ${trashWord}`;
     oldHead.hidden = !n;
     oldHead.replaceChildren(
       h('h3', {}, `${plural(n, 'photo or video', 'photos and videos')} already here`),
-      h('span', { class: 'hint' }, 'Tick any you want to remove. Enter goes from one caption to the next.'),
-      trash,
+      h('span', { class: 'hint' }, 'Enter goes from one caption to the next.'),
     );
   }
   function drawOld() {
@@ -536,19 +528,6 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
             },
             photo(e!, m),
           ),
-          h(
-            'label',
-            { class: 'bin' },
-            h('input', {
-              type: 'checkbox',
-              'aria-label': `Remove ${m.name}`,
-              checked: marked.has(m),
-              onchange: (ev: Event) => {
-                (ev.target as HTMLInputElement).checked ? marked.add(m) : marked.delete(m);
-                drawPhotos();
-              },
-            }),
-          ),
           share,
           captions.get(m),
         );
@@ -556,43 +535,6 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       }),
     );
     drawPhotos();
-  }
-  async function removeMarked() {
-    if (!e?.folder) return;
-    const names = [...marked].map((m) => m.name);
-    const away = [...marked].filter(isAway);
-    const all = away.length === names.length;
-    const go = await ask(
-      all
-        ? `Take ${plural(names.length, 'photo')} out of this entry?`
-        : `Move ${plural(names.length, 'photo')} to the ${trashWord}?`,
-      [
-        h(
-          'ul',
-          { class: 'names' },
-          names.map((n) => h('li', {}, n)),
-        ),
-        !all && `You can get them back from the ${trashWord}. This happens now, before you press Save.`,
-        away.length > 0 &&
-          `${all ? 'They are' : `${plural(away.length, 'photo')} of these ${away.length === 1 ? 'is' : 'are'}`} only in Photos, and nothing changes there. ${all ? 'They only leave this entry.' : 'Those only leave this entry.'}`,
-      ],
-      [
-        { text: 'Cancel', value: '' },
-        { text: all ? 'Take out' : `Move to the ${trashWord}`, value: 'yes', main: true, danger: true },
-      ],
-    );
-    if (go !== 'yes') return;
-    try {
-      const r = await api.trashPhotos(e.folder, names);
-      e.media = e.media.filter((m) => !r.done.includes(m.name));
-      marked.clear();
-      drawOld();
-      note(
-        `${plural(r.done.length, 'photo')} ${all ? 'taken out of this entry' : `moved to the ${trashWord}`}.${r.failed.length ? ` Left in place: ${r.failed.map((f) => `${f.name}: ${f.why}`).join('; ')}` : ''}`,
-      );
-    } catch (err) {
-      problem(err);
-    }
   }
   // Drop anywhere on the page. Without this the window would try to open the photo.
   main.addEventListener('dragover', (d) => {
@@ -696,7 +638,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
     }
     saving = true;
     saveButton.disabled = true;
-    // Share, the bin boxes and captions were read or aimed at the folder as it was.
+    // Share and the captions were read or aimed at the folder as it was.
     old.inert = true;
     saveButton.textContent = 'Saving';
     try {

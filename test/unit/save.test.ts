@@ -313,6 +313,25 @@ test('a removal started while a share is fetching waits, and takes the shared co
   assert.deepEqual(fs.readdirSync(sel), []);
 });
 
+test('keepShared leaves a photo that is shared', async (t) => {
+  const f = makeFamily(t);
+  const A = '2030-02-02 10.58.21 A.JPG';
+  const all = path.join(f.dir, 'All images'),
+    sel = path.join(f.dir, 'Selected images');
+  fs.writeFileSync(path.join(all, 'b.jpg'), 'b');
+  await setSelected(f.library, F1, A, true);
+  const trashed: string[] = [];
+  const trash = async (p: string) => {
+    trashed.push(p);
+    fs.renameSync(p, path.join(f.root, `trash-${trashed.length}`));
+  };
+  const r = await trashPhotos(f.library, F1, [A, 'b.jpg'], trash, undefined, true);
+  assert.deepEqual(r, { done: ['b.jpg'], failed: [{ name: A, why: 'It is shared now, so it was left.' }] });
+  assert.deepEqual(trashed, [path.join(all, 'b.jpg')]);
+  assert.ok(fs.existsSync(path.join(all, A)));
+  assert.ok(fs.existsSync(path.join(sel, A)));
+});
+
 test('two writes of one file at the same moment both finish', async (t) => {
   const { root } = makeFamily(t);
   const file = path.join(root, 'x.txt');

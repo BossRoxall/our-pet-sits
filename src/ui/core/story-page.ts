@@ -2,6 +2,7 @@ import type { Entry, MediaItem, StoryView } from '../../shared/types.ts';
 import { findPet } from '../../shared/who.ts';
 import { choice, h, icon, note } from './dom.ts';
 import { useKeys } from './keys.ts';
+import { ask } from './overlay.ts';
 import { pets } from './pets.ts';
 import { altText, photo } from './photos.ts';
 import { leaveStrip, placeStrip } from './place-map.ts';
@@ -19,6 +20,8 @@ const backText = () => {
   return `Back to ${(pet && findPet(pets(), pet, app.pets)?.title) || 'all pets'}`;
 };
 const showing = new Map<string, 'all' | 'selected' | 'videos'>(); // by entry id
+// Made out here: one made in the page would keep the whole page alive after it is left.
+const nothingToAsk = async () => true;
 
 export function storyPage(main: HTMLElement): () => void {
   const i = indexOf(app.view.id);
@@ -59,10 +62,16 @@ export function storyPage(main: HTMLElement): () => void {
       app.render();
     },
   );
-  views.querySelectorAll('button').forEach((b, n) => {
-    if ((STORY_VIEWS[n][0] === 'gallery' && !e.media.length) || (STORY_VIEWS[n][0] === 'reader' && !words.length))
-      (b as HTMLButtonElement).disabled = true;
-  });
+  /** While photos are marked for removing, the view stays as it is. */
+  const lockViews = (locked: boolean) =>
+    views.querySelectorAll('button').forEach((b, n) => {
+      b.disabled =
+        locked ||
+        (STORY_VIEWS[n][0] === 'gallery' && !e.media.length) ||
+        (STORY_VIEWS[n][0] === 'reader' && !words.length);
+    });
+  lockViews(false);
+  const slideshow = h('button', { class: 'btn', onclick: () => slides() }, icon('play'), 'Slideshow');
   const slides = () => {
     const list = listed().length ? listed() : e.media;
     if (list.length) viewer(e, list, list[0], { slides: true });
@@ -103,12 +112,7 @@ export function storyPage(main: HTMLElement): () => void {
         'div',
         { class: 'story-bar-row' },
         h('button', { class: 'btn back', onclick: () => go({ page: from }) }, icon('left'), backText()),
-        h(
-          'div',
-          { class: 'row-tools views' },
-          views,
-          e.media.length > 0 && h('button', { class: 'btn', onclick: slides }, icon('play'), 'Slideshow'),
-        ),
+        h('div', { class: 'row-tools views' }, views, e.media.length > 0 && slideshow),
         h('div', { class: 'row-tools turns' }, turn(prev, 'Previous', 'left'), turn(next, 'Next', 'right')),
       ),
     ),
@@ -151,16 +155,68 @@ export function storyPage(main: HTMLElement): () => void {
 
   // ---------- photos ----------
   const marked = new Set<MediaItem>();
-  let marking = false; // choosing photos to give a tag or a pet to, all at once
+  // Marking photos to give a tag or a pet to all at once, or to remove them.
+  let mode: null | 'tags' | 'remove' = null;
   let lastMarked: MediaItem | null = null;
-  const videos = e.media.filter((m) => m.kind === 'video');
+  let releaseMode = () => {};
+  /** Photos are marked for removing, and anything that redraws the page would forget them. */
+  const holding = () => mode === 'remove' && marked.size > 0;
+  /** A shared photo can't be removed. */
+  const markable = (m: MediaItem) => mode !== 'remove' || !m.selected;
+  const videos = () => e.media.filter((m) => m.kind === 'video');
   const now = () => {
     const it = app.owner ? showing.get(e.id) || 'all' : 'selected';
     // The button for videos is only there when there are others as well.
-    return it === 'videos' && (!videos.length || videos.length === e.media.length) ? 'all' : it;
+    const v = videos();
+    return it === 'videos' && (!v.length || v.length === e.media.length) ? 'all' : it;
   };
-  const listed = () => ({ all: e.media, selected: chosen(e), videos })[now()];
+  const listed = () => ({ all: e.media, selected: chosen(e), videos: videos() })[now()];
+  const forget = async () =>
+    !holding() ||
+    (await ask(
+      `Leave without removing the ${plural(marked.size, 'marked photo')}?`,
+      ['Nothing has been removed. Only the marks are forgotten.'],
+      [
+        { text: 'Leave', value: 'yes' },
+        { text: 'Keep them marked', value: '', main: true },
+      ],
+    )) === 'yes';
+  const done = async () => (await app.mayLeave()) && setMode(null);
+  /** Draws the photos again where they were, with the focus on Done or on the mode's button. */
+  function redraw() {
+    const page = photos.closest('.scroller');
+    const at = page?.scrollTop || 0;
+    drawPhotos();
+    if (page) page.scrollTop = at;
+    photos.querySelector<HTMLElement>('.marks')?.focus({ preventScroll: true });
+  }
+  function setMode(next: typeof mode) {
+    mode = next;
+    marked.clear();
+    lastMarked = null;
+    releaseMode();
+    releaseMode = () => {};
+    if (next === 'remove') {
+      showing.set(e.id, 'all');
+      // Each photo is a button, so these work by themselves. They are here for the list.
+      releaseMode = useKeys('Removing photos', [
+        { keys: [' ', 'Enter'], says: 'Mark or unmark this photo', elsewhere: true, run: () => false },
+        {
+          keys: ['Shift+ ', 'Shift+Enter'],
+          says: 'Mark or unmark the run from the last one to this one',
+          elsewhere: true,
+          run: () => false,
+        },
+        { keys: ['Escape'], says: 'Done', run: done },
+      ]);
+    }
+    redraw();
+  }
   function drawPhotos() {
+    if (!e.media.length && mode) return setMode(null);
+    lockViews(false);
+    // In the Remove photos mode nothing opens full size.
+    slideshow.disabled = mode === 'remove';
     if (!e.media.length)
       return photos.replaceChildren(
         app.owner
@@ -198,81 +254,117 @@ export function storyPage(main: HTMLElement): () => void {
       tile?.querySelector('.caption')?.replaceWith(words(m));
       tile?.querySelector('.open')?.setAttribute('aria-label', nameOf(m));
       tile?.querySelector('img')?.setAttribute('alt', altText(e, m));
-      if (marking) return;
+      if (mode) return;
       tile?.classList.toggle('shared', m.selected);
       tile?.querySelector('.tick')?.replaceWith(app.owner!.selectButton(e, m, () => refresh(m)));
       // In the Shared list a photo fades rather than vanishing, so nothing jumps
       // and a mistaken press can be taken back.
       tile?.classList.toggle('gone', now() === 'selected' && !m.selected);
     };
+    const about = (m: MediaItem) =>
+      `${m.kind}${m.time ? ` taken at ${m.time}` : ''}${m.caption ? `: ${m.caption}` : ''}`;
     const nameOf = (m: MediaItem) =>
-      `${marking ? 'Mark' : 'Open'} ${m.kind}${m.time ? ` taken at ${m.time}` : ''}${m.caption ? `: ${m.caption}` : ''}`;
+      markable(m) ? `${mode ? 'Mark' : 'Open'} ${about(m)}` : `Shared, can’t remove ${about(m)}`;
     // The button above it says the same.
     const words = (m: MediaItem) => h('p', { class: 'caption', 'aria-hidden': 'true', hidden: !m.caption }, m.caption);
+    const badge = (m: MediaItem) => {
+      if (mode === 'tags') return h('span', { class: 'mark-box', 'aria-hidden': 'true' }, icon('check'));
+      if (mode === 'remove')
+        return markable(m)
+          ? h('span', { class: 'mark-box', 'aria-hidden': 'true' }, icon('bin'))
+          : h('span', { class: 'no-remove', 'aria-hidden': 'true' }, 'Shared, can’t remove');
+      return app.owner && app.owner.selectButton(e, m, () => refresh(m));
+    };
     const tileFor = (m: MediaItem) => {
       const tile = h(
         'div',
-        { class: `tile${app.owner && m.selected && !marking ? ' shared' : ''}` },
+        { class: `tile${app.owner && m.selected && mode !== 'tags' ? ' shared' : ''}` },
         h(
           'button',
           {
             class: 'open',
             'aria-label': nameOf(m),
+            'aria-disabled': !markable(m) && 'true',
             onclick: (k: MouseEvent) =>
-              marking ? mark(m, k.shiftKey) : viewer(e, listed().includes(m) ? listed() : [m], m, { changed: refresh }),
+              mode ? mark(m, k.shiftKey) : viewer(e, listed().includes(m) ? listed() : [m], m, { changed: refresh }),
           },
           photo(e, m),
         ),
-        marking
-          ? h('span', { class: 'mark-box', 'aria-hidden': 'true' }, icon('check'))
-          : app.owner && app.owner.selectButton(e, m, () => refresh(m)),
+        badge(m),
         words(m),
       );
       tiles.set(m, tile);
       return tile;
     };
-    const together = marking
-      ? app.owner!.labels(
-          () => e,
-          () => [...marked],
-          (list) => {
-            for (const m of list) refresh(m);
-          },
-          true,
-        )
-      : null;
-    app.mayLeave = together?.mayLeave || (async () => true);
-    const count = h('strong', { role: 'status' });
+    const together =
+      mode === 'tags'
+        ? app.owner!.labels(
+            () => e,
+            () => [...marked],
+            (list) => {
+              for (const m of list) refresh(m);
+            },
+            true,
+          )
+        : null;
+    app.mayLeave = mode === 'remove' ? forget : together?.mayLeave || (async () => true);
+    const count = h(mode === 'remove' ? 'span' : 'strong', { role: 'status' });
+    const trash = h('button', {
+      class: 'btn small main danger',
+      hidden: true,
+      onclick: async () => {
+        const list = [...marked];
+        const gone = await app.owner!.trash(e, list);
+        // Kept marked: those that failed, unless they turned out to be shared.
+        for (const m of list) if (gone.includes(m.name) || m.selected) marked.delete(m);
+        lastMarked = null;
+        redraw();
+      },
+    });
     const showMarks = () => {
-      count.textContent = marked.size
-        ? `${plural(marked.size, 'photo')} marked`
-        : 'Click photos to mark them. Hold Shift for a whole run.';
+      if (mode === 'remove') {
+        count.textContent = `Removing photos: ${marked.size} marked`;
+        const n = marked.size;
+        trash.hidden = !n;
+        trash.textContent = [...marked].every((m) => app.owner!.isAway(m))
+          ? `Take ${n} out`
+          : `Move ${n} to the ${app.owner!.trashWord}`;
+      } else
+        count.textContent = marked.size
+          ? `${plural(marked.size, 'photo')} marked`
+          : 'Click photos to mark them. Hold Shift for a whole run.';
       for (const [m, tile] of tiles) {
-        tile.classList.toggle('marked', marked.has(m));
+        tile.classList.toggle(mode === 'remove' ? 'marked-remove' : 'marked', marked.has(m));
         tile.querySelector('.open')?.setAttribute('aria-pressed', String(marked.has(m)));
       }
+      lockViews(holding());
       together?.draw();
     };
     function mark(m: MediaItem, run: boolean) {
+      if (!markable(m)) return;
       const list = listed();
       const on = !marked.has(m);
       const from = lastMarked ? list.indexOf(lastMarked) : -1;
       const to = list.indexOf(m);
       for (const x of run && from >= 0 ? list.slice(Math.min(from, to), Math.max(from, to) + 1) : [m])
-        on ? marked.add(x) : marked.delete(x);
+        if (markable(x)) on ? marked.add(x) : marked.delete(x);
       lastMarked = m;
       showMarks();
     }
-    const setMarking = (on: boolean) => {
-      marking = on;
-      marked.clear();
-      lastMarked = null;
-      const page = photos.closest('.scroller');
-      const at = page?.scrollTop || 0;
-      drawPhotos();
-      if (page) page.scrollTop = at;
-      photos.querySelector<HTMLElement>('.marks')?.focus({ preventScroll: true });
-    };
+    const allOrNone = () =>
+      h(
+        'button',
+        {
+          class: 'btn small',
+          onclick: () => {
+            const can = listed().filter(markable);
+            const all = marked.size < can.length;
+            for (const m of can) all ? marked.add(m) : marked.delete(m);
+            showMarks();
+          },
+        },
+        'All or none',
+      );
     const markHead = () =>
       h(
         'div',
@@ -282,25 +374,30 @@ export function storyPage(main: HTMLElement): () => void {
         h(
           'div',
           { class: 'row-tools' },
-          h(
-            'button',
-            {
-              class: 'btn small',
-              onclick: () => {
-                const all = marked.size < listed().length;
-                for (const m of listed()) all ? marked.add(m) : marked.delete(m);
-                showMarks();
-              },
-            },
-            'All or none',
-          ),
-          h(
-            'button',
-            { class: 'btn small main marks', onclick: async () => (await app.mayLeave()) && setMarking(false) },
-            'Done',
-          ),
+          allOrNone(),
+          h('button', { class: 'btn small main marks', onclick: done }, 'Done'),
         ),
         together!.box,
+      );
+    const removeHead = () =>
+      h(
+        'div',
+        { class: 'photos-head removing' },
+        h('h2', {}, count),
+        h(
+          'span',
+          { class: 'hint' },
+          listed().some(markable)
+            ? 'Click photos to mark them. Hold Shift for a whole run. Click again to unmark.'
+            : 'Every photo here is shared. Stop sharing one to remove it.',
+        ),
+        h(
+          'div',
+          { class: 'row-tools' },
+          allOrNone(),
+          trash,
+          h('button', { class: 'btn small marks', onclick: done }, 'Done'),
+        ),
       );
     const usualHead = () =>
       h(
@@ -313,7 +410,7 @@ export function storyPage(main: HTMLElement): () => void {
             { class: 'seg-ctl' },
             show('all', `All (${e.media.length})`),
             only,
-            videos.length > 0 && videos.length < e.media.length && show('videos', `Videos (${videos.length})`),
+            videos().length > 0 && videos().length < e.media.length && show('videos', `Videos (${videos().length})`),
           ),
         app.owner &&
           h(
@@ -327,12 +424,13 @@ export function storyPage(main: HTMLElement): () => void {
           h(
             'div',
             { class: 'row-tools' },
-            h('button', { class: 'btn small marks', onclick: () => setMarking(true) }, 'Tags and pets'),
+            h('button', { class: 'btn small marks', onclick: () => setMode('tags') }, 'Tags and pets'),
+            h('button', { class: 'btn small', onclick: () => setMode('remove') }, 'Remove photos'),
             app.owner.photoTools(e),
           ),
       );
     photos.replaceChildren(
-      marking ? markHead() : usualHead(),
+      mode === 'tags' ? markHead() : mode === 'remove' ? removeHead() : usualHead(),
       ...(listed().length
         ? [...days].map(([day, items]) =>
             h(
@@ -344,19 +442,22 @@ export function storyPage(main: HTMLElement): () => void {
           )
         : [h('p', { class: 'hint pad' }, 'Nothing is shared yet. Go to All and press Share on the ones you like.')]),
     );
-    if (marking) showMarks();
+    if (mode) showMarks();
   }
   if (view !== 'reader') drawPhotos();
 
   const release = useKeys('Story', [
-    { keys: ['ArrowLeft'], says: 'Previous entry', run: () => prev && go({ id: prev.id }) },
-    { keys: ['ArrowRight'], says: 'Next entry', run: () => next && go({ id: next.id }) },
+    { keys: ['ArrowLeft'], says: 'Previous entry', run: () => !holding() && prev && go({ id: prev.id }) },
+    { keys: ['ArrowRight'], says: 'Next entry', run: () => !holding() && next && go({ id: next.id }) },
   ]);
   if (app.prefs.storyView === 'reader' && !words.length && !app.owner)
     note('There’s no story for this one, so here are the photos.');
   return () => {
     voice?.stop();
     release();
+    releaseMode();
+    // Not a question left behind for a page that has no photos drawn.
+    app.mayLeave = nothingToAsk;
     leaveStrip();
   };
 }

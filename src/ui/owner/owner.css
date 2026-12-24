@@ -32,10 +32,6 @@
 .tick[aria-pressed="true"] .icon {
   margin-right: 0.3rem;
 }
-.tile:has(.bin) .tick {
-  right: auto;
-  left: 0.5rem;
-}
 .tile.gone .ph {
   opacity: 0.35;
 }
@@ -151,6 +147,55 @@
 }
 .tile.marked .ph {
   box-shadow: 0 0 0 4px var(--accent);
+}
+/* Removing photos: a red bar until Done. A marked photo is greyed and has a bin, so red is not the only sign. */
+.photos-head.removing {
+  background: var(--remove-wash);
+  border: 2px solid var(--remove);
+  border-radius: 8px;
+  padding: var(--s2) var(--s3);
+}
+.photos-head.removing .btn:not(.main) {
+  border-color: var(--ink);
+}
+.photos-head.removing .btn.main.danger {
+  background: var(--remove);
+  border-color: var(--remove);
+  color: var(--on-remove);
+}
+.photos-head.removing .btn.main.danger:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.tile.marked-remove .mark-box {
+  background: var(--remove);
+  color: var(--on-remove);
+  border-color: var(--remove);
+}
+.tile.marked-remove .mark-box .icon {
+  visibility: visible;
+}
+.tile.marked-remove .ph {
+  box-shadow: 0 0 0 4px var(--remove);
+}
+.tile.marked-remove .ph > * {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.no-remove {
+  position: absolute;
+  right: 0.5rem;
+  top: 0.5rem;
+  padding: 0.2rem 0.7rem;
+  border-radius: 1.2rem;
+  font-weight: 600;
+  background: var(--shared);
+  color: var(--on-shared);
+  pointer-events: none;
+}
+.tile .open[aria-disabled="true"] {
+  cursor: not-allowed;
 }
 .tag-list {
   list-style: none;
@@ -376,26 +421,6 @@
   font-style: normal;
   overflow-wrap: anywhere;
   text-align: center;
-}
-.bin {
-  position: absolute;
-  right: 0;
-  top: 0;
-  padding: 0.7rem;
-  cursor: pointer;
-  background: var(--sheet);
-  border-bottom-left-radius: 8px;
-  line-height: 0;
-}
-label.bin {
-  width: auto;
-  height: auto;
-  margin: 0;
-  border: 0;
-  pointer-events: auto;
-}
-.tile:has(.bin :checked) .ph {
-  opacity: 0.4;
 }
 .save-bar {
   position: sticky;

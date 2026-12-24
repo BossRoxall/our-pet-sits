@@ -124,7 +124,8 @@ export function settingsDialog() {
         p.storyView,
         (storyView) => {
           setPrefs({ storyView });
-          if (app.view.page === 'story') app.render();
+          // The page may have photos marked that a redraw would forget.
+          if (app.view.page === 'story') app.mayLeave().then((ok) => ok && app.render());
         },
       ),
     ),
