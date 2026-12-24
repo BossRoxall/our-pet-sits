@@ -1,0 +1,74 @@
+// Dependency updates from the Renovate app. See docs/dependencies.md.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    // Includes the Dependency Dashboard issue.
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":maintainLockFilesMonthly",
+    // Before 4am on Mondays. Security fixes ignore this.
+    "schedule:weekly",
+  ],
+  timezone: "Europe/London",
+  // A new release waits three days before it can be merged without a person, so one that is
+  // pulled for being broken or malicious is usually gone first. Security fixes don't wait.
+  minimumReleaseAge: "3 days",
+  vulnerabilityAlerts: {
+    enabled: true,
+    addLabels: ["security"],
+    // A person reads the advisory, and decides whether the family needs a release.
+    automerge: false,
+  },
+  // Merged by GitHub once every required check has passed.
+  platformAutomerge: true,
+  packageRules: [
+    {
+      description: "One pull request for everything that isn't a major version",
+      matchDepTypes: ["devDependencies"],
+      matchUpdateTypes: ["minor", "patch"],
+      // Before 1.0 a minor version may break things, so those come on their own (esbuild, for one).
+      matchCurrentVersion: "!/^0\\./",
+      groupName: "dev dependencies (non-major)",
+      groupSlug: "dev-non-major",
+      automerge: true,
+    },
+    {
+      description: "Electron is what the family runs, so it comes on its own and waits for a person",
+      matchPackageNames: ["electron"],
+      groupName: "Electron",
+      groupSlug: "electron",
+      automerge: false,
+    },
+    {
+      description: "Node for development and CI, from .nvmrc",
+      matchManagers: ["nvm"],
+      groupName: "Node",
+      groupSlug: "node",
+      automerge: false,
+    },
+    {
+      matchManagers: ["github-actions"],
+      semanticCommitType: "ci",
+    },
+    {
+      description: "GitHub Actions together, merged when CI passes",
+      matchManagers: ["github-actions"],
+      matchUpdateTypes: ["minor", "patch", "digest", "pinDigest"],
+      groupName: "GitHub Actions",
+      groupSlug: "github-actions",
+      automerge: true,
+    },
+    {
+      description: "Major versions that need reading first",
+      matchPackageNames: ["electron", "typescript", "@biomejs/biome"],
+      matchUpdateTypes: ["major"],
+      addLabels: ["major"],
+    },
+    {
+      description: "Every major version has a pull request of its own, and waits for a person",
+      matchUpdateTypes: ["major"],
+      groupName: null,
+      automerge: false,
+    },
+  ],
+}

@@ -49,7 +49,7 @@ src/ui/owner  everything for changing: form, captions, tags, duplicates, publish
 site          the web site for friends: a Cloudflare Worker in front of private storage
 ```
 
-`docs/design.md` has the rules for buttons, panels, dialogs, keys and wording. Read it before adding a screen. `docs/files.md` describes the two files that hold captions, tags and pets, `docs/book.md` the printed book and what print services accept, and `docs/publishing.md` the web site: setting it up, keys, costs and how it is protected.
+`docs/design.md` has the rules for buttons, panels, dialogs, keys and wording. Read it before adding a screen. `docs/files.md` describes the two files that hold captions, tags and pets, `docs/book.md` the printed book and what print services accept, and `docs/publishing.md` the web site: setting it up, keys, costs and how it is protected. `docs/dependencies.md` says how new versions of dependencies arrive, and what to do with them.
 
 There is no UI framework. `src/ui/core/dom.ts` has a small `h()` helper, and each page is a function that fills `<main>` and returns a function that tidies up.
 
