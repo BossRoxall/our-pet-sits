@@ -93,6 +93,9 @@ export async function start(t: TestContext, env: Record<string, string> = {}, fl
     env: { ...(process.env as Record<string, string>), PETSITS_DIR: family.root, PETSITS_HIDDEN: '1', ...env },
   });
   const page = await app.firstWindow();
+  // The size the window opens at. On a smaller screen macOS makes it smaller, and then
+  // the name in the bar has no room and photos further down the page wait to be scrolled to.
+  await page.setViewportSize({ width: 1360, height: 848 });
   page.setDefaultTimeout(Number(process.env.PETSITS_WAIT || 8) * 1000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(String(e.stack || e)));

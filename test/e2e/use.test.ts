@@ -461,11 +461,16 @@ test('the journey line fills up, and its end is what moves the journey on', asyn
   await page.waitForTimeout(400);
   const b = await line();
   assert.ok(b.full > a.full, 'from left to right');
-  // Changing the speed keeps the line where it is.
-  await button('30s').click();
-  const c = await line();
-  assert.equal(c.length, 30000);
-  assert.ok(Math.abs(c.full - b.full) < 0.06, `${b.full} then ${c.full}`);
+  // Changing the speed keeps the line where it is. Looked at just before and just after, in one go: on a
+  // slow machine a click takes long enough to arrive that the line moves on at the old speed meanwhile.
+  const [was, now] = await page.evaluate(() => {
+    const full = () => new DOMMatrix(getComputedStyle(document.querySelector('.progress i')!).transform).a;
+    const before = full();
+    [...document.querySelectorAll('button')].find((x) => x.textContent === '30s')!.click();
+    return [before, full()];
+  });
+  assert.ok(Math.abs(now - was) < 0.01, `${was} then ${now}`);
+  assert.equal((await line()).length, 30000);
   await button('5s').click();
   await page.locator('.card h2').hover();
   assert.equal((await line()).state, 'paused', 'waits while the card is being read');
