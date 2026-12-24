@@ -359,6 +359,8 @@ export interface Api {
   onSending(fn: (done: number, of: number) => void): void;
   /** Lets go of pictures that aren't shown any more. */
   letGo(): void;
+  /** ⌘+, ⌘− and ⌘0 in the View menu: one step bigger or smaller, or back to Normal. */
+  onTextSize(fn: (step: -1 | 0 | 1) => void): void;
   onFocus(fn: () => void): void;
   updateState(): Promise<UpdateState>;
   updateCheck(): Promise<void>;

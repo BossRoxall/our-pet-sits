@@ -135,6 +135,17 @@ export function setPrefs(part: Partial<Prefs>) {
   app.storePrefs(app.prefs);
   apply();
 }
+const TEXT_SIZES = ['normal', 'large', 'larger'] as const;
+/** One step through the text sizes, or back to Normal for 0. Stops at either end. */
+export function stepTextSize(step: -1 | 0 | 1) {
+  const now = TEXT_SIZES.indexOf(app.prefs.textSize);
+  const at = step === 0 ? 0 : Math.min(TEXT_SIZES.length - 1, Math.max(0, now + step));
+  setPrefs({ textSize: TEXT_SIZES[at] });
+  // Settings, if it is open, shows the new size.
+  document
+    .querySelectorAll('.settings [role="group"][aria-label="Text size"] button')
+    .forEach((b, i) => b.setAttribute('aria-pressed', String(i === at)));
+}
 export function startPrefs(saved: unknown) {
   app.prefs = readPrefs(saved);
   dark.addEventListener('change', () => {
