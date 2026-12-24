@@ -37,8 +37,8 @@ export interface Owner {
   bar(): Node[];
   /** Under the app's name. */
   version(): Node;
-  /** More for the Settings window. */
-  settings(): Node[];
+  /** More for the Settings window, one part for each group. `shown` is called when the Photos part makes itself visible. */
+  settings(shown: () => void): { site: Node; updates: Node; photos: Node; advanced: Node };
   /** Beside the entry's name, and beside the word Photos. */
   storyTools(e: Entry): Node[];
   photoTools(e: Entry): Node[];

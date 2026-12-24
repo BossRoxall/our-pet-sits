@@ -3,6 +3,7 @@ import type { Api, Entry, LoadResult, MediaItem, OwnedEntry } from '../../shared
 import { h, icon, note, problem } from '../core/dom.ts';
 import { app, go, indexOf } from '../core/state.ts';
 import { aboutPhoto } from './about-photo.ts';
+import { advancedSettings } from './advanced.ts';
 import { bookDialog } from './book/dialog.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
@@ -167,24 +168,22 @@ export function startOwner() {
     petTools,
     notThisPet,
     pictureButton,
-    settings: () => [
-      photosSettings(),
-      cloudSettings(),
-      h(
-        'section',
+    settings: (shown) => ({
+      site: h(
+        'div',
         {},
-        h('h3', {}, 'Your web site'),
         h('button', { class: 'btn', onclick: () => publishDialog(true) }, 'Connection to the site'),
         h('p', { class: 'hint' }, 'The address and publish key that the Publish button uses.'),
       ),
-      h(
-        'section',
+      updates: h(
+        'div',
         {},
-        h('h3', {}, 'Updates'),
         h('button', { class: 'btn', onclick: updateDialog }, 'Check for updates'),
         h('p', { class: 'hint' }, `This is version ${APP_VERSION}.`),
       ),
-    ],
+      photos: h('div', {}, photosSettings(shown), cloudSettings(shown)),
+      advanced: advancedSettings(),
+    }),
     form: formPage,
     makeThumb,
     letGo: api.letGo,

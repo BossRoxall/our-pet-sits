@@ -1963,15 +1963,57 @@ dialog progress {
   height: 0.9rem;
   accent-color: var(--accent);
 }
-.settings section {
-  padding: var(--s3) 0;
-  border-top: 1px solid var(--line);
+.settings .groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+  gap: var(--s4);
+  align-items: start;
+}
+.settings .group {
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--sheet);
+  display: grid;
+  gap: var(--s4);
+  justify-items: start;
+  min-width: 0;
+}
+.settings .group[hidden] {
+  display: none;
+}
+.settings .advanced-group {
+  grid-column: 1 / -1;
+}
+.settings .group > div:not(.setting) {
+  display: grid;
+  gap: var(--s4);
+  justify-items: start;
+}
+.settings .group h4 {
+  margin: 0;
+}
+.settings .setting {
   display: grid;
   gap: var(--s2);
   justify-items: start;
+  min-width: 0;
+  max-width: 100%;
 }
-.settings section p {
-  margin: 0;
+.settings .setting[hidden] {
+  display: none;
+}
+.settings .group details {
+  width: 100%;
+}
+.settings .group summary {
+  cursor: pointer;
+}
+.settings .group summary h3 {
+  display: inline;
+}
+.settings .group details[open] > summary {
+  margin-bottom: var(--s4);
 }
 .settings > .hint {
   margin: 0.6rem 0 0;

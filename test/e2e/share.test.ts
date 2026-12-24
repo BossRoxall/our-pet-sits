@@ -193,6 +193,28 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   await friend.locator('.face img').waitFor();
   await friend.waitForFunction(() => document.querySelector<HTMLImageElement>('.tile img')?.naturalWidth);
   await friend.getByRole('button', { name: 'Settings' }).click();
+  await t.test('a friends’ copy has its three groups', async () => {
+    const dialog = friend.locator('dialog[open]');
+    assert.deepEqual(await dialog.locator('.group > h3').allTextContents(), [
+      'Easy to see',
+      'Maps and stories',
+      'Keyboard',
+    ]);
+    const group = (name: string) =>
+      dialog.locator('.group', { has: friend.getByRole('heading', { name, exact: true }) });
+    const holds = async (name: string, labels: string[]) => {
+      for (const label of labels)
+        await group(name)
+          .getByRole(label === 'Colours' ? 'radiogroup' : 'group', { name: label, exact: true })
+          .waitFor();
+    };
+    await holds('Easy to see', ['Text size', 'Spacing', 'Colours']);
+    await holds('Maps and stories', ['Map', 'Shape of the map', 'Time at each stop', 'Open stories as']);
+    await holds('Keyboard', ['Shortcuts of one key']);
+    const size = group('Easy to see').locator('.setting', { has: friend.getByRole('heading', { name: 'Text size' }) });
+    assert.doesNotMatch((await size.locator('.hint').textContent()) || '', /⌘/);
+    await group('Easy to see').getByText('Match my device', { exact: true }).waitFor();
+  });
   await friend.getByText('Night ferry').click();
   assert.deepEqual(errors, []);
 });
