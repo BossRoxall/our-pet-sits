@@ -89,9 +89,11 @@ The connection step opens on top of Settings, as it does today (both are modal `
 ### The Publish window says what it will do
 
 - The heading "Changes since you last published" becomes one that looks forward. The draft is "Publishing now will:". Its groups become **Add**, **Update** and **Take off the site**. The items stay as they are (the sit, its dates, and what changes).
-- The first publish, with nothing online yet, lists the sits under **Add** in the same way, instead of only "This will publish 12 entries with 40 photos".
+- The first publish, with nothing online yet, says it in the heading, "Publishing now will add 12 entries with 40 photos:", and lists the sits under it, instead of only "This will publish 12 entries with 40 photos".
 - When nothing has changed it still says "Your friends already see everything as it is now."
 - The Publish button keeps its count ("Publish 3 changes"), which now matches the list above it.
+
+A long list stays easy to read. When something is already online, the list of changes opens with one line that adds it up, such as "Add 12, update 3, take 1 off the site", naming only the groups that have entries. The first publish keeps its total in the heading and has no summary line. A group of more than five entries shows the first five and a "Show all N" button; pressing it shows the rest in place and moves the keyboard to the first new entry. The Publish window's content scrolls on its own while Publish, Preview and More stay pinned at the bottom, and a fade at the bottom edge shows while there is more below it and goes once the end is reached. macOS hides scrollbars until something scrolls, so these say there is more without relying on one. The fade is a mask, so it takes no clicks, and nothing about it moves.
 
 ### Moving to a new Mac
 
