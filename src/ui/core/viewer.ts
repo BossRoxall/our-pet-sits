@@ -14,6 +14,8 @@ export const closeViewer = () => closeOpen?.();
 
 interface Options {
   slides?: boolean;
+  /** Start with the keyboard in the caption box, ready to type. */
+  caption?: boolean;
   changed?: (m: MediaItem) => void;
   closed?: () => void;
 }
@@ -30,7 +32,7 @@ export function viewShots(
   list: Shot[],
   first: MediaItem,
   title: string,
-  { slides = false, changed = () => {}, closed = () => {} }: Options = {},
+  { slides = false, caption = false, changed = () => {}, closed = () => {} }: Options = {},
 ) {
   closeViewer();
   const mixed = list.some((x) => x.e !== list[0].e);
@@ -261,7 +263,9 @@ export function viewShots(
   });
   closeOpen = () => d.close();
   draw();
-  full.focus();
+  const typing = caption && about?.box.querySelector('input');
+  if (typing) typing.focus();
+  else full.focus();
   // As a Mac fills the screen it takes the keyboard from the window. The app takes it back, but a web page
   // can't, so with a mouse and keys a shared copy fills only the browser's window.
   if (slides && (app.owner || matchMedia('(pointer: coarse)').matches))

@@ -241,8 +241,18 @@ export function storyPage(main: HTMLElement): () => void {
         text,
       );
     const only = show('selected');
+    // Only on the Shared list, and only while something is shared.
+    const write = h(
+      'button',
+      {
+        class: 'btn small main',
+        onclick: () => viewer(e, chosen(e), chosen(e)[0], { changed: refresh, caption: true }),
+      },
+      'Write captions',
+    );
     const recount = () => {
       only.textContent = `Shared (${chosen(e).length})`;
+      write.hidden = now() !== 'selected' || !chosen(e).length;
     };
     recount();
     const days = new Map<string, MediaItem[]>();
@@ -426,6 +436,7 @@ export function storyPage(main: HTMLElement): () => void {
             { class: 'row-tools' },
             h('button', { class: 'btn small marks', onclick: () => setMode('tags') }, 'Tags and pets'),
             h('button', { class: 'btn small', onclick: () => setMode('remove') }, 'Remove photos'),
+            write,
             app.owner.photoTools(e),
           ),
       );

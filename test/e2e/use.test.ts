@@ -640,3 +640,70 @@ test("share wording and the Edit page's Share button", async (t) => {
   assert.ok(await second.evaluate((x) => x.classList.contains('shared')));
   assert.equal(await second.locator('.tick').textContent(), 'Shared');
 });
+
+test('write captions steps through every shared item', async (t) => {
+  const r = await start(t);
+  const { page } = r;
+  await openStory(r);
+  for (const n of [0, 1, 5]) await page.locator('.tile .tick').nth(n).click(); // two photos and the video
+  await page.getByText('Shared (3)').waitFor();
+  await page
+    .locator('.seg-ctl')
+    .getByRole('button', { name: /^Shared/ })
+    .click();
+  await page.getByRole('button', { name: 'Write captions' }).click();
+  const focused = () => page.evaluate(() => document.activeElement?.id);
+  await page.locator('dialog #caption').waitFor();
+  assert.equal(await focused(), 'caption');
+  await page.keyboard.type('First');
+  await page.keyboard.press('Enter');
+  await page.getByText('Saved. This is the next one').waitFor();
+  assert.equal(await focused(), 'caption');
+  await page.keyboard.type('Second');
+  await page.keyboard.press('Enter');
+  await page.locator('dialog video').waitFor();
+  assert.equal(await focused(), 'caption');
+  await page.keyboard.type('Third');
+  await page.keyboard.press('Enter');
+  await page.getByText('Saved', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.waitForSelector('main.globe-page');
+  await openStory(r);
+  await page
+    .locator('.seg-ctl')
+    .getByRole('button', { name: /^Shared/ })
+    .click();
+  const shown = await page.locator('.tile .caption:not([hidden])').allTextContents();
+  assert.deepEqual(shown.sort(), ['First', 'Second', 'Third']);
+});
+
+test('the button follows the shared count', async (t) => {
+  const r = await start(t);
+  const { page } = r;
+  await openStory(r);
+  const write = page.getByRole('button', { name: 'Write captions' });
+  const shared = page.locator('.seg-ctl').getByRole('button', { name: /^Shared/ });
+  await shared.click();
+  assert.equal(await write.isVisible(), false);
+  await page.locator('.seg-ctl').getByRole('button', { name: /^All/ }).click();
+  await page.locator('.tile .tick').nth(0).click();
+  await page.getByText('Shared (1)').waitFor();
+  assert.equal(await write.isVisible(), false, 'not on the All list');
+  await shared.click();
+  await write.waitFor({ state: 'visible' });
+  await page.locator('.tile .tick').nth(0).click();
+  await page.getByText('Shared (0)').waitFor();
+  await write.waitFor({ state: 'hidden' });
+  await page.locator('.seg-ctl').getByRole('button', { name: /^All/ }).click();
+  await page.getByRole('button', { name: 'Remove photos' }).click();
+  await page.locator('.photos-head.removing').waitFor();
+  assert.equal(await write.isVisible(), false, 'not while removing photos');
+  await page.locator('.photos-head.removing').getByRole('button', { name: 'Done', exact: true }).click();
+  // Nor while marking tags and pets, even with photos shared and the Shared list showing.
+  await page.locator('.tile .tick').nth(0).click();
+  await shared.click();
+  await write.waitFor({ state: 'visible' });
+  await page.locator('.photos-head').getByRole('button', { name: 'Tags and pets' }).click();
+  await write.waitFor({ state: 'hidden' });
+});
