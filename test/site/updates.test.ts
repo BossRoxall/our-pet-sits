@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import type { R2Bucket } from '@cloudflare/workers-types';
 import { createTestHarness } from 'wrangler';
+import { stopAtEnd, tempDir } from '../tmp.ts';
 import { ask } from './stand-in.ts';
 
 const root = path.join(import.meta.dirname, '..', '..');
@@ -54,7 +54,7 @@ test('the update address gives out the app and nothing else', async () => {
 });
 
 test('a release sends the list of versions last, and leaves it alone if anything goes wrong', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-release-'));
+  const dir = tempDir(t, 'pets-release-');
   const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const store = path.join(dir, 'store');
   const web = http.createServer((q, a) => {
@@ -63,9 +63,8 @@ test('a release sends the list of versions last, and leaves it alone if anything
     else a.writeHead(404).end();
   });
   await new Promise<void>((ok) => web.listen(0, 'localhost', ok));
-  t.after(() => {
+  stopAtEnd(t, () => {
     web.close();
-    fs.rmSync(dir, { recursive: true });
   });
   const feed = `http://localhost:${(web.address() as { port: number }).port}`;
   const names = ['arm64', 'x64'].flatMap((a) => ['zip', 'dmg'].map((e) => `Our-Pet-Sits-${version}-mac-${a}.${e}`));
@@ -117,8 +116,8 @@ test('a release sends the list of versions last, and leaves it alone if anything
   for (const f of lists()) assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).currentRelease, version);
 });
 
-test('setting up the update address: a dry run changes nothing', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-dry-'));
+test('setting up the update address: a dry run changes nothing', (t) => {
+  const dir = tempDir(t, 'pets-dry-');
   const file = path.join(dir, 'account.json');
   fs.writeFileSync(file, JSON.stringify({ signedIn: false, ran: [] }));
   const r = spawnSync(process.execPath, ['scripts/updates-setup.mjs', '--dry-run'], {
@@ -131,7 +130,6 @@ test('setting up the update address: a dry run changes nothing', () => {
     },
   });
   const { ran, deploys } = JSON.parse(fs.readFileSync(file, 'utf8'));
-  fs.rmSync(dir, { recursive: true });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Nothing has been changed/);
   assert.equal(ran.length, 1);

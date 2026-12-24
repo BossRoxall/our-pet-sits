@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { ALL, decodeText, mediaPath, readLibrary, SELECTED, setSelected } from '../../src/main/library.ts';
 import { stripVideo } from '../../src/main/strip-video.ts';
 import { outgoing } from '../../src/shared/sharing.ts';
+import { tempDir } from '../tmp.ts';
 import { F1, makeFamily } from './family.ts';
 
 const A = '2030-02-02 10.58.21 A.JPG';
 
-test('reads the list, stories and photos', async () => {
-  const { root } = makeFamily();
+test('reads the list, stories and photos', async (t) => {
+  const { root } = makeFamily(t);
   const { entries } = (await readLibrary(root))!;
   assert.deepEqual(
     entries.map((e) => e.place),
@@ -24,8 +24,8 @@ test('reads the list, stories and photos', async () => {
   );
   assert.deepEqual(entries[0].at, [52.31, -0.62]);
 });
-test('renamed and newly added folders still show', async () => {
-  const { root, timeline } = makeFamily();
+test('renamed and newly added folders still show', async (t) => {
+  const { root, timeline } = makeFamily(t);
   fs.renameSync(path.join(timeline, F1), path.join(timeline, `${F1} (Pip)`));
   fs.mkdirSync(path.join(timeline, '2031-01-01 to 2031-01-09 - England - Whitby'));
   const { entries } = (await readLibrary(root))!;
@@ -33,16 +33,16 @@ test('renamed and newly added folders still show', async () => {
   assert.equal(entries[0].media.length, 1);
   assert.equal(entries[3].place, 'Whitby');
 });
-test('selecting copies, and de-selecting removes only the copy', async () => {
-  const { dir, library } = makeFamily();
+test('selecting copies, and de-selecting removes only the copy', async (t) => {
+  const { dir, library } = makeFamily(t);
   await setSelected(library, F1, A, true);
   assert.ok(fs.existsSync(path.join(dir, SELECTED, A)));
   await setSelected(library, F1, A, false);
   assert.ok(!fs.existsSync(path.join(dir, SELECTED, A)));
   assert.ok(fs.existsSync(path.join(dir, ALL, A)));
 });
-test('de-selecting never loses the only copy or an edited one', async () => {
-  const { dir, library } = makeFamily();
+test('de-selecting never loses the only copy or an edited one', async (t) => {
+  const { dir, library } = makeFamily(t);
   fs.writeFileSync(path.join(dir, SELECTED, 'solo.jpg'), 's');
   await setSelected(library, F1, 'solo.jpg', false);
   assert.equal(fs.readFileSync(path.join(dir, ALL, 'solo.jpg'), 'utf8'), 's');
@@ -84,8 +84,7 @@ test('video location tags are blanked, wherever they are, and the frames are kep
 });
 
 test('an entry that is just for us never turns public because its row and folder came apart', async (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-apart-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const root = tempDir(t, 'pets-apart-');
   const timeline = path.join(root, 'Timeline');
   const name = '2020-01-01 to 2020-01-05 - England - Marrow';
   const list = (rows: string) =>

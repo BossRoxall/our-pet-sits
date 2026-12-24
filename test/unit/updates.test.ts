@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { manifest, old } from '../../scripts/lib/release.ts';
 import { findRoot, missingDrive } from '../../src/main/library.ts';
 import { type Feed, feedFor, newer, newest } from '../../src/shared/updates.ts';
+import { tempDir } from '../tmp.ts';
 import { makeFamily } from './family.ts';
 
 test('a version is newer only when it comes later', () => {
@@ -23,8 +23,7 @@ test('a version is newer only when it comes later', () => {
 });
 
 test('the list of versions: made for an app, and refused if it is odd', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-feed-'));
-  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const dir = tempDir(t, 'pets-feed-');
   const zip = path.join(dir, 'a.zip');
   fs.writeFileSync(zip, 'the app');
   const feed = 'https://updates.example';
@@ -53,9 +52,8 @@ test('the list of versions: made for an app, and refused if it is odd', (t) => {
 });
 
 test('the PetSits folder is found from what someone is likely to pick', (t) => {
-  const f = makeFamily();
-  const drive = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-drive-'));
-  t.after(() => [f.root, drive].forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+  const f = makeFamily(t);
+  const drive = tempDir(t, 'pets-drive-');
   assert.equal(findRoot(f.root), f.root);
   assert.equal(findRoot(f.timeline), f.root);
   assert.equal(findRoot(drive), null);

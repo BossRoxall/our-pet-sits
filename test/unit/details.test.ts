@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { changePhotos, changeTag, forgetKept, samePets, splitPet } from '../../src/main/change-details.ts';
 import { readLibrary } from '../../src/main/library.ts';
 import { saveEntry, trashPhotos } from '../../src/main/save.ts';
@@ -15,9 +15,9 @@ const F4 = '2031-05-01 to 2031-05-06 - Wales - Penfold';
 const A = '2030-02-02 10.58.21 A.JPG';
 const DETAILS = 'Photo details.json';
 /** The invented family, with a second visit to Little Marrow and a third sit with another Pip. */
-function family() {
+function family(t: TestContext) {
   forgetKept();
-  const f = makeFamily();
+  const f = makeFamily(t);
   for (const [folder, pets] of [
     [F3, '"Dogs (Pip and Moss, dachshunds), cats"'],
     [F4, 'Dog (Pip)'],
@@ -53,8 +53,8 @@ const good = (r: DetailsResult) => {
   return r;
 };
 
-test('reading never makes a file', async () => {
-  const f = family();
+test('reading never makes a file', async (t) => {
+  const f = family(t);
   const before = f.csv();
   const { entries, pets } = await f.all();
   petList(entries, pets);
@@ -62,8 +62,8 @@ test('reading never makes a file', async () => {
   assert.deepEqual([f.csv(), f.backups()], [before, []]);
 });
 
-test('captions and tags are written once saved, and an earlier version is kept', async () => {
-  const f = family();
+test('captions and tags are written once saved, and an earlier version is kept', async (t) => {
+  const f = family(t);
   const r = good(
     await changePhotos(f.library, F1, [A], { caption: '  Pip,  digging ', addTags: ['Front  garden', '#mud'] }),
   );
@@ -87,8 +87,8 @@ test('captions and tags are written once saved, and an earlier version is kept',
   );
 });
 
-test('what a newer version wrote is not lost', async () => {
-  const f = family();
+test('what a newer version wrote is not lost', async (t) => {
+  const f = family(t);
   await changePhotos(f.library, F1, [A], { caption: 'One' });
   const data = f.json();
   data.mood = { sunny: true };
@@ -117,8 +117,8 @@ test('what a newer version wrote is not lost', async () => {
   assert.ok(after.pets.includes('from the future'));
 });
 
-test('a caption changed somewhere else is shown rather than written over', async () => {
-  const f = family();
+test('a caption changed somewhere else is shown rather than written over', async (t) => {
+  const f = family(t);
   await changePhotos(f.library, F1, [A], { caption: 'Theirs' });
   const r = await changePhotos(f.library, F1, [A], { caption: 'Mine', captionWas: '' });
   assert.deepEqual(r.conflict, { name: A, caption: 'Theirs' });
@@ -127,8 +127,8 @@ test('a caption changed somewhere else is shown rather than written over', async
   assert.equal((await f.entry()).media[0].caption, 'Mine');
 });
 
-test('a file that can’t be read is reported, left alone and never replaced', async () => {
-  const f = family();
+test('a file that can’t be read is reported, left alone and never replaced', async (t) => {
+  const f = family(t);
   fs.writeFileSync(f.file(), '{ "photos": { oops');
   const { entries, problems } = await f.all();
   assert.equal(entries.length, 5);
@@ -137,8 +137,8 @@ test('a file that can’t be read is reported, left alone and never replaced', a
   assert.equal(fs.readFileSync(f.file(), 'utf8'), '{ "photos": { oops');
 });
 
-test('details follow a photo that is renamed, selected, or whose folder is renamed', async () => {
-  const f = family();
+test('details follow a photo that is renamed, selected, or whose folder is renamed', async (t) => {
+  const f = family(t);
   await changePhotos(f.library, F1, [A], { caption: 'Pip', addTags: ['mud'] });
   const all = path.join(f.dir, 'All images');
   fs.writeFileSync(path.join(all, 'other.jpg'), 'b'); // the same size, but another picture
@@ -163,8 +163,8 @@ test('details follow a photo that is renamed, selected, or whose folder is renam
   assert.equal(find(await f.entry(r.folder!), 'Best.jpg').caption, 'Pip');
 });
 
-test('when one of two copies goes, the one that stays has both their details', async () => {
-  const f = family();
+test('when one of two copies goes, the one that stays has both their details', async (t) => {
+  const f = family(t);
   const all = path.join(f.dir, 'All images');
   fs.copyFileSync(path.join(all, A), path.join(all, 'copy.jpg'));
   const [pip, moss] = (await f.entry()).who;
@@ -188,8 +188,8 @@ test('when one of two copies goes, the one that stays has both their details', a
   assert.equal(e.media.find((x) => x.name === 'copy.jpg')!.caption, 'Moss too');
 });
 
-test('a tag is renamed, joined or removed everywhere at once', async () => {
-  const f = family();
+test('a tag is renamed, joined or removed everywhere at once', async (t) => {
+  const f = family(t);
   await changePhotos(f.library, F1, [A], { addTags: ['Garden', 'mud'] });
   await changePhotos(f.library, F3, ['b.jpg'], { addTags: ['yard'] });
   await changePhotos(f.library, F4, ['b.jpg'], { addTags: ['yard', 'garden'] });
@@ -204,8 +204,8 @@ test('a tag is renamed, joined or removed everywhere at once', async () => {
   assert.equal(cleanTag('# big  tree '), 'big tree');
 });
 
-test('every pet starts apart; the app suggests, and only a person joins them', async () => {
-  const f = family();
+test('every pet starts apart; the app suggests, and only a person joins them', async (t) => {
+  const f = family(t);
   let list = await f.list();
   assert.deepEqual(list.map((p) => p.title).sort(), ['Cats in Little Marrow', 'Moss', 'Moss', 'Pip', 'Pip', 'Pip']);
   let r = await f.all();
@@ -260,8 +260,8 @@ test('every pet starts apart; the app suggests, and only a person joins them', a
   assert.deepEqual(lookAlikes(petList(r.entries, r.pets), r.pets), []);
 });
 
-test('splitting the sit the record came from keeps the others together', async () => {
-  const f = family();
+test('splitting the sit the record came from keeps the others together', async (t) => {
+  const f = family(t);
   const pips = (await f.list()).filter((p) => p.name === 'Pip').map((p) => p.id);
   await samePets(f.library, pips, true);
   const one = (await f.list()).find((p) => p.name === 'Pip')!;
@@ -276,8 +276,8 @@ test('splitting the sit the record came from keeps the others together', async (
   );
 });
 
-test('a pet keeps its photos when its name is put right in the list', async () => {
-  const f = family();
+test('a pet keeps its photos when its name is put right in the list', async (t) => {
+  const f = family(t);
   await changePhotos(f.library, F4, ['b.jpg'], { addPets: [(await f.entry(F4)).who[0].id] });
   const { id } = (await f.entry(F4)).who[0];
   const e = await f.entry(F4);
@@ -290,8 +290,8 @@ test('a pet keeps its photos when its name is put right in the list', async () =
   assert.equal(f.json(F4).pets[0].name, 'Pippa');
 });
 
-test('choosing a card photo lets go of the one before, wherever it was', async () => {
-  const f = family();
+test('choosing a card photo lets go of the one before, wherever it was', async (t) => {
+  const f = family(t);
   const list = (await f.list()).filter((p) => p.name === 'Pip');
   await samePets(
     f.library,
@@ -322,8 +322,8 @@ test('pets without names, and wording that can’t be split, still make sense', 
   assert.deepEqual(short(''), []);
 });
 
-test('joining pets whose sit has no folder yet says what to do', async () => {
-  const f = makeFamily();
+test('joining pets whose sit has no folder yet says what to do', async (t) => {
+  const f = makeFamily(t);
   fs.appendFileSync(
     path.join(f.root, 'timeline.csv'),
     '9,Sit,2031-02-01,2031-02-06,Little Marrow,England,Dog (Pip),,3,No,,\r\n',

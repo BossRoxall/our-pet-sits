@@ -1,10 +1,10 @@
 // Photos and videos the way an iPhone saves them, from the folder to what friends get.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
+import { tempDir } from '../tmp.ts';
 import { FIXTURES, offlineCopy, openStory, start } from './app.ts';
 
 /** The colours in the four corners of the picture, which show which way up it is. */
@@ -27,8 +27,7 @@ const corners = (page: Page, src: string) =>
 const UPRIGHT = 'tall 100 010 001 110';
 
 test('iPhone photos: right way up, Live Photos together, and only plain JPEG and H.264 in a copy', async (t) => {
-  const box = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-phone-'));
-  t.after(() => fs.rmSync(box, { recursive: true, force: true }));
+  const box = tempDir(t, 'pets-phone-');
   const to = path.join(box, 'copy');
   const r = await start(t, { PETSITS_SHARE_TO: to });
   const { page, button } = r;

@@ -33,16 +33,16 @@ test('csv: reading and writing changes nothing, whatever the file looks like', (
     assert.equal(serialize(parse(s)), s);
 });
 
-test('saving with no edits leaves every file as it was', async () => {
-  const f = makeFamily();
+test('saving with no edits leaves every file as it was', async (t) => {
+  const f = makeFamily(t);
   const [e] = await entriesOf(f.root);
   assert.equal(saved(await saveEntry(f.library, { was: was(e), fields: {} })), F1);
   assert.equal(f.csv(), CSV);
   assert.deepEqual(backups(f.root), []);
 });
 
-test('a new story keeps the old line endings and leaves the list alone', async () => {
-  const f = makeFamily();
+test('a new story keeps the old line endings and leaves the list alone', async (t) => {
+  const f = makeFamily(t);
   const [e] = await entriesOf(f.root);
   await saveEntry(f.library, { was: was(e), fields: {}, story: 'One\nTwo' });
   assert.equal(f.story(), '\uFEFFOne\r\nTwo\r\n');
@@ -52,8 +52,8 @@ test('a new story keeps the old line endings and leaves the list alone', async (
   assert.equal(fs.readFileSync(path.join(f.root, 'Backups', stamp, 'timeline.csv'), 'utf8'), CSV);
 });
 
-test('changing one value changes only that row, and new columns go at the end', async () => {
-  const f = makeFamily();
+test('changing one value changes only that row, and new columns go at the end', async (t) => {
+  const f = makeFamily(t);
   const [e] = await entriesOf(f.root);
   await saveEntry(f.library, { was: was(e), fields: { pets: 'Dog (Pip)', arrived: 'Train' } });
   const lines = f.csv().split('\r\n');
@@ -68,8 +68,8 @@ test('changing one value changes only that row, and new columns go at the end', 
   assert.equal((await entriesOf(f.root))[0].arrived, 'Train');
 });
 
-test('new dates or places rename the folder and keep what is in it', async () => {
-  const f = makeFamily();
+test('new dates or places rename the folder and keep what is in it', async (t) => {
+  const f = makeFamily(t);
   const [e] = await entriesOf(f.root);
   const folder = saved(
     await saveEntry(f.library, { was: was(e), fields: { end: '2030-02-08', place: 'Great Marrow' } }),
@@ -82,8 +82,8 @@ test('new dates or places rename the folder and keep what is in it', async () =>
   assert.match(now.story, /Pip/);
 });
 
-test('a folder that already exists is never replaced', async () => {
-  const f = makeFamily();
+test('a folder that already exists is never replaced', async (t) => {
+  const f = makeFamily(t);
   fs.mkdirSync(path.join(f.timeline, '2030-02-01 to 2030-02-06 - England - Great Marrow'));
   const [e] = await entriesOf(f.root);
   await assert.rejects(saveEntry(f.library, { was: was(e), fields: { place: 'Great Marrow' } }), /already an entry/);
@@ -91,15 +91,15 @@ test('a folder that already exists is never replaced', async () => {
   assert.equal(f.csv(), CSV);
 });
 
-test('changing only capital letters renames the folder', async () => {
-  const f = makeFamily();
+test('changing only capital letters renames the folder', async (t) => {
+  const f = makeFamily(t);
   const [e] = await entriesOf(f.root);
   await saveEntry(f.library, { was: was(e), fields: { place: 'Little marrow' } });
   assert.ok(fs.readdirSync(f.timeline).includes(F1.replace('Marrow', 'marrow')));
 });
 
-test('if the list cannot be saved, the folder and story go back', { skip: process.platform === 'win32' }, async () => {
-  const f = makeFamily();
+test('if the list cannot be saved, the folder and story go back', { skip: process.platform === 'win32' }, async (t) => {
+  const f = makeFamily(t);
   const [e] = await entriesOf(f.root);
   fs.mkdirSync(path.join(f.root, 'Backups'));
   fs.chmodSync(f.root, 0o555);
@@ -117,8 +117,8 @@ test('if the list cannot be saved, the folder and story go back', { skip: proces
   assert.deepEqual([...tmpFiles(f.root), ...tmpFiles(f.dir)], []);
 });
 
-test('a story edited elsewhere stops the save and offers both versions', async () => {
-  const f = makeFamily();
+test('a story edited elsewhere stops the save and offers both versions', async (t) => {
+  const f = makeFamily(t);
   const [e] = await entriesOf(f.root);
   fs.writeFileSync(path.join(f.dir, 'Our story.txt'), 'From TextEdit');
   const r = await saveEntry(f.library, { was: was(e), fields: { pets: 'Dog (Pip)' }, story: 'From the form' });
@@ -136,8 +136,8 @@ test('a story edited elsewhere stops the save and offers both versions', async (
   assert.match(f.story(), /From the form/);
 });
 
-test('a row edited elsewhere stops the save; other rows do not', async () => {
-  const f = makeFamily();
+test('a row edited elsewhere stops the save; other rows do not', async (t) => {
+  const f = makeFamily(t);
   const [e] = await entriesOf(f.root);
   fs.writeFileSync(
     path.join(f.root, 'timeline.csv'),
@@ -153,8 +153,8 @@ test('a row edited elsewhere stops the save; other rows do not', async () => {
   assert.equal(f.csv(), before);
 });
 
-test('a new entry gets a row in date order, a folder and a story', async () => {
-  const f = makeFamily();
+test('a new entry gets a row in date order, a folder and a story', async (t) => {
+  const f = makeFamily(t);
   const fields = {
     type: 'Sit',
     start: '2030-02-20',
@@ -178,8 +178,8 @@ test('a new entry gets a row in date order, a folder and a story', async () => {
   assert.match(f.csv().split('\r\n')[2], /^4,Sit,2030-02-20/);
 });
 
-test('time at home gets a folder only when it needs one', async () => {
-  const f = makeFamily();
+test('time at home gets a folder only when it needs one', async (t) => {
+  const f = makeFamily(t);
   const fields = { type: 'Home', start: '2030-06-01', end: '2030-06-05', place: 'Millbrook' };
   assert.equal(saved(await saveEntry(f.library, { was: null, fields })), null);
   const e = (await entriesOf(f.root)).at(-1)!;
@@ -189,8 +189,8 @@ test('time at home gets a folder only when it needs one', async () => {
   assert.deepEqual([now.type, now.folder, now.story], ['Home', folder, 'Quiet weeks.']);
 });
 
-test('refuses names that would not work as folders on a Mac or on Windows', async () => {
-  const f = makeFamily();
+test('refuses names that would not work as folders on a Mac or on Windows', async (t) => {
+  const f = makeFamily(t);
   const good = { type: 'Sit', start: '2030-06-01', end: '2030-06-05', place: 'Whitby', country: 'England' };
   for (const bad of [
     { place: 'a/b' },
@@ -207,8 +207,8 @@ test('refuses names that would not work as folders on a Mac or on Windows', asyn
   assert.equal(f.csv(), CSV);
 });
 
-test('a list re-saved by Excel with other dates and separators still works', async () => {
-  const f = makeFamily();
+test('a list re-saved by Excel with other dates and separators still works', async (t) => {
+  const f = makeFamily(t);
   const excel = CSV.slice(1)
     .replace(/"[^"]*"/g, (q) => q)
     .replace(/(\d{4})-(\d\d)-(\d\d)(?=,)/g, '$3/$2/$1');
@@ -226,8 +226,8 @@ test('a list re-saved by Excel with other dates and separators still works', asy
   assert.match(f.csv(), /3,Home,01\/04\/2030,04\/05\/2030,Oakbrook/);
 });
 
-test('added photos are copied, dated and never replace one another', async () => {
-  const f = makeFamily();
+test('added photos are copied, dated and never replace one another', async (t) => {
+  const f = makeFamily(t);
   const from = path.join(f.root, 'from');
   fs.mkdirSync(from);
   fs.writeFileSync(path.join(from, 'a?.jpg'.replace('?', '')), 'one');
@@ -262,8 +262,8 @@ test('reads the date taken, not the date changed', () => {
   assert.equal(takenAt(Buffer.from('nothing'), 'a.jpg'), null);
 });
 
-test('removing a duplicate goes through the Trash and hands its selection to the keeper', async () => {
-  const f = makeFamily();
+test('removing a duplicate goes through the Trash and hands its selection to the keeper', async (t) => {
+  const f = makeFamily(t);
   const all = path.join(f.dir, 'All images'),
     sel = path.join(f.dir, 'Selected images');
   fs.writeFileSync(path.join(all, 'copy.jpg'), 'a');
@@ -284,8 +284,8 @@ test('removing a duplicate goes through the Trash and hands its selection to the
   assert.deepEqual(fs.readdirSync(sel), ['2030-02-02 10.58.21 A.JPG']);
 });
 
-test('two writes of one file at the same moment both finish', async () => {
-  const { root } = makeFamily();
+test('two writes of one file at the same moment both finish', async (t) => {
+  const { root } = makeFamily(t);
   const file = path.join(root, 'x.txt');
   await Promise.all(Array.from({ length: 20 }, () => writeSafely(file, 'same')));
   assert.equal(fs.readFileSync(file, 'utf8'), 'same');
@@ -295,8 +295,8 @@ test('two writes of one file at the same moment both finish', async () => {
   );
 });
 
-test('deleting an entry takes out its line, keeps a backup and moves the folder', async () => {
-  const f = makeFamily();
+test('deleting an entry takes out its line, keeps a backup and moves the folder', async (t) => {
+  const f = makeFamily(t);
   const [e] = await entriesOf(f.root);
   const gone: string[] = [];
   await removeEntry(f.library, was(e), async (p) => {
@@ -317,8 +317,8 @@ test('deleting an entry takes out its line, keeps a backup and moves the folder'
   ]);
 });
 
-test('if the Trash refuses the folder, or the line has changed, nothing is deleted', async () => {
-  const f = makeFamily();
+test('if the Trash refuses the folder, or the line has changed, nothing is deleted', async (t) => {
+  const f = makeFamily(t);
   const [e] = await entriesOf(f.root);
   await assert.rejects(
     removeEntry(f.library, was(e), async () => {
@@ -336,8 +336,8 @@ test('if the Trash refuses the folder, or the line has changed, nothing is delet
   assert.ok(fs.existsSync(f.dir));
 });
 
-test('an entry can be kept just for us, in a column of its own', async () => {
-  const f = makeFamily();
+test('an entry can be kept just for us, in a column of its own', async (t) => {
+  const f = makeFamily(t);
   const [e, trip] = await entriesOf(f.root);
   assert.deepEqual([e.ours, trip.ours], [false, false]);
   await saveEntry(f.library, { was: was(e), fields: { ours: 'Yes' } });

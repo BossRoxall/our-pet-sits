@@ -3,12 +3,12 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { Site } from '../../src/main/site.ts';
 import { ask, DATA, enter, KEY, live, order, PHOTO, PHRASE, publish, put, sha, standIn } from '../site/stand-in.ts';
+import { makeTemp, removeTemp } from '../tmp.ts';
 
 const settle = () => new Promise((ok) => setTimeout(ok, 2500));
 
@@ -57,7 +57,7 @@ test('the temporary site does on Cloudflare what it does here', { timeout: 300_0
   });
 
   await t.test('a large file goes in parts, and a damaged one is refused', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-live-'));
+    const dir = makeTemp('pets-live-');
     try {
       const file = path.join(dir, 'large');
       const bytes = crypto.randomBytes(70 * 1024 * 1024);
@@ -67,7 +67,7 @@ test('the temporary site does on Cloudflare what it does here', { timeout: 300_0
       assert.equal((await site().files()).get(name), bytes.length);
       assert.equal(sha(await site().read(name)), sha(bytes));
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      removeTemp(dir);
     }
     assert.equal((await put(at, PHOTO('bad'), 'not this', { sum: sha('this') })).status, 422);
   });

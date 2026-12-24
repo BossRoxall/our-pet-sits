@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { tempDir } from '../tmp.ts';
 import { sha } from './stand-in.ts';
 
 const root = path.join(import.meta.dirname, '..', '..');
 
 test('setting up: stops where a person is needed, and running it again keeps the key', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-setup-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t, 'pets-setup-');
   const file = path.join(dir, 'account.json');
   const account = () => JSON.parse(fs.readFileSync(file, 'utf8'));
   const start = { signedIn: false, r2: false, bucket: false, deploys: 0, secrets: {}, ran: [] };

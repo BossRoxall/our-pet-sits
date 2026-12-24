@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Names, Publishing, takeOffline } from '../../src/main/publish.ts';
 import { cleanAddress, Site, type SiteError } from '../../src/main/site.ts';
 import type { ShareData } from '../../src/shared/types.ts';
+import { stopAtEnd, tempDir } from '../tmp.ts';
 import { ask, enter, KEY, PHRASE, sha, standIn } from './stand-in.ts';
 
 const VIEWER = path.join(import.meta.dirname, '..', 'fixtures');
 function box(t: TestContext) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-publish-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t, 'pets-publish-');
   const viewer = path.join(dir, 'viewer');
   fs.mkdirSync(path.join(viewer, 'map'), { recursive: true });
   fs.writeFileSync(
@@ -85,7 +84,7 @@ test('names follow what is in a photo, not what it is called', async (t) => {
 test('publishing: only what is new, nothing half done, and tidy afterwards', async (t) => {
   const { dir, viewer } = box(t);
   const s = await standIn();
-  t.after(s.stop);
+  stopAtEnd(t, s.stop);
   let sent: string[] = [];
   let failAfter = Infinity;
   const net: typeof fetch = async (to, init) => {

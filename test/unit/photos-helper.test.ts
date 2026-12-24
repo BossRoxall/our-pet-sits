@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { FromPhotos } from '../../src/main/from-photos.ts';
 import type * as L from '../../src/main/library.ts';
 import { Photos } from '../../src/main/photos.ts';
+import { stopAtEnd, tempDir } from '../tmp.ts';
 
 const X = '2030-02-01 to 2030-02-05 - England - Little Marrow';
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 function library(t: TestContext, more: object = {}, quiet?: number) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-photos-'));
+  const dir = tempDir(t, 'pets-photos-');
   const items = Array.from({ length: 450 }, (_, i) => ({
     id: `here-${i}`,
     cloud: `all-${i}`,
@@ -26,10 +26,7 @@ function library(t: TestContext, more: object = {}, quiet?: number) {
     fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ may: 'yes', items, ...more, ...extra }));
   set({});
   const photos = new Photos([process.execPath, FAKE, dir], quiet);
-  t.after(() => {
-    photos.stop();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
+  stopAtEnd(t, () => photos.stop());
   return { photos, dir, set, to: path.join(dir, 'out.jpg') };
 }
 const why = (e: string) => ({ why: e });
@@ -73,7 +70,7 @@ test('a HEIC in Photos that has the name of a JPG here is handed over as a JPG',
     assert.match(heic, /\.heic$/);
     fs.writeFileSync(to, 'a jpeg');
   });
-  t.after(() => from.photos!.stop());
+  stopAtEnd(t, () => from.photos!.stop());
   const lib: L.Library = { root: path.join(dir, 'lib'), timeline: path.join(dir, 'lib', 'Timeline') };
   const jpg = await from.original(lib, X, 'a.JPG');
   assert.equal(fs.readFileSync(jpg, 'utf8'), 'a jpeg');

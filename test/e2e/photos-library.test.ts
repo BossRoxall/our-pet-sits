@@ -1,11 +1,11 @@
 // Photos that are in the Photos library and not in the folder. An invented library stands in for it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { facts } from '../../src/main/facts.ts';
+import { tempDir } from '../tmp.ts';
 import { makeFamily } from '../unit/family.ts';
 import { F1, FIXTURES, faults, openStory, start } from './app.ts';
 
@@ -13,8 +13,7 @@ const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 type Extra = Record<string, unknown>;
 /** Two that can be had, one only in iCloud, one nobody has matched. */
 export function invented(t: TestContext) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-library-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t, 'pets-library-');
   for (const f of ['picture-2.jpg', 'picture-3.jpg', 'phone-on-its-side.heic', 'clip.mp4'])
     fs.copyFileSync(path.join(FIXTURES, f), path.join(dir, f));
   const items = [
@@ -143,8 +142,7 @@ const shot = (page: Page, name: string) =>
   process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : null;
 
 test('a light folder is made, connected, and given more photos', async (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-made-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const home = tempDir(t, 'pets-made-');
   const to = path.join(home, 'PetSits');
   const full = await start(t, { PETSITS_LIGHT_TO: to });
   await full.button('Settings').click();
@@ -325,13 +323,11 @@ test('only the videos of a sit can be shown', async (t) => {
 });
 
 test('a folder in iCloud Drive opens when its files are here, and the app says where it’s better kept', async (t) => {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pets-home-')));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const home = fs.realpathSync(tempDir(t, 'pets-home-'));
   const lib = invented(t);
   const root = path.join(home, 'Documents', 'OurPetSits');
-  const { root: made } = makeFamily();
+  const { root: made } = makeFamily(t);
   fs.cpSync(made, root, { recursive: true });
-  fs.rmSync(made, { recursive: true });
   lib.set({ cloud: true, waiting: 0 });
   const r = await start(t, { ...lib.env, HOME: home, PETSITS_DIR: root });
   const { page, button } = r;

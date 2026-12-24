@@ -169,8 +169,8 @@ test('settings that make no sense fall back to the usual ones', () => {
   assert.equal(readPrefs({ journeySeconds: 30 }).journeySeconds, 30);
 });
 
-test('moving points into the list changes only those cells, once, after a backup', async () => {
-  const { root, csv } = makeFamily();
+test('moving points into the list changes only those cells, once, after a backup', async (t) => {
+  const { root, csv } = makeFamily(t);
   const before = csv();
   assert.equal((await fillPoints(root, false)).filled, 1);
   assert.equal(csv(), before, 'a dry run writes nothing');
