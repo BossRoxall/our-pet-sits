@@ -73,3 +73,29 @@ test('a zoom left from before goes when the page loads', async (t) => {
   assert.equal(await factor(), 1);
   assert.deepEqual(await faults(r.page), []);
 });
+
+// Such as the Preview of the site, which has no Text size of its own.
+test('another window that has the focus zooms by itself', async (t) => {
+  const r = await start(t);
+  await r.app.evaluate(({ BrowserWindow }) => {
+    const g = globalThis as unknown as { other: Electron.BrowserWindow };
+    g.other = new BrowserWindow({ show: false });
+    return g.other.loadURL('about:blank');
+  });
+  /** Clicks the item as macOS would with the other window in front, and says what that window's zoom is then. */
+  const other = (id: string) =>
+    r.app.evaluate(({ Menu }, id) => {
+      const { other } = globalThis as unknown as { other: Electron.BrowserWindow };
+      Menu.getApplicationMenu()!.getMenuItemById(id)!.click(undefined, other, other.webContents);
+      return other.webContents.getZoomLevel();
+    }, id);
+  assert.equal(await other('text-bigger'), 0.5);
+  assert.equal(await other('text-bigger-equals'), 1);
+  assert.equal(await other('text-smaller'), 0.5);
+  assert.equal(await other('text-normal'), 0);
+  assert.equal(await other('text-smaller'), -0.5);
+  await r.page.waitForTimeout(100);
+  assert.equal(await size(r), 'normal');
+  // And the app's own window still changes its text size.
+  await press(r, 'text-bigger', 'large');
+});

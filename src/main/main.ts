@@ -603,7 +603,16 @@ app.commandLine.appendSwitch('disable-gpu-rasterization');
 app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
 app.commandLine.appendSwitch('enable-low-end-device-mode');
 
-const text = (step: -1 | 0 | 1) => win?.webContents.send('text-size', step);
+/**
+ * The app's window changes its Text size. Another window in front, such as the Preview of the site, zooms as a
+ * browser would. Hidden test windows are never in front, so there it always goes to `win`.
+ */
+const text = (step: -1 | 0 | 1) => (_item: Electron.MenuItem, focused?: Electron.BaseWindow) => {
+  if (focused instanceof BrowserWindow && focused !== win) {
+    const page = focused.webContents;
+    page.setZoomLevel(step ? page.getZoomLevel() + step / 2 : 0);
+  } else win?.webContents.send('text-size', step);
+};
 const appMenu: Electron.MenuItemConstructorOptions = {
   label: 'Our Pet Sits',
   submenu: [
@@ -648,9 +657,8 @@ else {
           label: 'View',
           submenu: [
             // The shortcuts change Text size, not the zoom of the window, so they always agree with Settings.
-            // They go to `win`, not the focused window, as hidden test windows are never focused.
-            { id: 'text-normal', label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => text(0) },
-            { id: 'text-bigger', label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => text(1) },
+            { id: 'text-normal', label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: text(0) },
+            { id: 'text-bigger', label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: text(1) },
             // Most people press ⌘= rather than ⌘⇧=.
             {
               id: 'text-bigger-equals',
@@ -658,9 +666,9 @@ else {
               accelerator: 'CmdOrCtrl+=',
               visible: false,
               acceleratorWorksWhenHidden: true,
-              click: () => text(1),
+              click: text(1),
             },
-            { id: 'text-smaller', label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => text(-1) },
+            { id: 'text-smaller', label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: text(-1) },
             { type: 'separator' },
             { role: 'togglefullscreen' },
           ],
