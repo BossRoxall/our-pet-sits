@@ -362,32 +362,31 @@ export async function publishDialog(connect = false, closed?: () => void) {
     d.box.scrollTop = 0;
   }
   function changes({ changes: c, data }: Plan, before: boolean) {
-    if (!before) {
-      const files = data.entries.flatMap((e) => e.media.map((m) => m.file!));
-      return h(
-        'p',
-        {},
-        `This will publish ${plural(data.entries.length, 'entry', 'entries')} with ${pictures(files)}.`,
-      );
-    }
-    if (!howMany(c)) return h('p', {}, 'Your friends already see everything as it is now.');
+    if (before && !howMany(c)) return h('p', {}, 'Your friends already see everything as it is now.');
     const name = (e: Entry) => h('strong', {}, `${e.place}, ${dates(e)}`);
     const list = (title: string, items: Node[]) =>
       items.length ? [h('h4', {}, title), h('ul', { class: 'names' }, items)] : [];
     return h(
       'section',
-      { class: 'changes', tabindex: '0', 'aria-label': 'Changes since you last published' },
-      h('h3', {}, 'Changes since you last published'),
+      { class: 'changes', tabindex: '0', 'aria-label': 'Publishing now will:' },
+      h('h3', {}, 'Publishing now will:'),
+      // With nothing online, everything is added, so the total comes first.
+      !before &&
+        h(
+          'p',
+          {},
+          `${plural(data.entries.length, 'entry', 'entries')} with ${pictures(data.entries.flatMap((e) => e.media.map((m) => m.file!)))}.`,
+        ),
       ...list(
-        'Added',
+        'Add',
         c.added.map((e) => h('li', {}, name(e), e.media.length ? `: ${pictures(e.media.map((m) => m.file!))}` : '')),
       ),
       ...list(
-        'Updated',
+        'Update',
         c.updated.map(({ entry, what }) => h('li', {}, name(entry), `: ${what.join(', ')}`)),
       ),
       ...list(
-        'Taken off the site',
+        'Take off the site',
         c.removed.map((e) => h('li', {}, name(e))),
       ),
     );

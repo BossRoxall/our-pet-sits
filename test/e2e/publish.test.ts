@@ -38,7 +38,12 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   assert.ok(await dialog.locator('.main').isDisabled());
   await dialog.getByText(/not over yet: .*Little Marrow/).waitFor();
   await dialog.getByLabel(/isn’t over yet/).uncheck();
-  await dialog.getByText('This will publish 1 entry with 2 photos and 1 video.').waitFor();
+  // The first publish lists what it will add, the same way a later one does.
+  await dialog.getByRole('heading', { name: 'Publishing now will:', exact: true }).waitFor();
+  await dialog.getByRole('heading', { name: 'Add', exact: true }).waitFor();
+  assert.match(await dialog.locator('.changes ul').innerText(), /Little Marrow/);
+  await dialog.getByText('1 entry with 2 photos and 1 video.').waitFor();
+  assert.equal(await dialog.getByText('Changes since you last published').count(), 0);
 
   // The preview is the very same pages.
   const [preview] = await Promise.all([r.app.waitForEvent('window'), inside('Preview').click()]);
@@ -83,6 +88,12 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   );
   await inside('Done').click();
   await page.locator('.bar .since', { hasText: 'Published today, no changes since' }).waitFor({ state: 'attached' });
+  // Straight afterwards there is nothing to say it will do.
+  await bar.click();
+  await dialog.getByText('Your friends already see everything as it is now.').waitFor();
+  assert.equal(await dialog.getByText('Publishing now will:').count(), 0);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
 
   // As a friend, on a telephone.
   const browser = await chromium.launch({ channel: 'chrome' });
@@ -145,6 +156,10 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   assert.deepEqual(await faults(page), []);
   await bar.click();
   await dialog.getByText(': story, 1 photo taken out').waitFor();
+  await dialog.getByRole('heading', { name: 'Publishing now will:', exact: true }).waitFor();
+  await dialog.getByRole('heading', { name: 'Update', exact: true }).waitFor();
+  assert.equal(await dialog.getByRole('heading', { name: 'Add', exact: true }).count(), 0);
+  assert.equal(await dialog.getByText('Changes since you last published').count(), 0);
   assert.deepEqual(await faults(page), []);
   await inside('Publish 1 change').click();
   await title('Published');
@@ -239,4 +254,29 @@ test('when publishing goes wrong, it says so, loses nothing and picks up again',
   await inside('Publish now').click();
   await title('Published');
   assert.ok((await stored(site.at)).length > kept);
+});
+
+test('an entry whose shared photos are all taken back is listed as leaving the site', async (t) => {
+  const { r, page, bar, dialog, inside, title, connect } = await connected(t);
+  await openStory(r);
+  await page.locator('.tile .tick').nth(3).click();
+  await openStory(r, 'Dusty Creek');
+  await page.locator('.tile .tick').first().click();
+  await bar.click();
+  await connect();
+  await inside('Use this password').click();
+  await dialog.getByLabel(/isn’t over yet/).uncheck();
+  assert.ok(await dialog.getByLabel('Only entries with shared photos').isChecked());
+  await inside('Publish now').click();
+  await title('Published');
+  await inside('Done').click();
+
+  await openStory(r, 'Dusty Creek');
+  await page.locator('.tile .tick').first().click();
+  await bar.click();
+  await dialog.getByRole('heading', { name: 'Publishing now will:', exact: true }).waitFor();
+  await dialog.getByRole('heading', { name: 'Take off the site', exact: true }).waitFor();
+  assert.match(await dialog.locator('.changes ul').innerText(), /Dusty Creek/);
+  assert.equal(await dialog.getByText('Taken off the site').count(), 0);
+  assert.equal(await dialog.getByText('Changes since you last published').count(), 0);
 });
