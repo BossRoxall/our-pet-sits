@@ -1,7 +1,8 @@
-// A small invented PetSits folder, made fresh for each test.
+// A small invented PetSits folder, made fresh for each test and removed when that test finishes.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import type { TestContext } from 'node:test';
+import { tempDir } from '../tmp.ts';
 
 export const F1 = '2030-02-01 to 2030-02-06 - England - Little Marrow';
 export const F2 = '2030-03-01 to 2030-03-09 - Between sits - North Coast, Denbury';
@@ -12,8 +13,8 @@ something odd,"left, by hand"\r
 3,Home,2030-04-01,2030-05-04,Millbrook,,,,,No,,\r
 `;
 
-export function makeFamily() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-'));
+export function makeFamily(t: Pick<TestContext, 'after'>) {
+  const root = tempDir(t, 'pets-');
   const timeline = path.join(root, 'Timeline');
   const dir = path.join(timeline, F1);
   fs.mkdirSync(path.join(dir, 'All images'), { recursive: true });

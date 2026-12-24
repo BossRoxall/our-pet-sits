@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { UpdateState } from '../../src/shared/updates.ts';
+import { removeAtEnd } from '../tmp.ts';
 import { F1, faults, openStory, type Running, start } from './app.ts';
 
 const say = (r: Running, s: UpdateState) =>
@@ -109,7 +110,7 @@ test('a folder that isn’t there: what is said, and choosing another', async (t
   await r.page.locator('.card').first().waitFor();
   const { root } = r.family;
   const away = `${root}-moved`;
-  t.after(() => fs.rmSync(away, { recursive: true, force: true }));
+  removeAtEnd(t, away);
   fs.renameSync(root, away);
   await r.page.reload();
   await r.page.getByRole('heading', { name: /Where is the PetSits folder|has moved/ }).waitFor();

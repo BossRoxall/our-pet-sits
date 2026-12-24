@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { TestContext } from 'node:test';
 import type { AxeResults, RunOptions } from 'axe-core';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { checkAtEnd, stopAtEnd, tempDir } from '../tmp.ts';
 import { F1, makeFamily } from '../unit/family.ts';
 
 const project = path.join(import.meta.dirname, '..', '..');
@@ -25,13 +26,17 @@ function dockless() {
     fs.rmSync(dir, { recursive: true, force: true }); // what is left of one that was partly deleted
     const making = `${dir}.${process.pid}`;
     fs.mkdirSync(making);
-    execFileSync('cp', ['-cR', bundle, making]);
-    const plist = path.join(making, 'Electron.app/Contents/Info.plist');
-    execFileSync('plutil', ['-replace', 'LSUIElement', '-bool', 'YES', plist]);
     try {
-      fs.renameSync(making, dir);
-    } catch {
-      fs.rmSync(making, { recursive: true, force: true }); // another test made it first
+      execFileSync('cp', ['-cR', bundle, making]);
+      const plist = path.join(making, 'Electron.app/Contents/Info.plist');
+      execFileSync('plutil', ['-replace', 'LSUIElement', '-bool', 'YES', plist]);
+      try {
+        fs.renameSync(making, dir);
+      } catch {
+        // another test made it first
+      }
+    } finally {
+      fs.rmSync(making, { recursive: true, force: true }); // all that is left of a copy that did not finish
     }
   }
   return copy;
@@ -50,8 +55,8 @@ const PHOTOS = {
   '2030-02-05 12.00.00 CLIP.mp4': 'clip.mp4',
 };
 
-export function makePictures() {
-  const f = makeFamily();
+export function makePictures(t: Pick<TestContext, 'after'>) {
+  const f = makeFamily(t);
   const all = path.join(f.dir, 'All images');
   fs.rmSync(path.join(all, '2030-02-02 10.58.21 A.JPG'));
   for (const [name, from] of Object.entries(PHOTOS)) fs.copyFileSync(path.join(FIXTURES, from), path.join(all, name));
@@ -85,29 +90,32 @@ export interface Running {
   copied: () => Promise<string[]>;
 }
 export async function start(t: TestContext, env: Record<string, string> = {}, flags: string[] = []): Promise<Running> {
-  const family = makePictures();
+  const problems: string[] = [];
+  // When the test ends, the app closes first, then every temporary folder of the test goes (see tmp.ts), then the
+  // page's errors are checked. A step that fails does not stop the others.
+  const family = makePictures(t);
   // Never the real folder: only ever one this test has just made.
   assert.ok(family.root.startsWith(os.tmpdir()), 'tests must run in a temporary folder');
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-app-'));
+  const userData = tempDir(t, 'pets-app-');
   const app = await _electron.launch({
     executablePath: program,
     args: [...(packaged ? [] : [project]), `--user-data-dir=${userData}`, ...flags],
     env: { ...(process.env as Record<string, string>), PETSITS_DIR: family.root, PETSITS_HIDDEN: '1', ...env },
   });
+  stopAtEnd(t, async () => {
+    await app
+      .windows()[0]
+      ?.evaluate(() => window.petsits?.setUnsaved(false))
+      .catch(() => {});
+    await app.close();
+  });
+  checkAtEnd(t, () => assert.deepEqual(problems, [], 'nothing went wrong inside the page'));
   const page = await app.firstWindow();
   // The size the window opens at. On a smaller screen macOS makes it smaller, and then
   // the name in the bar has no room and photos further down the page wait to be scrolled to.
   await page.setViewportSize({ width: 1360, height: 848 });
   page.setDefaultTimeout(Number(process.env.PETSITS_WAIT || 8) * 1000);
-  const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(String(e.stack || e)));
-  t.after(async () => {
-    await page.evaluate(() => window.petsits?.setUnsaved(false)).catch(() => {});
-    await app.close();
-    fs.rmSync(family.root, { recursive: true, force: true });
-    fs.rmSync(userData, { recursive: true, force: true });
-    assert.deepEqual(problems, [], 'nothing went wrong inside the page');
-  });
   // The computer's own Trash is left alone: "deleted" files land in a folder here.
   const trash = path.join(family.root, 'Trash');
   fs.mkdirSync(trash);

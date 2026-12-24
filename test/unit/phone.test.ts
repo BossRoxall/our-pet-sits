@@ -1,20 +1,19 @@
 // What an iPhone saves: HEIC photos, and Live Photos with a second or two of video beside them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { takenAt } from '../../src/main/facts.ts';
 import { ALL, readMedia, SELECTED } from '../../src/main/library.ts';
 import { compareFiles, photoSizes, trashPhotos } from '../../src/main/save.ts';
 import { tidy } from '../../src/main/tidy-cache.ts';
+import { tempDir } from '../tmp.ts';
 import { F1, makeFamily } from './family.ts';
 
 const HEIC = path.join(import.meta.dirname, '..', 'fixtures', 'phone-on-its-side.heic');
 
 test('a Live Photo is one thing, and nothing else is hidden', async (t) => {
-  const f = makeFamily();
-  t.after(() => fs.rmSync(f.root, { recursive: true }));
+  const f = makeFamily(t);
   const put = (n: string, sub = ALL) => fs.writeFileSync(path.join(f.dir, sub, n), n);
   for (const n of [
     '2030-02-03 09.00.00 IMG_0001.HEIC',
@@ -53,8 +52,7 @@ test('a Live Photo is one thing, and nothing else is hidden', async (t) => {
 });
 
 test('the size and date of a HEIC are read without opening it, the right way up', async (t) => {
-  const f = makeFamily();
-  t.after(() => fs.rmSync(f.root, { recursive: true }));
+  const f = makeFamily(t);
   for (const sub of [ALL, SELECTED]) fs.copyFileSync(HEIC, path.join(f.dir, sub, 'IMG_0009.HEIC'));
   assert.deepEqual(await photoSizes(f.library, F1), { 'IMG_0009.HEIC': { w: 480, h: 640 } });
   const { info } = await compareFiles(f.library, F1);
@@ -63,8 +61,7 @@ test('the size and date of a HEIC are read without opening it, the right way up'
 });
 
 test('the app’s own pictures are cleared out, longest unseen first', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-cache-'));
-  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const dir = tempDir(t, 'pets-cache-');
   for (let i = 0; i < 10; i++) {
     fs.writeFileSync(path.join(dir, `${i}.jpg`), Buffer.alloc(100));
     fs.utimesSync(path.join(dir, `${i}.jpg`), 1000 + i, 1000 + i);

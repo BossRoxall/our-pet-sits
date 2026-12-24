@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Cloud, mayBeInCloud } from '../../src/main/cloud.ts';
 import { Photos } from '../../src/main/photos.ts';
+import { stopAtEnd, tempDir } from '../tmp.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 
@@ -19,18 +19,18 @@ test('only some places can be in iCloud Drive', () => {
 });
 
 test('files that aren’t here yet are waited for, but not for ever', async (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-cloud-'));
+  const home = tempDir(t, 'pets-cloud-');
   const was = process.env.HOME;
+  stopAtEnd(t, () => {
+    if (was === undefined) delete process.env.HOME;
+    else process.env.HOME = was;
+  });
   process.env.HOME = home;
   const root = path.join(home, 'Documents', 'OurPetSits');
   fs.mkdirSync(root, { recursive: true });
   const set = (o: object) => fs.writeFileSync(path.join(home, 'library.json'), JSON.stringify({ may: 'no', ...o }));
   const photos = new Photos([process.execPath, FAKE, home]);
-  t.after(() => {
-    process.env.HOME = was;
-    photos.stop();
-    fs.rmSync(home, { recursive: true, force: true });
-  });
+  stopAtEnd(t, () => photos.stop());
   const cloud = new Cloud(photos, 600);
   set({ cloud: false, waiting: 3 });
   assert.equal(await cloud.open(root), 0);

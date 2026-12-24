@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { changePhotos } from '../../src/main/change-details.ts';
@@ -20,6 +19,7 @@ import { FromPhotos } from '../../src/main/from-photos.ts';
 import * as L from '../../src/main/library.ts';
 import { makeLight } from '../../src/main/light.ts';
 import { Photos } from '../../src/main/photos.ts';
+import { stopAtEnd, tempDir } from '../tmp.ts';
 import { F1, makeFamily } from './family.ts';
 
 const FIXTURES = path.join(import.meta.dirname, '..', 'fixtures');
@@ -41,12 +41,8 @@ const all = (dir: string) =>
 const at = (clock: string, hours = 0) => Date.parse(`${clock}Z`) / 1000 - hours * 3600;
 
 async function family(t: TestContext) {
-  const f = makeFamily();
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-light-'));
-  t.after(() => {
-    fs.rmSync(f.root, { recursive: true, force: true });
-    fs.rmSync(home, { recursive: true, force: true });
-  });
+  const f = makeFamily(t);
+  const home = tempDir(t, 'pets-light-');
   fs.rmSync(path.join(f.dir, 'All images', '2030-02-02 10.58.21 A.JPG'));
   put(path.join(f.dir, 'All images', '2030-02-02 10.00.00 IMG_0001.jpg'), 'picture-1.jpg');
   put(path.join(f.dir, 'All images', '2030-02-03 10.00.00 IMG_0002.jpg'), 'picture-2.jpg');
@@ -140,8 +136,7 @@ test('files say how large they are, videos too', async () => {
 });
 
 test('where a photo was taken is read from its tags', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-gps-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t, 'pets-gps-');
   const b = Buffer.alloc(160);
   b.write('II*\0', 0, 'latin1');
   b.writeUInt32LE(8, 4);
@@ -185,7 +180,7 @@ test('a light folder finds its photos, keeps what a person says, and offers what
     fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items, ...more }));
   set();
   const photos = new Photos([process.execPath, FAKE, lib]);
-  t.after(() => photos.stop());
+  stopAtEnd(t, () => photos.stop());
 
   assert.equal((await matchAll(library, photos, { only: 1 })).found, 1);
   const r = await matchAll(library, photos);
@@ -281,7 +276,7 @@ test('photos for the days on a form, saved or not', async (t) => {
   ];
   fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items }));
   const photos = new Photos([process.execPath, FAKE, lib]);
-  t.after(() => photos.stop());
+  stopAtEnd(t, () => photos.stop());
   const ask = (start: string, end: string, more = {}) =>
     suggest(f.library, photos, { folder: null, start, end, at: null, ...more });
   assert.deepEqual(
@@ -331,7 +326,7 @@ test('a new light folder takes the place of a trial one, with nothing left of th
     JSON.stringify({ may: 'yes', items: [{ ...item, file: 'one.jpg' }] }),
   );
   const from = new FromPhotos([process.execPath, FAKE, lib], path.join(home, 'cache'));
-  t.after(() => from.photos!.stop());
+  stopAtEnd(t, () => from.photos!.stop());
   const at1 = { root: to, timeline: path.join(to, 'Timeline') };
   const name = '2030-02-02 10.00.00 IMG_0001.jpg';
   const video = '2030-02-04 10.00.00 IMG_0003.mp4';

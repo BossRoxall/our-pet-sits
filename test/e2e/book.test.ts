@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { inflateSync } from 'node:zlib';
 import { readPdf } from '../../src/main/pdf.ts';
+import { tempDir } from '../tmp.ts';
 import { openStory, start } from './app.ts';
 
 test('a book: choose, look, save, and change your mind', async (t) => {
-  const box = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-book-'));
-  t.after(() => fs.rmSync(box, { recursive: true, force: true }));
+  const box = tempDir(t, 'pets-book-');
   const to = path.join(box, 'Book.pdf');
   const r = await start(t, { PETSITS_BOOK_TO: to });
   const { page, family } = r;

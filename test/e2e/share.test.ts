@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Page } from 'playwright-core';
+import { stopAtEnd, tempDir } from '../tmp.ts';
 import { FIXTURES, offlineCopy, openStory, start } from './app.ts';
 
 const walk = (dir: string): string[] =>
@@ -49,8 +49,7 @@ async function covers(page: Page, colour: string, least: number, what: string, w
 }
 
 test('a shared copy opens from the disk, only looks, and holds nothing private', async (t) => {
-  const box = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-share-'));
-  t.after(() => fs.rmSync(box, { recursive: true, force: true }));
+  const box = tempDir(t, 'pets-share-');
   const to = path.join(box, 'Our Pet Sits copy');
   const r = await start(t, { PETSITS_SHARE_TO: to });
   const { page, button } = r;
@@ -114,7 +113,7 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   const browser = await chromium.launch({ channel: 'chrome' }).catch((e) => {
     throw new Error('This test needs Google Chrome', { cause: e });
   });
-  t.after(() => browser.close());
+  stopAtEnd(t, () => browser.close());
   const friend = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   friend.setDefaultTimeout(8000);
   const errors: string[] = [];

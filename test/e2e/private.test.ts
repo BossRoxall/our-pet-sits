@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
+import { tempDir } from '../tmp.ts';
 import { offlineCopy, openStory, start } from './app.ts';
 
 const CANARY = 'zebraquartz';
@@ -45,8 +45,7 @@ const pdfWords = (file: string) =>
     .replace(/\s+/g, ' ');
 
 test('words and entries that are just for us stay in the app', async (t) => {
-  const box = fs.mkdtempSync(path.join(os.tmpdir(), 'pets-private-'));
-  t.after(() => fs.rmSync(box, { recursive: true, force: true }));
+  const box = tempDir(t, 'pets-private-');
   const copy = path.join(box, 'copy');
   const pdf = path.join(box, 'book', 'book.pdf');
   fs.mkdirSync(path.dirname(pdf));
