@@ -54,7 +54,8 @@ export function siteStatus(): Node {
     if (code === 'old') return [told];
     if (code === 'newer') {
       const updates = await api.updateState().then(
-        (s) => s.is !== 'off',
+        // Only while Check now is there to press.
+        (s) => ['idle', 'latest', 'failed'].includes(s.is),
         () => false,
       );
       return [updates ? `${told} Use Check now under Updates.` : told];

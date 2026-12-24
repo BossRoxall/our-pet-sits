@@ -42,7 +42,7 @@ test('a new version waits for a quiet moment, and Later means later', async (t) 
   assert.equal(await notice(r).count(), 0);
 });
 
-test('checking by hand says what it found, also from Settings', async (t) => {
+test('checking by hand from the app menu says what it found', async (t) => {
   const r = await start(t);
   await r.page.locator('.card').first().waitFor();
   await r.app.evaluate(({ Menu }) => {
@@ -65,9 +65,48 @@ test('checking by hand says what it found, also from Settings', async (t) => {
   }
   assert.deepEqual(await faults(r.page), []);
   await box.getByRole('button', { name: 'Later' }).click();
+});
+
+test('Settings says whether the app is up to date, and Check now asks', async (t) => {
+  const r = await start(t);
+  await r.page.locator('.card').first().waitFor();
+  const asked = 0;
+  await r.app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('update-check');
+    const g = globalThis as { asked?: number };
+    ipcMain.handle('update-check', () => {
+      g.asked = (g.asked || 0) + 1;
+    });
+  });
+  const count = () => r.app.evaluate(() => (globalThis as { asked?: number }).asked || 0);
   await r.button('Settings').click();
-  await r.button('Check for updates').click();
-  await box.waitFor();
+  const dialog = r.page.locator('dialog.settings');
+  const line = dialog.locator('.update-says');
+  await line.getByText('This copy doesn’t update itself.').waitFor();
+  assert.equal(await dialog.getByRole('button', { name: 'Check now' }).count(), 0);
+  assert.equal(await dialog.getByText('looks by itself every six hours').count(), 0);
+  assert.equal(await r.page.getByRole('dialog', { name: 'Updates' }).count(), 0);
+  assert.equal(await count(), asked);
+
+  await say(r, { is: 'idle' });
+  await line.getByText('Not checked yet.').waitFor();
+  await say(r, { is: 'latest', checked: new Date().toISOString() });
+  await line.getByText('Up to date. Checked just now.').waitFor();
+  await dialog.getByText('looks by itself every six hours').waitFor();
+  await dialog.getByRole('button', { name: 'Check now' }).click();
+  await r.page.waitForTimeout(300);
+  assert.equal(await count(), asked + 1);
+  assert.equal(await r.page.getByRole('dialog', { name: 'Updates' }).count(), 0);
+  await say(r, { is: 'getting', version: '9.9.9' });
+  await line.getByText('Version 9.9.9 is on its way.').waitFor();
+  assert.equal(await dialog.getByRole('button', { name: 'Check now' }).count(), 0);
+  await say(r, ready);
+  await line.getByText('Version 9.0.0 is ready.').waitFor();
+  await dialog.getByRole('button', { name: 'Restart and update' }).waitFor();
+  await say(r, { is: 'failed' });
+  await line.getByText('Last tried a while ago.').waitFor();
+  await dialog.getByRole('button', { name: 'Check now' }).waitFor();
+  assert.deepEqual(await faults(r.page), []);
 });
 
 /** A place to ask that answers however a test likes. */

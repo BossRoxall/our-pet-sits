@@ -19,7 +19,7 @@ import { notThisPet, petTools, pictureButton, sameQuestion } from './same-pets.t
 import { siteStatus } from './site-status.ts';
 import { nextPendingButton, statusBar, statusFilter, statusMark } from './status.ts';
 import { makeThumb } from './thumbs.ts';
-import { startUpdates, updateDialog } from './update.ts';
+import { startUpdates, updateDialog, updatesSettings } from './update.ts';
 import { welcome } from './welcome.ts';
 
 export const api = window.petsits as Api;
@@ -176,12 +176,7 @@ export function startOwner() {
         siteStatus(),
         'Publish uses this. If it stops working, this says why and what to do.',
       ),
-      updates: h(
-        'div',
-        {},
-        h('button', { class: 'btn', onclick: updateDialog }, 'Check for updates'),
-        h('p', { class: 'hint' }, `This is version ${APP_VERSION}.`),
-      ),
+      updates: updatesSettings(),
       photos: h('div', {}, photosSettings(shown), cloudSettings(shown)),
       advanced: advancedSettings(),
     }),
