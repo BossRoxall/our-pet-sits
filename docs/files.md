@@ -22,6 +22,14 @@ A whole entry is kept back with `Yes` in the column `Just for us` of `timeline.c
 
 Versions before 0.6.0 know neither. They show the marks as ordinary words, in the app and in anything shared from it, and they share an entry whatever that column says. Saving such a story in an older version can also damage its marks, which 0.6.0 then reports.
 
+## Status
+
+Whether each sit has been dealt with is kept in a column called `Status` of `timeline.csv`. It is empty for a sit still to do, `Done 2030-02-24` for one that is done, and `Skipped 2030-02-24` for one that was skipped, with the day it was marked. The word may be in any case, and the day may be missing. Anything else counts as still to do.
+
+Time between sits and at home has a status only once it has photos or a story. The column is added the first time a status is set, and only the entry that was marked gets a cell in it.
+
+It is for the family only: nothing about it goes to the web site, the folder for friends or the book. Older versions keep columns they don't know, so a status is still there after one of them saves the list.
+
 ## Photo details.json
 
 One in each entry's folder, beside `Our story.txt`. It goes wherever the folder goes: when the entry is renamed, moved to the Trash, or taken back out.

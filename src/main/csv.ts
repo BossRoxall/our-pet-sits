@@ -77,6 +77,19 @@ export function addColumns(t: Table, names: string[]) {
   }
 }
 
+/**
+ * Adds a column name to the heading line, and to no other line. A line with more cells than the heading
+ * (typed in by hand) keeps them: the heading is first given empty names up to the widest line, so the new
+ * column is past them all.
+ */
+export function addHeading(t: Table, name: string) {
+  const top = t.records[0];
+  if (!top || head(t).includes(name)) return;
+  const width = Math.max(...t.records.map((r) => r.cells.length));
+  while (top.cells.length < width) top.cells.push({ raw: '', value: '' });
+  top.cells.push({ raw: quote(name, t.sep), value: name });
+}
+
 export function set(t: Table, rec: Rec, name: string, given: string | number) {
   const i = head(t).indexOf(name);
   const value = String(given)

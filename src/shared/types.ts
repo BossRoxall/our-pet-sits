@@ -1,4 +1,5 @@
 import type { Online, PublishChoices, Result, SiteInfo, Source } from './site.ts';
+import type { Status } from './status.ts';
 import type { UpdateState } from './updates.ts';
 
 export type EntryType = 'Sit' | 'Between' | 'Home';
@@ -165,6 +166,9 @@ export interface OwnedEntry extends Entry {
   storyHash: string | null;
   /** The whole entry is just for us: it is never shared. */
   ours: boolean;
+  /** Whether the entry has been dealt with, and the day it was. Family only: never shared. */
+  status: Status;
+  statusOn: string;
 }
 
 export type FieldName = 'type' | 'start' | 'end' | 'place' | 'country' | 'pets' | 'arrived' | 'lat' | 'lng' | 'ours';
@@ -291,6 +295,8 @@ export interface Api {
   /** Puts words on the clipboard. */
   copy(text: string): Promise<void>;
   saveEntry(request: SaveRequest): Promise<SaveResult>;
+  /** Marks an entry done, skipped or still to do. Returns its line's new key, for the next change. */
+  setStatus(was: { folder: string | null; row: RowKey | null }, status: Status, on: string): Promise<RowKey>;
   /** Takes an entry off the timeline. It goes to the Trash a little later, unless it is undone. */
   deleteEntry(was: Was): Promise<void>;
   undoDelete(): Promise<boolean>;

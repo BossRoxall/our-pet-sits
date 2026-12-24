@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { dateReader, parseFolder } from '../shared/names.ts';
+import { readStatus } from '../shared/status.ts';
 import type { EntryType, MediaFolder, MediaItem, OwnedEntry, PetRecord, Point } from '../shared/types.ts';
 import { follow, identify } from '../shared/who.ts';
 import * as C from './csv.ts';
@@ -221,6 +222,7 @@ export async function readLibrary(root: string): Promise<Read | null> {
   const used = new Set<string>();
   type Listed = Omit<OwnedEntry, 'id' | 'story' | 'storyHash' | 'media' | 'who'>;
   const listed: Listed[] = rows.map(({ i, raw, v, start, end }) => {
+    const { status, on: statusOn } = readStatus(v.Status || '');
     const folder = v.Folder ? byName.get(v.Folder.normalize('NFC')) || byDates(`${start} to ${end}`) : null;
     if (folder) used.add(folder);
     return {
@@ -234,6 +236,8 @@ export async function readLibrary(root: string): Promise<Read | null> {
       host: v.Host || '',
       arrived: v['Arrived by'] || '',
       ours: justForUs(v['Just for us']),
+      status,
+      statusOn,
       at: point(v.Latitude, v.Longitude) || places[v.Place] || null,
       folder,
       row: { i, raw },
@@ -250,6 +254,8 @@ export async function readLibrary(root: string): Promise<Read | null> {
         host: '',
         arrived: '',
         ours: false,
+        status: 'pending',
+        statusOn: '',
         at: places[named.place] || null,
         folder: f,
         row: null,

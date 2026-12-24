@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { parse, serialize } from '../../src/main/csv.ts';
 import { takenAt } from '../../src/main/facts.ts';
 import { readLibrary } from '../../src/main/library.ts';
 import { writeSafely } from '../../src/main/safely.ts';
-import { addPhotos, compareFiles, removeEntry, saveEntry, setSelected, trashPhotos } from '../../src/main/save.ts';
+import {
+  addPhotos,
+  compareFiles,
+  removeEntry,
+  saveEntry,
+  setSelected,
+  setStatus,
+  trashPhotos,
+} from '../../src/main/save.ts';
 import type { OwnedEntry, SaveResult } from '../../src/shared/types.ts';
 import { tempDir } from '../tmp.ts';
 import { CSV, F1, F2, makeFamily } from './family.ts';
@@ -406,4 +415,133 @@ test('an entry can be kept just for us, in a column of its own', async (t) => {
   const [now] = await entriesOf(f.root);
   await saveEntry(f.library, { was: was(now), fields: { ours: '' } });
   assert.equal((await entriesOf(f.root))[0].ours, false);
+});
+
+test('a status goes in its own column and comes back', async (t) => {
+  const f = makeFamily(t);
+  const [e] = await entriesOf(f.root);
+  assert.deepEqual([e.status, e.statusOn], ['pending', '']);
+  await setStatus(f.library, was(e), 'done', '2030-02-24');
+  const [now] = await entriesOf(f.root);
+  assert.deepEqual([now.status, now.statusOn], ['done', '2030-02-24']);
+  const lines = f.csv().split('\r\n');
+  const old = CSV.split('\r\n');
+  assert.equal(lines[0], `${old[0]},Status`);
+  assert.equal(lines[1], `${old[1]},Done 2030-02-24`);
+  assert.deepEqual(lines.slice(2), old.slice(2), 'no other line changes');
+  assert.equal(backups(f.root).length, 1);
+  assert.equal(fs.readFileSync(path.join(f.root, 'Backups', backups(f.root)[0], 'timeline.csv'), 'utf8'), CSV);
+  await setStatus(f.library, was(now), 'pending', '');
+  assert.equal((await entriesOf(f.root))[0].status, 'pending');
+});
+
+test('two sits in a row from one read', async (t) => {
+  const f = makeFamily(t);
+  const [one, two] = await entriesOf(f.root);
+  await setStatus(f.library, was(one), 'done', '2030-02-24');
+  await setStatus(f.library, was(two), 'skipped', '2030-03-02');
+  const [a, b] = await entriesOf(f.root);
+  assert.deepEqual([a.status, b.status, b.statusOn], ['done', 'skipped', '2030-03-02']);
+});
+
+test('a status change then an edit save: no clash', async (t) => {
+  const f = makeFamily(t);
+  const [e] = await entriesOf(f.root);
+  const key = await setStatus(f.library, was(e), 'done', '2030-02-24');
+  const result = await saveEntry(f.library, { was: { ...was(e), row: key }, fields: { place: 'Great Marrow' } });
+  assert.ok(!result.conflict);
+  assert.ok(f.csv().includes('Great Marrow'));
+  assert.equal((await entriesOf(f.root)).find((x) => x.place === 'Great Marrow')!.status, 'done');
+
+  const g = makeFamily(t);
+  const [old] = await entriesOf(g.root);
+  await setStatus(g.library, was(old), 'done', '2030-02-24');
+  const clash = await saveEntry(g.library, { was: was(old), fields: { place: 'Great Marrow' } });
+  assert.ok(clash.conflict, 'the old key is stale now');
+});
+
+test('a folder without a row can’t be given a status', async (t) => {
+  const f = makeFamily(t);
+  await assert.rejects(
+    setStatus(f.library, { folder: F1, row: null }, 'done', '2030-02-24'),
+    /changed somewhere else, so its status wasn’t saved/,
+  );
+  await assert.rejects(
+    setStatus(f.library, { folder: F1, row: { i: 1, raw: 'not the line' } }, 'done', '2030-02-24'),
+    /changed somewhere else, so its status wasn’t saved/,
+  );
+  assert.equal(f.csv(), CSV);
+  assert.deepEqual(backups(f.root), []);
+});
+
+test('a change made elsewhere during the save isn’t overwritten', async (t) => {
+  const f = makeFamily(t);
+  const [e] = await entriesOf(f.root);
+  const file = path.join(f.root, 'timeline.csv');
+  const elsewhere = CSV.replace('Millbrook', 'Millbrook Hall');
+  // Someone else's change lands just after the list is read, before the status is written.
+  const read = fsp.readFile;
+  let first = true;
+  t.mock.method(fsp, 'readFile', async (...args: Parameters<typeof read>) => {
+    const data = await read(...args);
+    if (first && args[0] === file) {
+      first = false;
+      fs.writeFileSync(file, elsewhere);
+    }
+    return data;
+  });
+  await assert.rejects(
+    setStatus(f.library, was(e), 'done', '2030-02-24'),
+    /timeline\.csv was changed somewhere else while saving, so the status wasn’t saved\. Please try again\./,
+  );
+  t.mock.restoreAll();
+  assert.equal(f.csv(), elsewhere);
+});
+
+test('backups: one per ten minutes', async (t) => {
+  const f = makeFamily(t);
+  const [one, two] = await entriesOf(f.root);
+  const k1 = await setStatus(f.library, was(one), 'done', '2030-02-24');
+  await setStatus(f.library, was(two), 'done', '2030-03-02');
+  await setStatus(f.library, { ...was(one), row: k1 }, 'skipped', '2030-02-25');
+  assert.equal(backups(f.root).length, 1);
+});
+
+test('a cell typed past the last column stays where it is', async (t) => {
+  const f = makeFamily(t);
+  const stray = '3,Home,2030-04-01,2030-05-04,Millbrook,,,,,No,,,Done by Ann';
+  fs.writeFileSync(
+    path.join(f.root, 'timeline.csv'),
+    CSV.replace('3,Home,2030-04-01,2030-05-04,Millbrook,,,,,No,,', stray),
+  );
+  const [one, , home] = (await entriesOf(f.root)).filter((e) => e.row);
+  assert.equal(home.status, 'pending', 'text past the columns is not a status');
+  await setStatus(f.library, was(one), 'done', '2030-02-24');
+  let [a, , h] = (await entriesOf(f.root)).filter((e) => e.row);
+  assert.deepEqual([a.status, h.status], ['done', 'pending']);
+  assert.ok(f.csv().includes(`${stray}\r\n`), 'the other line is as it was');
+  await setStatus(f.library, was(h), 'skipped', '2030-05-05');
+  [a, , h] = (await entriesOf(f.root)).filter((e) => e.row);
+  assert.deepEqual([a.status, h.status, h.statusOn], ['done', 'skipped', '2030-05-05']);
+  assert.ok(f.csv().includes('Done by Ann'), 'the typed text is kept');
+});
+
+test('setting pending where there is no status cell changes nothing', async (t) => {
+  const f = makeFamily(t);
+  const [one, two] = await entriesOf(f.root);
+  await setStatus(f.library, was(one), 'done', '2030-02-24');
+  const text = f.csv();
+  const count = backups(f.root).length;
+  const key = await setStatus(f.library, was(two), 'pending', '');
+  assert.deepEqual(key, two.row);
+  assert.equal(f.csv(), text);
+  assert.equal(backups(f.root).length, count);
+});
+
+test('a status that makes no sense is refused', async (t) => {
+  const f = makeFamily(t);
+  const [one] = await entriesOf(f.root);
+  await assert.rejects(setStatus(f.library, was(one), 'finished' as 'done', ''), /isn’t a status/);
+  await assert.rejects(setStatus(f.library, was(one), 'done', 'yesterday'), /isn’t a day/);
+  assert.equal(f.csv(), CSV);
 });

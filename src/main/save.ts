@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import * as N from '../shared/names.ts';
+import { type Status, statusCell } from '../shared/status.ts';
 import type {
   Comparison,
   Conflict,
   Failure,
   FieldName,
   FileInfo,
+  RowKey,
   SaveRequest,
   SaveResult,
   Was,
@@ -247,6 +249,59 @@ async function saveOne(library: Library, { was, fields, story, needsFolder }: Sa
   return { folder };
 }
 
+// ---------- status ----------
+/** Statuses are changed one after another, so a copy of the list as it was at the start is kept for each ten minutes. */
+const kept = new Map<string, number>();
+const EVERY = 10 * 60 * 1000;
+
+/**
+ * Marks an entry done, skipped or still to do, in the "Status" column, and returns its line's new key.
+ * Only that line changes, apart from the column's name the first time, so other entries' keys stay good.
+ */
+async function setStatusOne(
+  library: Library,
+  was: { folder: string | null; row: RowKey | null },
+  status: Status,
+  on: string,
+): Promise<RowKey> {
+  const gone = new Error('This entry’s line in timeline.csv was changed somewhere else, so its status wasn’t saved.');
+  if (!['pending', 'done', 'skipped'].includes(status)) throw new Error('That isn’t a status.');
+  if (on !== '' && !/^\d{4}-\d\d-\d\d$/.test(on)) throw new Error('That isn’t a day.');
+  const file = L.csvPath(library);
+  if (!file || !was.row) throw gone;
+  const key = was.row;
+  const before = await fsp.readFile(file);
+  const { table, rows } = await L.readList(before);
+  const row = rows.find((r) => r.i === key.i && r.raw === key.raw) || rows.find((r) => r.raw === key.raw);
+  if (!row) throw gone;
+  const cell = statusCell(status, on);
+  const same = { i: row.i, raw: row.raw };
+  const at = C.head(table).indexOf('Status');
+  // A missing cell is an empty one. With nothing to change, or no column to put it in, the file stays as it is.
+  if (at < 0 ? !cell : (row.rec.cells[at]?.value ?? '') === cell) return same;
+  // Only the name goes in the heading: the one line that is set is padded.
+  C.addHeading(table, 'Status');
+  C.set(table, row.rec, 'Status', cell);
+  const text = C.serialize(table);
+
+  if (!before.equals(await fsp.readFile(file)))
+    throw new Error(
+      'timeline.csv was changed somewhere else while saving, so the status wasn’t saved. Please try again.',
+    );
+  if (Date.now() - (kept.get(file) ?? 0) > EVERY) {
+    await backup(library.root, [['timeline.csv', before]]);
+    kept.set(file, Date.now());
+  }
+  try {
+    await writeSafely(file, text);
+  } catch (error) {
+    const e = error as NodeJS.ErrnoException;
+    if (e.code) e.message = `The status wasn’t saved, because the PetSits folder couldn’t be written to (${e.code}).`;
+    throw e;
+  }
+  return { i: row.i, raw: C.rawOf(table, row.rec) };
+}
+
 // ---------- deleting an entry ----------
 /** Takes the row out of the list, after a backup, and moves the folder to the Trash. */
 async function removeOne(library: Library, was: Was, trash: (file: string) => Promise<void>) {
@@ -429,6 +484,7 @@ export async function fillPoints(root: string, write: boolean) {
 }
 
 export const saveEntry = oneAtATime(saveOne);
+export const setStatus = oneAtATime(setStatusOne);
 export const removeEntry = oneAtATime(removeOne);
 export const addPhotos = oneAtATime(addAll);
 export const trashPhotos = oneAtATime(trashAll);

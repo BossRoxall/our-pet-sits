@@ -22,6 +22,8 @@ const entry = (part: Partial<OwnedEntry>): OwnedEntry => ({
   row: { i: 1, raw: '' },
   storyHash: null,
   ours: false,
+  status: 'pending',
+  statusOn: '',
   ...part,
 });
 
@@ -38,6 +40,7 @@ test('what may be shared: nothing private, nothing kept back, nothing that says 
     [['Over'], ['Secret'], ['Ends today', 'Later']],
   );
   assert.equal(out.entries[0].story, 'A walk.');
+  for (const e of out.entries) assert.ok(!('status' in e) && !('statusOn' in e), 'no status in what is shared');
   assert.equal(all[0].story, 'A walk. [[Just for us: zebraquartz]]', 'the family’s own copy is as it was');
   assert.equal(outgoing(all, { today: '2030-03-02' }).entries.length, 2);
   assert.equal(outgoing(all).entries.length, 3);

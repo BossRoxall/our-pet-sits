@@ -41,6 +41,7 @@ const api: Api = {
   showFolder: call('show-folder'),
   copy: call('copy'),
   saveEntry: call('save-entry'),
+  setStatus: call('set-status'),
   deleteEntry: call('delete-entry'),
   undoDelete: call('undo-delete'),
   // The window only ever hands over files someone chose; it never sees or sends paths.

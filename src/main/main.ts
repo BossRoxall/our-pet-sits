@@ -18,12 +18,14 @@ import {
 } from 'electron';
 import { readPrefs } from '../shared/prefs.ts';
 import type { Source } from '../shared/site.ts';
+import type { Status } from '../shared/status.ts';
 import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
 import type {
   LoadResult,
   PhotoChange,
   PhotosState,
+  RowKey,
   SaveRequest,
   ShareData,
   Suggested,
@@ -407,6 +409,13 @@ ipcMain.handle('save-entry', async (_e, request: SaveRequest) => {
   await finishDelete();
   return save.saveEntry(lib(), request);
 });
+ipcMain.handle(
+  'set-status',
+  async (_e, was: { folder: string | null; row: RowKey | null }, status: Status, on: string) => {
+    await finishDelete();
+    return save.setStatus(lib(), was, status, on);
+  },
+);
 ipcMain.handle('add-photos', (_e, folder: string, files: string[]) => save.addPhotos(lib(), folder, files));
 ipcMain.handle('trash-photos', (_e, folder: string, names: string[], keeper?: string, keepShared?: boolean) =>
   save.trashPhotos(lib(), folder, names, (f) => shell.trashItem(f), keeper, keepShared === true),
