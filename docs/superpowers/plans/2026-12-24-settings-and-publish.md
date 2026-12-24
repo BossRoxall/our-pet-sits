@@ -142,7 +142,7 @@ States, words and buttons. Buttons are `btn small`, and `main` unless noted. Pro
 | --- | --- | --- |
 | while checking | `Checking the connection to the site...` | none |
 | no `at`, or `none` | `There’s no web site yet. You can still save an offline copy for friends.` | `Set up the site` |
-| ok, `online.hasPassword` true | `Connected to <at>. Checked just now. Nothing to do before publishing.` | `Change the address or key` (not `main`) |
+| ok, `online.hasPassword` true | `Connected to <at>. Checked just now. Nothing to set up before publishing.` | `Change the address or key` (not `main`) |
 | ok, `online.hasPassword` false | `Connected to <at>, but your friends’ password isn’t chosen yet. Publish asks for it.` | `Choose the password`, which opens `publishDialog(false, recheck)` |
 | `key` | `The site is there, but it didn’t accept the publish key.` | `Enter the key again` |
 | `keychain` | `The publish key isn’t in this Mac’s Keychain any more, or the Keychain didn’t hand it over.` | `Enter the key again` |
@@ -155,7 +155,7 @@ States, words and buttons. Buttons are `btn small`, and `main` unless noted. Pro
 `Set up the site`, `Change…` and `Enter the key again` call `publishDialog(true, recheck)`, where `recheck` runs the check again.
 
 - [ ] **Step 1: Write the failing tests** in `test/e2e/settings.test.ts`. Use `connected(t)` and the stand-in site, and connect through Publish first as `publish.test.ts` does.
-  - `the site line says connected`: after connecting and choosing a password, `.site-says` reads `Connected to <site.at>. Checked just now. Nothing to do before publishing.`
+  - `the site line says connected`: after connecting and choosing a password, `.site-says` reads `Connected to <site.at>. Checked just now. Nothing to set up before publishing.`
   - `connected but no password yet`: connect, then Cancel at "A password for your friends". Settings reads `but your friends’ password isn’t chosen yet`. `Choose the password` opens the password step.
   - `the site line when nothing is set up`: on a fresh start the line reads `There’s no web site yet`. `Set up the site` opens `dialog.publish-dialog` with `Address of the site` visible.
   - `the site line for each problem`. Reopen Settings for each case:

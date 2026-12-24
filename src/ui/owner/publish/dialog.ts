@@ -34,8 +34,8 @@ const megabytes = (n: number) => (n < 1e9 ? `${Math.max(1, Math.round(n / 1e6))}
 let sending: ((done: number, of: number) => void) | null = null;
 export const startPublishing = () => api.onSending((done, of) => sending?.(done, of));
 
-/** `connect` opens it at the address and the key, whether or not they work. */
-export async function publishDialog(connect = false) {
+/** `connect` opens it at the address and the key, whether or not they work. `closed` is told once it has gone. */
+export async function publishDialog(connect = false, closed?: () => void) {
   if (!(await app.mayLeave())) return;
   let online: Online | null = null;
   let choices: PublishChoices;
@@ -61,6 +61,7 @@ export async function publishDialog(connect = false) {
     closed: () => {
       turn++;
       recount();
+      closed?.();
     },
   });
 

@@ -1,11 +1,13 @@
 // The Settings window: headed groups, a line of help on each setting, two columns when there is room.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 import { tempDir } from '../tmp.ts';
-import { FIXTURES, start } from './app.ts';
+import { connected, FIXTURES, fakeKeychain, faults, type Running, siteFaults, start } from './app.ts';
 
 /** A Photos library with one picture in it, as photos-library.test.ts makes one. */
 function library(t: TestContext) {
@@ -142,4 +144,164 @@ test('make a light folder is under advanced', async (t) => {
   assert.equal(await make.isVisible(), false);
   await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
   await make.waitFor();
+});
+
+// ---------- the web site ----------
+const press = (where: Locator, name: string) => where.getByRole('button', { name, exact: true }).click();
+/** Settings, opened afresh. Its line about the web site, and the button beside it. */
+async function siteLine({ page }: Running) {
+  const open = page.locator('dialog.settings');
+  if (await open.count()) {
+    await page.keyboard.press('Escape');
+    await open.waitFor({ state: 'detached' });
+  }
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const line = open.locator('.site-status');
+  return { line, says: line.locator('.site-says') };
+}
+/** Waits for the line to say this, and nothing else. */
+async function reads(says: Locator, text: string, timeout?: number) {
+  await says.filter({ hasText: text }).waitFor({ timeout });
+  assert.equal(await says.textContent(), text);
+}
+/** Connected through Publish, with the friends' password chosen, and the Publish window closed again. */
+async function ready(t: TestContext) {
+  const c = await connected(t);
+  await c.bar.click();
+  await c.connect();
+  await c.title('A password for your friends');
+  await press(c.dialog, 'Use this password');
+  await c.dialog.getByText('There is nothing to publish.').waitFor({ timeout: 40_000 });
+  await c.page.keyboard.press('Escape');
+  await c.dialog.waitFor({ state: 'detached' });
+  return c;
+}
+const CONNECTED = (at: string) => `Connected to ${at}. Checked just now. Nothing to set up before publishing.`;
+const AWAY = 'The site can’t be reached just now. Is the internet on? Your settings are kept.';
+
+test('the site line says connected', async (t) => {
+  const { site, r } = await ready(t);
+  const { line, says } = await siteLine(r);
+  await reads(says, CONNECTED(site.at));
+  assert.deepEqual(await line.getByRole('button').allTextContents(), ['Change the address or key']);
+  assert.equal(await line.getByRole('button').getAttribute('class'), 'btn small');
+  assert.equal(await says.getAttribute('role'), 'status');
+});
+
+test('connected but no password yet', async (t) => {
+  const { site, r, dialog, bar, connect, title } = await connected(t);
+  await bar.click();
+  await connect();
+  await title('A password for your friends');
+  await press(dialog, 'Cancel');
+  await dialog.waitFor({ state: 'detached' });
+  const { line, says } = await siteLine(r);
+  await reads(says, `Connected to ${site.at}, but your friends’ password isn’t chosen yet. Publish asks for it.`);
+  await press(line, 'Choose the password');
+  await title('A password for your friends');
+});
+
+test('the site line when nothing is set up', async (t) => {
+  const r = await start(t);
+  const { line, says } = await siteLine(r);
+  await reads(says, 'There’s no web site yet. You can still save an offline copy for friends.');
+  await press(line, 'Set up the site');
+  await r.page.locator('dialog.publish-dialog').getByLabel('Address of the site').waitFor();
+});
+
+test('the site line for each problem', async (t) => {
+  const { site, r, dialog } = await ready(t);
+  const f = await siteFaults(r);
+  const address = dialog.getByLabel('Address of the site');
+
+  await f.mode('key');
+  let { line, says } = await siteLine(r);
+  await reads(says, 'The site is there, but it didn’t accept the publish key.');
+  await press(line, 'Enter the key again');
+  await address.waitFor();
+  assert.equal(await address.inputValue(), site.at);
+  await press(dialog, 'Cancel');
+  await dialog.waitFor({ state: 'detached' });
+
+  await f.mode('offline');
+  ({ line, says } = await siteLine(r));
+  await reads(says, AWAY);
+  await f.mode('');
+  await press(line, 'Try again');
+  await reads(says, CONNECTED(site.at));
+
+  await r.app.evaluate(({ safeStorage }) => {
+    safeStorage.decryptStringAsync = async () => {
+      throw new Error('The keychain said no');
+    };
+  });
+  ({ line, says } = await siteLine(r));
+  await reads(says, 'The publish key isn’t in this Mac’s Keychain any more, or the Keychain didn’t hand it over.');
+  await fakeKeychain(r);
+
+  // Something that answers everything, but isn't the site.
+  const other = http.createServer((_q, a) => a.end('hello'));
+  await new Promise<void>((ok) => other.listen(0, '127.0.0.1', ok));
+  t.after(() => other.close());
+  const elsewhere = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+  const file = path.join(r.userData, 'site.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), at: elsewhere }));
+  ({ line, says } = await siteLine(r));
+  await reads(says, 'Something answered, but it isn’t the site for Our Pet Sits.');
+  await press(line, 'Change the address');
+  await address.waitFor();
+  assert.equal(await address.inputValue(), elsewhere);
+});
+
+test('the site check gives up after ten seconds', async (t) => {
+  const { r, page } = await ready(t);
+  const f = await siteFaults(r);
+  await f.mode('wait');
+  const began = Date.now();
+  const { says } = await siteLine(r);
+  await reads(says, 'Checking the connection to the site...');
+  const size = page.locator('dialog.settings .setting', {
+    has: page.getByRole('heading', { name: 'Text size', exact: true }),
+  });
+  await press(size, 'Large');
+  await size.getByRole('button', { name: 'Large', exact: true, pressed: true }).waitFor();
+  await reads(says, AWAY, 12_000 - (Date.now() - began));
+  assert.ok(Date.now() - began >= 9_000, 'it waits for the site first');
+});
+
+// Each opening of Settings has a line of its own, so an answer meant for a closed one goes nowhere.
+test('an answer after settings closes changes nothing', async (t) => {
+  const { site, r, page } = await ready(t);
+  const f = await siteFaults(r);
+  await f.mode('wait');
+  const { says: first } = await siteLine(r);
+  await reads(first, 'Checking the connection to the site...');
+  for (const until = Date.now() + 5000; (await f.asked()) < 1; ) {
+    assert.ok(Date.now() < until, 'the check never asked the site');
+    await page.waitForTimeout(50);
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('dialog.settings').waitFor({ state: 'detached' });
+  await f.mode('');
+  const { says } = await siteLine(r);
+  await reads(says, CONNECTED(site.at));
+  await f.release('key');
+  await page.waitForTimeout(500);
+  assert.equal(await says.textContent(), CONNECTED(site.at));
+  assert.deepEqual(await faults(page), []);
+});
+
+test('cancelling the connection step checks again', async (t) => {
+  const { r, dialog } = await ready(t);
+  const f = await siteFaults(r);
+  await f.mode('key');
+  const { line, says } = await siteLine(r);
+  await reads(says, 'The site is there, but it didn’t accept the publish key.');
+  await press(line, 'Enter the key again');
+  await dialog.getByLabel('Address of the site').waitFor();
+  await f.mode('offline');
+  const before = await f.asked();
+  await press(dialog, 'Cancel');
+  await reads(says, AWAY);
+  assert.equal(await f.asked(), before + 1);
 });

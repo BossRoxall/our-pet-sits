@@ -61,7 +61,7 @@ The group shows one status line, checked when Settings opens, and a button only 
 | State | Says | Button |
 | --- | --- | --- |
 | Checking | Checking the connection to the site... | none |
-| Connected | Connected to `<address>`. Checked just now. Nothing to do before publishing. | **Change the address or key** (small, not the main button) |
+| Connected | Connected to `<address>`. Checked just now. Nothing to set up before publishing. | **Change the address or key** (small, not the main button) |
 | Not set up | There's no web site yet. You can still save an offline copy for friends. | **Set up the site** |
 | Key refused | The site is there, but it didn't accept the publish key. | **Enter the key again** |
 | Key missing from the Keychain | The publish key isn't in this Mac's Keychain any more, or the Keychain didn't hand it over. | **Enter the key again** |

@@ -2,31 +2,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
-import { ask, KEY, order, standIn, stored } from '../site/stand-in.ts';
-import { fakeKeychain, faults, openStory, type Running, start } from './app.ts';
+import { ask, KEY, order, stored } from '../site/stand-in.ts';
+import { connected, faults, openStory, type Running, siteFaults } from './app.ts';
 
 const CANARY = 'zebraquartz';
-async function connected(t: TestContext) {
-  const site = await standIn();
-  t.after(site.stop);
-  const r = await start(t);
-  await fakeKeychain(r);
-  const { page } = r;
-  const bar = page.locator('.bar .publish');
-  const dialog = page.locator('dialog.publish-dialog');
-  const inside = (name: string | RegExp) => dialog.getByRole('button', { name });
-  const title = (name: string) =>
-    dialog.getByRole('heading', { name, exact: true, level: 2 }).waitFor({ timeout: 40_000 });
-  const connect = async (key = KEY) => {
-    await dialog.getByLabel('Address of the site').fill(site.at);
-    await dialog.getByLabel('Publish key').fill(key);
-    await inside(/^(Rec|C)onnect$/).click();
-  };
-  return { site, r, page, bar, dialog, inside, title, connect };
-}
 /** Leaves room for the site to notice, which it does within two seconds. */
 const settle = (r: Running) => r.page.waitForTimeout(2100);
 
@@ -232,22 +214,8 @@ test('when publishing goes wrong, it says so, loses nothing and picks up again',
   await dialog.getByLabel(/isn’t over yet/).uncheck();
 
   // Stopped halfway: the first photo gets through, and the rest wait.
-  await r.app.evaluate(({ net }) => {
-    const real = net.fetch;
-    const g = globalThis as unknown as { mode: string; sent: number; waiting: (() => void)[] };
-    Object.assign(g, { mode: 'hold', sent: 0, waiting: [] });
-    net.fetch = (async (to: string, o: RequestInit) => {
-      if (g.mode === 'offline') throw new Error('net::ERR_INTERNET_DISCONNECTED');
-      if (g.mode === 'key') return new Response('{"error":"key"}', { status: 401 });
-      if (o.method === 'PUT' && String(to).includes('/file') && g.mode === 'hold' && ++g.sent > 2)
-        await new Promise<void>((_ok, no) => o.signal!.addEventListener('abort', () => no(new Error('aborted'))));
-      return real(to, o);
-    }) as typeof net.fetch;
-  });
-  const mode = (m: string) =>
-    r.app.evaluate((_e, to) => {
-      (globalThis as unknown as { mode: string }).mode = to;
-    }, m);
+  const { mode } = await siteFaults(r);
+  await mode('hold');
   await inside('Publish now').click();
   await title('Publishing');
   await page.waitForTimeout(1500);

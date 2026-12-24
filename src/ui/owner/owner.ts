@@ -1,6 +1,7 @@
 // The parts only the family has: adding, editing, choosing photos and sharing.
 import type { Api, Entry, LoadResult, MediaItem, OwnedEntry } from '../../shared/types.ts';
 import { h, icon, note, problem } from '../core/dom.ts';
+import { setting } from '../core/settings.ts';
 import { app, go, indexOf } from '../core/state.ts';
 import { aboutPhoto } from './about-photo.ts';
 import { advancedSettings } from './advanced.ts';
@@ -15,6 +16,7 @@ import { publishDialog, startPublishing } from './publish/dialog.ts';
 import { publishButton, recount } from './publish/since.ts';
 import { trashPhotos } from './remove.ts';
 import { notThisPet, petTools, pictureButton, sameQuestion } from './same-pets.ts';
+import { siteStatus } from './site-status.ts';
 import { nextPendingButton, statusBar, statusFilter, statusMark } from './status.ts';
 import { makeThumb } from './thumbs.ts';
 import { startUpdates, updateDialog } from './update.ts';
@@ -169,11 +171,10 @@ export function startOwner() {
     notThisPet,
     pictureButton,
     settings: (shown) => ({
-      site: h(
-        'div',
-        {},
-        h('button', { class: 'btn', onclick: () => publishDialog(true) }, 'Connection to the site'),
-        h('p', { class: 'hint' }, 'The address and publish key that the Publish button uses.'),
+      site: setting(
+        'Connection',
+        siteStatus(),
+        'Publish uses this. If it stops working, this says why and what to do.',
       ),
       updates: h(
         'div',
