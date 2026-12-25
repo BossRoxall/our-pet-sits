@@ -103,7 +103,10 @@ test('a book: choose, look, save, and change your mind', async (t) => {
   await button('Save the book').click();
   await page.locator('.note', { hasText: `It has ${pages} pages` }).waitFor({ timeout: 30_000 });
   const took = Date.now() - began;
-  assert.ok(took < 3500, `four photos took ${took} ms`);
+  // Waiting for idle time would add about a second a photo. GitHub's Mac runners are slower to begin with, so they
+  // get more room, still well short of the four seconds that would mean the wait is back.
+  const allowed = process.env.CI ? 6000 : 3500;
+  assert.ok(took < allowed, `four photos took ${took} ms, more than ${allowed}`);
   const pdf = fs.readFileSync(to);
   const book = readPdf(pdf);
   assert.equal(book.pages.length, pages);
