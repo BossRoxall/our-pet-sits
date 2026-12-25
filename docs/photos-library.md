@@ -2,20 +2,20 @@
 
 Status: built, and tried once on the Mac with the library, with version 0.9.0. macOS asked for permission and named the app. It found 97% of the photos and videos, wasn't sure of 2%, and didn't find 1%.
 
-The family's photos live in one person's iCloud Photos library, and come to more than 100 GB. The person who uses the app most has that library on their own Mac, where a second full copy won't fit. So the app shows photos from the library itself, and the PetSits folder keeps only what Photos doesn't have: the stories, the list, which photos were selected, captions, tags and pets.
+The family's photos live in one person's iCloud Photos library, and come to more than 100 GB. The person who uses the app most has that library on their own Mac, where a second full copy won't fit. So the app shows photos from the library itself, and the PetSits folder keeps only what Photos doesn't have: the stories, the list, which photos are shared, captions, tags and pets.
 
 ## What is where
 
 | | In the PetSits folder | From Photos |
 | --- | --- | --- |
 | Stories, list, captions, tags, pets | Yes | |
-| Selected photos and videos | Yes, the original file | |
+| Shared photos and videos | Yes, the original file, in `Selected images` | |
 | Small pictures of all the others | Yes, 560 pixels, about 95 KB each | If one is missing |
 | All the others at full size | | When someone opens one |
 
-Stories, publishing, the book and offline copies use selected photos, so none of them ever waits for Photos or needs the internet. With the small pictures in the folder, every page also looks complete when Photos can't be reached. Thirty thousand of them come to about 3 GB.
+Stories, publishing, the book and offline copies use shared photos, so none of them ever waits for Photos or needs the internet. With the small pictures in the folder, every page also looks complete when Photos can't be reached. Thirty thousand of them come to about 3 GB.
 
-A selected photo keeps its original file and not a smaller one. It has the file name its caption is stored under, the right ending, its date, and enough pixels for a full page in the book.
+A shared photo keeps its original file and not a smaller one. It has the file name its caption is stored under, the right ending, its date, and enough pixels for a full page in the book.
 
 ## Seeing without touching
 
@@ -96,7 +96,7 @@ Each entry's folder gets a file, `Photos library.json`, beside `Photo details.js
 }
 ```
 
-The name is the one the file had, so captions, tags, pets and the selection carry on without any change to `Photo details.json`. `cloud` is there once the photo is matched. It is Apple's cloud identifier, which means the same item on every Mac that shares the library. The identifier that a Mac uses for itself is only kept in the app's cache and looked up again when it's missing.
+The name is the one the file had, so captions, tags, pets and sharing carry on without any change to `Photo details.json`. `cloud` is there once the photo is matched. It is Apple's cloud identifier, which means the same item on every Mac that shares the library. The identifier that a Mac uses for itself is only kept in the app's cache and looked up again when it's missing.
 
 Two more marks can be there. `none` means that someone looked at the likely ones and it was none of them, so it isn't asked again unless they want it to be. `out` means that someone took the photo out of the entry, which changes nothing in Photos.
 
@@ -108,7 +108,7 @@ The place is rounded to about a kilometre. It stays in the family's folder: noth
 
 ## A folder to carry
 
-"Make a light folder" in Settings makes a new PetSits folder, called `OurPetSits` unless another name is chosen, for a Mac that has the library. It holds the stories, the list, details, pets, selected originals, small pictures and the links, still without identifiers. Text files and documents in other folders beside the sits, such as an introduction, are copied too. The app doesn't show those. The full folder isn't changed. The matching then happens on the other Mac, because only that one can see the library.
+"Make a light folder" in Settings makes a new PetSits folder, called `OurPetSits` unless another name is chosen, for a Mac that has the library. It holds the stories, the list, details, pets, the originals of shared photos, small pictures and the links, still without identifiers. Text files and documents in other folders beside the sits, such as an introduction, are copied too. The app doesn't show those. The full folder isn't changed. The matching then happens on the other Mac, because only that one can see the library.
 
 From then on the light folder is the one to write in. Changes made in both would have to be put together by hand, and the app says so before it makes one. `Light folder.json` marks a light folder, with the date it was made. The full one gets no mark, because nothing in it is changed. The full folder is still the family's complete copy of the originals. It should be kept, and backed up.
 
@@ -132,7 +132,7 @@ The folder takes about 3 GB of iCloud storage there, and a second Mac on the sam
 
 ## New sits
 
-"Check for photos" is beside the dates, on the page for a new entry and on the one for changing it. It offers the photos in Photos from the days on the page, saved or not, and puts those near its place first. Photos that the entry has are left out, and those of another entry are in a group of their own that names it. The choice is kept on the page and becomes links when the entry is saved, so leaving the page drops it. Nothing is copied until a photo is selected.
+"Check for photos" is beside the dates, on the page for a new entry and on the one for changing it. It offers the photos in Photos from the days on the page, saved or not, and puts those near its place first. Photos that the entry has are left out, and those of another entry are in a group of their own that names it. The choice is kept on the page and becomes links when the entry is saved, so leaving the page drops it. Nothing is copied until a photo is shared.
 
 A full folder doesn't have the button, because its photos are files. If the app may not look in Photos yet, the button leads there and back without losing what was typed.
 
@@ -142,14 +142,14 @@ Photos knows the moment a photo was taken, and doesn't say in which time zone. T
 
 1. Cloud identifiers are Apple's to change. That is why name, size and place are kept beside them.
 2. Originals from iCloud can take many seconds each on a slow connection. The app shows the small picture at once and the full one when it comes.
-3. Deleting a photo from Photos deletes it everywhere, including for this app. Only selected ones are safe in the folder. The full folder has the rest.
+3. Deleting a photo from Photos deletes it everywhere, including for this app. Only shared ones are safe in the folder. The full folder has the rest.
 4. Two folders can drift apart, as above.
 5. A few aren't found, fewer than one in a hundred in the first real library, and better matching didn't change that. The cause isn't confirmed. The likely ones are what Photos leaves out of a list unless it's asked: hidden photos and the unpicked frames of a burst. Others may have been deleted since the download. They keep their small pictures, and it was decided to leave it at that.
 
 ## In order
 
 1. Matching, the helper and an invented library to test with. Done.
-2. Listing, showing and selecting photos through links. Done.
+2. Listing, showing and sharing photos through links. Done.
 3. The light folder. Done.
 4. Connecting, matching and the list of near misses. Done.
 5. Suggestions for new sits. Done.

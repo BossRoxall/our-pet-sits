@@ -73,7 +73,7 @@ test('iPhone photos: right way up, Live Photos together, and only plain JPEG and
   assert.equal(await corners(page, (await tile('IMG_0043').locator('img').getAttribute('data-src'))!), UPRIGHT);
 
   for (const n of ['IMG_0041', 'IMG_0042']) await tile(n).locator('.tick').click();
-  await page.getByText('Selected (2)').waitFor();
+  await page.getByText('Shared (2)').waitFor();
   await offlineCopy(r);
   await page.getByLabel(/isn’t over yet/).uncheck(); // the invented family lives in the future
   await button('Make the copy').click();

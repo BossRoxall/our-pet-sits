@@ -12,7 +12,9 @@ import { photosSettings, startPhotos } from './photos-dialogs.ts';
 import { isAway, whyAway } from './photos-library.ts';
 import { publishDialog, startPublishing } from './publish/dialog.ts';
 import { publishButton, recount } from './publish/since.ts';
+import { trashPhotos } from './remove.ts';
 import { notThisPet, petTools, pictureButton, sameQuestion } from './same-pets.ts';
+import { nextPendingButton, statusBar, statusFilter, statusMark } from './status.ts';
 import { makeThumb } from './thumbs.ts';
 import { startUpdates, updateDialog } from './update.ts';
 import { welcome } from './welcome.ts';
@@ -40,6 +42,8 @@ export function accept(r: LoadResult | null) {
   if (r.problems.join() !== told) note(r.problems[0] || '');
   told = r.problems.join();
   if (r.cloud) cloudOnce();
+  // A redraw would forget photos marked for removing. The next look, once they are gone, picks this up.
+  if (document.querySelector('.tile.marked-remove')) return;
   const now = JSON.stringify([r.entries, r.pets]);
   if (now === snapshot) return;
   snapshot = now;
@@ -59,11 +63,14 @@ async function toggle(e: Entry, m: MediaItem) {
   if (!on) m.from = 'All images';
   remember();
 }
-function selectButton(e: Entry, m: MediaItem, changed: () => void) {
+export function selectButton(e: Entry, m: MediaItem, changed: () => void) {
   const b = h('button', {
-    class: 'tick',
+    type: 'button',
+    class: 'tick share',
+    // Busy rather than disabled: a disabled button loses the keyboard, and a photo from iCloud can take a while.
     onclick: async () => {
-      b.disabled = true;
+      if (b.getAttribute('aria-disabled') === 'true') return;
+      b.setAttribute('aria-disabled', 'true');
       try {
         await toggle(e, m);
         draw();
@@ -71,11 +78,11 @@ function selectButton(e: Entry, m: MediaItem, changed: () => void) {
       } catch (err) {
         problem(err);
       }
-      b.disabled = false;
+      b.removeAttribute('aria-disabled');
     },
   });
   const draw = () => {
-    b.textContent = m.selected ? 'Selected' : 'Select';
+    b.replaceChildren(...(m.selected ? [icon('check'), 'Shared'] : ['Share']));
     b.setAttribute('aria-pressed', String(m.selected));
   };
   draw();
@@ -146,7 +153,14 @@ export function startOwner() {
       e.media.length > 1
         ? [h('button', { class: 'btn small', onclick: () => duplicatesDialog(own(e)) }, 'Find duplicates')]
         : [],
+    statusBar,
+    statusMark,
+    nextPendingButton,
+    statusFilter,
     selectButton,
+    trash: (e, list) => trashPhotos(own(e), list),
+    trashWord,
+    holding: (on, count = 0) => api.setMarked(on ? count : 0),
     aboutPhoto,
     labels,
     sameQuestion,
@@ -178,9 +192,10 @@ export function startOwner() {
     whyAway,
   };
   // Pick up stories saved in another program and photos moved by hand. Never
-  // while something is open that a redraw would throw away.
+  // while something is open that a redraw would throw away, such as photos marked for removing.
   api.onFocus(() => {
-    if (!document.querySelector('dialog[open], .panel') && app.view.page !== 'form') reload().catch(problem);
+    if (!document.querySelector('dialog[open], .panel, .tile.marked-remove') && app.view.page !== 'form')
+      reload().catch(problem);
   });
   api.onProblem((text) => note(text));
   startPhotos();

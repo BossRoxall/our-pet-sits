@@ -1,4 +1,5 @@
 import type { Online, PublishChoices, Result, SiteInfo, Source } from './site.ts';
+import type { Status } from './status.ts';
 import type { UpdateState } from './updates.ts';
 
 export type EntryType = 'Sit' | 'Between' | 'Home';
@@ -165,6 +166,9 @@ export interface OwnedEntry extends Entry {
   storyHash: string | null;
   /** The whole entry is just for us: it is never shared. */
   ours: boolean;
+  /** Whether the entry has been dealt with, and the day it was. Family only: never shared. */
+  status: Status;
+  statusOn: string;
 }
 
 export type FieldName = 'type' | 'start' | 'end' | 'place' | 'country' | 'pets' | 'arrived' | 'lat' | 'lng' | 'ours';
@@ -193,6 +197,8 @@ export interface Failure {
   name: string;
   why: string;
 }
+/** Why trashPhotos with keepShared left a photo. The window looks for it, to show the photo as shared. */
+export const SHARED_NOW = 'It is shared now, so it was left.';
 export interface FileInfo {
   size: number;
   w?: number;
@@ -291,12 +297,20 @@ export interface Api {
   /** Puts words on the clipboard. */
   copy(text: string): Promise<void>;
   saveEntry(request: SaveRequest): Promise<SaveResult>;
+  /** Marks an entry done, skipped or still to do. Returns its line's new key, for the next change. */
+  setStatus(was: { folder: string | null; row: RowKey | null }, status: Status, on: string): Promise<RowKey>;
   /** Takes an entry off the timeline. It goes to the Trash a little later, unless it is undone. */
   deleteEntry(was: Was): Promise<void>;
   undoDelete(): Promise<boolean>;
   /** `names` has what each file is called now, or null for one that failed. */
   addPhotos(folder: string, files: File[]): Promise<{ added: string[]; failed: Failure[]; names: (string | null)[] }>;
-  trashPhotos(folder: string, names: string[], keeper?: string): Promise<{ done: string[]; failed: Failure[] }>;
+  /** `keeper` takes over a shared copy. With `keepShared`, a photo that is shared is left where it is. */
+  trashPhotos(
+    folder: string,
+    names: string[],
+    keeper?: string,
+    keepShared?: boolean,
+  ): Promise<{ done: string[]; failed: Failure[] }>;
   changePhotos(folder: string, names: string[], change: PhotoChange): Promise<DetailsResult>;
   /** Renames a tag everywhere, joining it to one that is already called that. Null takes it off every photo. */
   changeTag(tag: string, to: string | null): Promise<number>;
@@ -307,6 +321,8 @@ export interface Api {
   compareFiles(folder: string): Promise<Comparison>;
   findPlaces(text: string): Promise<Place[]>;
   setUnsaved(unsaved: boolean): void;
+  /** How many photos are marked for removing, so that closing the window asks about them. */
+  setMarked(count: number): void;
   shareStart(): Promise<boolean>;
   sharePhoto(name: string, bytes: Uint8Array): Promise<void>;
   shareVideo(name: string, folder: string, sub: string, original: string): Promise<void>;

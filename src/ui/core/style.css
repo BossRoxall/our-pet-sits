@@ -969,6 +969,10 @@ main.timeline-page {
 .finder > * {
   padding-inline: 2rem;
 }
+.find-all {
+  display: grid;
+  gap: var(--s2);
+}
 .find-row {
   display: flex;
   gap: 0.7rem;

@@ -55,7 +55,7 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   const { page, button } = r;
   await openStory(r);
   for (const n of [5, 4, 3]) await page.locator('.tile .tick').nth(n).click(); // the video, the HEIC and one JPEG
-  await page.getByText('Selected (3)').waitFor();
+  await page.getByText('Shared (3)').waitFor();
   // One photo that goes with the copy has something said about it, and so has one that doesn't.
   const viewer = page.locator('.viewer');
   const say = async (n: number, caption: string, tag: string) => {
@@ -78,7 +78,7 @@ test('a shared copy opens from the disk, only looks, and holds nothing private',
   await page.getByLabel(/isn’t over yet/).uncheck(); // the invented family lives in the future
   await button('Make the copy').click();
   await page.getByText('Your copy is ready').waitFor({ timeout: 20000 });
-  await button('Done').click();
+  await button(/^Done$/).click();
 
   const files = walk(to);
   assert.equal(files.filter((f) => /photos.*\.jpg$/.test(f)).length, 5);

@@ -26,7 +26,7 @@ export const PROBLEMS: Record<SiteProblem, [title: string, ...text: string[]]> =
   ],
   full: [
     'There isn’t room on the site',
-    'Its storage is nearly full. Select fewer videos, which take the most room, and publish again.',
+    'Its storage is nearly full. Share fewer videos, which take the most room, and publish again.',
     SAFE,
   ],
   limit: [

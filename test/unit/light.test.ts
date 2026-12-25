@@ -19,6 +19,7 @@ import { FromPhotos } from '../../src/main/from-photos.ts';
 import * as L from '../../src/main/library.ts';
 import { makeLight } from '../../src/main/light.ts';
 import { Photos } from '../../src/main/photos.ts';
+import { setStatus } from '../../src/main/save.ts';
 import { stopAtEnd, tempDir } from '../tmp.ts';
 import { F1, makeFamily } from './family.ts';
 
@@ -351,4 +352,17 @@ test('a new light folder takes the place of a trial one, with nothing left of th
 test('a photo from far away gets about the time it was there', () => {
   const name = localName({ taken: at('2030-02-05T22:00:00'), name: 'IMG_1.HEIC', kind: 'photo', at: [-37, 175] });
   assert.equal(name, '2030-02-06 10.00.00 IMG_1.HEIC');
+});
+
+test('a light folder keeps each sit’s status', async (t) => {
+  const { f, small, to } = await family(t);
+  const { entries } = (await L.readLibrary(f.root))!;
+  await setStatus(f.library, entries[0], 'done', '2030-02-24');
+  await makeLight(f.library, to, { small: async () => small });
+  const read = await L.readLibrary(to);
+  assert.deepEqual(
+    read!.entries.map((e) => [e.status, e.statusOn]),
+    (await L.readLibrary(f.root))!.entries.map((e) => [e.status, e.statusOn]),
+  );
+  assert.deepEqual([read!.entries[0].status, read!.entries[0].statusOn], ['done', '2030-02-24']);
 });

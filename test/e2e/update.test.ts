@@ -29,6 +29,14 @@ test('a new version waits for a quiet moment, and Later means later', async (t) 
   await r.button('Cancel').first().click();
   await notice(r).waitFor();
 
+  // And while photos are being picked out to remove.
+  await r.page.locator('.photos-head').getByRole('button', { name: 'Remove photos' }).click();
+  await notice(r).waitFor({ state: 'detached' });
+  await r.page.waitForTimeout(2500);
+  assert.equal(await notice(r).count(), 0);
+  await r.button(/^Done$/).click();
+  await notice(r).waitFor();
+
   await r.button('Later').click();
   await r.page.waitForTimeout(2500);
   assert.equal(await notice(r).count(), 0);

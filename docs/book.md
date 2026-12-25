@@ -1,6 +1,6 @@
 # The printed book
 
-"Make a book" lays out a PDF from the selected photos, the stories, the captions and the pets. This page is about paper: what the file is like, and which print services will take it. The services' rules were read in December 2026 and change, so check them again before a big order.
+"Make a book" lays out a PDF from the shared photos, the stories, the captions and the pets. This page is about paper: what the file is like, and which print services will take it. The services' rules were read in December 2026 and change, so check them again before a big order.
 
 ## The file
 

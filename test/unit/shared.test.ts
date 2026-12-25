@@ -8,7 +8,7 @@ import { readPrefs } from '../../src/shared/prefs.ts';
 import { matches, NO_FILTERS, petKinds, readQuery, snippet } from '../../src/shared/search.ts';
 import { shareData } from '../../src/shared/share-data.ts';
 import { fingerprint, groups, type Look, SIDE, sharpness } from '../../src/shared/similar.ts';
-import type { Entry, MediaItem, Point } from '../../src/shared/types.ts';
+import type { Entry, MediaItem, OwnedEntry, Point } from '../../src/shared/types.ts';
 import { makeFamily } from './family.ts';
 
 const entry = (part: Partial<Entry> = {}): Entry => ({
@@ -186,4 +186,24 @@ test('moving points into the list changes only those cells, once, after a backup
   );
   assert.ok(csv().includes('something odd,"left, by hand"\r\n'));
   assert.equal((await fillPoints(root, true)).filled, 0);
+});
+
+test('status never reaches a shared copy', () => {
+  const e: OwnedEntry = {
+    ...entry(),
+    petsRaw: '',
+    host: '',
+    folder: null,
+    row: { i: 1, raw: '' },
+    storyHash: null,
+    ours: false,
+    status: 'done',
+    statusOn: '2030-02-24',
+  };
+  const out = shareData([e, entry()], new Map(), { only: false, stories: true });
+  const keys = (v: unknown): string[] =>
+    v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [k, ...keys(x)]) : [];
+  assert.equal(out.entries.length, 2);
+  assert.ok(!keys(out).some((k) => /status/i.test(k)));
+  assert.doesNotMatch(JSON.stringify(out), /Done 2030-02-24|2030-02-24/);
 });

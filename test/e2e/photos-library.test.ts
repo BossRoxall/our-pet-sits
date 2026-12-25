@@ -40,7 +40,7 @@ const LINKS = {
   '2030-02-03 11.15.00 IMG_0104.JPG': { size: [40, 30] },
 };
 
-test('photos kept in Photos: seen, opened, selected and taken out, with clear words when they can’t be had', async (t) => {
+test('photos kept in Photos: seen, opened, shared and taken out, with clear words when they can’t be had', async (t) => {
   const lib = invented(t);
   lib.set({ offline: true });
   const r = await start(t, lib.env);
@@ -79,9 +79,9 @@ test('photos kept in Photos: seen, opened, selected and taken out, with clear wo
   lib.set();
   await page.locator('.getting').getByRole('button', { name: 'Try again' }).click();
   await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.stage > img')?.naturalWidth);
-  // Selecting brings the original here, under its own name.
-  await page.locator('.viewer .top').getByRole('button', { name: 'Select' }).click();
-  await page.locator('.viewer .top').getByRole('button', { name: 'Selected' }).waitFor();
+  // Sharing brings the original here, under its own name.
+  await page.locator('.viewer .top').getByRole('button', { name: 'Share' }).click();
+  await page.locator('.viewer .top').getByRole('button', { name: 'Shared' }).waitFor();
   const chosen = path.join(family.dir, 'Selected images', '2030-02-03 11.05.00 IMG_0102.JPG');
   assert.deepEqual(fs.readFileSync(chosen), fs.readFileSync(path.join(FIXTURES, 'picture-3.jpg')));
   await page.keyboard.press('ArrowRight');
@@ -99,9 +99,9 @@ test('photos kept in Photos: seen, opened, selected and taken out, with clear wo
   assert.deepEqual([...new Set(asked)].sort(), ['here', 'original', 'small']);
 
   // Taking one out of the entry leaves Photos alone, and it stays out.
-  await button('Edit').first().click();
-  await page.getByRole('checkbox', { name: 'Remove 2030-02-03 11.00.00 IMG_0101.HEIC' }).check();
-  await button('Take 1 photo out').click();
+  await page.locator('.photos-head').getByRole('button', { name: 'Remove photos' }).click();
+  await tile('IMG_0101').locator('.open').click();
+  await button('Take 1 out').click();
   const ask = page.getByRole('dialog', { name: 'Take 1 photo out of this entry?' });
   await ask.getByText('nothing changes there').waitFor();
   await ask.getByRole('button', { name: 'Take out' }).click();
@@ -152,7 +152,7 @@ test('a light folder is made, connected, and given more photos', async (t) => {
   assert.deepEqual(await faults(full.page), []);
   await full.button('Choose where').click();
   await full.page.getByRole('heading', { name: 'The light folder is ready' }).waitFor();
-  await full.button('Done').click();
+  await full.button(/^Done$/).click();
   assert.ok(fs.existsSync(path.join(to, 'Light folder.json')));
 
   // On the other Mac: a library with one that is sure, one that was cropped, and a new one.
@@ -291,7 +291,7 @@ test('many that might be there are sorted a page at a time, and a wrong answer c
   await button('None of these').click();
   await page.getByText('That was the last one.').waitFor();
   assert.equal(links().filter((l) => l.none).length, 1);
-  await button('Done').click();
+  await button(/^Done$/).click();
   await page.keyboard.press('Escape');
   await button('Settings').click();
   await button('Connect to Photos').click();

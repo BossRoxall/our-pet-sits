@@ -103,7 +103,7 @@ test('stories: every view, arrow keys, viewer and slideshow', async (t) => {
   assert.equal(await page.locator('.viewer').count(), 0);
 });
 
-test('selecting a photo does not move the page', async (t) => {
+test('sharing a photo does not move the page', async (t) => {
   const r = await start(t);
   const { page, family } = r;
   await openStory(r);
@@ -113,7 +113,7 @@ test('selecting a photo does not move the page', async (t) => {
   const top = () => page.locator('.scroller').evaluate((e) => e.scrollTop);
   const before = await top();
   await tick.click();
-  await page.getByText('Selected (1)').waitFor();
+  await page.getByText('Shared (1)').waitFor();
   assert.equal(await top(), before);
   const { readdirSync } = await import('node:fs');
   assert.deepEqual(readdirSync(`${family.dir}/Selected images`), ['2030-02-05 12.00.00 CLIP.mp4']);

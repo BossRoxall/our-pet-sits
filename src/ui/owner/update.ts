@@ -24,7 +24,7 @@ const quiet = () =>
   !document.hidden &&
   app.view.page !== 'form' &&
   !app.unsaved() &&
-  !document.querySelector('dialog[open], .panel, .note, .player.going, .marking') &&
+  !document.querySelector('dialog[open], .panel, .note, .player.going, .marking, .removing') &&
   !(document.activeElement && typing({ target: document.activeElement } as unknown as Event));
 
 function look() {

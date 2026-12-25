@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { dateReader, parseFolder } from '../shared/names.ts';
+import { readStatus } from '../shared/status.ts';
 import type { EntryType, MediaFolder, MediaItem, OwnedEntry, PetRecord, Point } from '../shared/types.ts';
 import { follow, identify } from '../shared/who.ts';
 import * as C from './csv.ts';
@@ -221,6 +222,7 @@ export async function readLibrary(root: string): Promise<Read | null> {
   const used = new Set<string>();
   type Listed = Omit<OwnedEntry, 'id' | 'story' | 'storyHash' | 'media' | 'who'>;
   const listed: Listed[] = rows.map(({ i, raw, v, start, end }) => {
+    const { status, on: statusOn } = readStatus(v.Status || '');
     const folder = v.Folder ? byName.get(v.Folder.normalize('NFC')) || byDates(`${start} to ${end}`) : null;
     if (folder) used.add(folder);
     return {
@@ -234,6 +236,8 @@ export async function readLibrary(root: string): Promise<Read | null> {
       host: v.Host || '',
       arrived: v['Arrived by'] || '',
       ours: justForUs(v['Just for us']),
+      status,
+      statusOn,
       at: point(v.Latitude, v.Longitude) || places[v.Place] || null,
       folder,
       row: { i, raw },
@@ -250,6 +254,8 @@ export async function readLibrary(root: string): Promise<Read | null> {
         host: '',
         arrived: '',
         ours: false,
+        status: 'pending',
+        statusOn: '',
         at: places[named.place] || null,
         folder: f,
         row: null,
@@ -308,6 +314,11 @@ export async function readLibrary(root: string): Promise<Read | null> {
   return { library, entries, pets, problems };
 }
 
+const stillLinked = async (dir: string, name: string) => {
+  const l = (await readLinks(dir)).get(name);
+  return !!l && !l.out;
+};
+
 /** Resolve a folder in the timeline, refusing anything that would leave it. */
 export function entryDir({ timeline }: Library, folder: string): string {
   if (!parseFolder(folder) || folder !== path.basename(folder) || folder.includes('\\'))
@@ -321,21 +332,27 @@ export function mediaPath(library: Library, folder: string, sub: string, name: s
   return path.join(dir, sub, name);
 }
 
-/** `fetched` gets a photo that has no file here. */
+/** `fetched` is a copy, from Photos, of a photo that has no file here. */
 export async function setSelected(
   library: Library,
   folder: string,
   name: string,
   on: boolean,
-  fetched?: () => Promise<string>,
+  fetched?: string,
 ): Promise<void> {
   const original = mediaPath(library, folder, ALL, name);
   const chosen = mediaPath(library, folder, SELECTED, name);
   if (on) {
     if (await exists(chosen)) return;
+    const here = await exists(original);
+    // Fetched before its turn came, so it may have been taken out of the entry meanwhile.
+    if (!here && !(fetched && (await stillLinked(entryDir(library, folder), name))))
+      throw new Error(
+        'It moved, or was taken out of this entry, before it could be shared. Press Share again if it should be.',
+      );
     await fsp.mkdir(path.dirname(chosen), { recursive: true });
     // FICLONE: where the disk allows it, the copy shares its storage with the original.
-    const from = fetched && !(await exists(original)) ? await fetched() : original;
+    const from = here ? original : fetched!;
     // Under another name until all of it is there: a copy from the cache may be on another disk.
     const making = path.join(path.dirname(chosen), `.${name}.${process.pid}.tmp`);
     try {
@@ -356,7 +373,7 @@ export async function setSelected(
   const [a, b] = await Promise.all([fsp.readFile(original), fsp.readFile(chosen)]);
   if (!a.equals(b))
     throw new Error(
-      'The selected copy was edited, so it was left in place. Remove it from the folder if you no longer want it.',
+      'The shared copy was edited, so it was left in place. Remove it from the folder if you no longer want it.',
     );
   await fsp.unlink(chosen);
 }

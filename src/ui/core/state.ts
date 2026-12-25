@@ -42,9 +42,32 @@ export interface Owner {
   /** Beside the entry's name, and beside the word Photos. */
   storyTools(e: Entry): Node[];
   photoTools(e: Entry): Node[];
+  /** Under the heading of a sit: done, skipped or still to do. Empty where there is nothing to sort. */
+  statusBar(e: Entry): Node | '';
+  /** On a Timeline row. */
+  statusMark(e: Entry): Node | '';
+  /** Above the Timeline: how many are left, and a way to the next. */
+  nextPendingButton(): Node | '';
+  /** Which sits the Timeline shows: all, or only those still to do, done or skipped. */
+  statusFilter: {
+    picker(changed: () => void): Node;
+    keeps(e: Entry): boolean;
+    on(): boolean;
+    /** Reads after the word "Entries". */
+    says(): string;
+    /** The chip's words, or nothing when all are shown. */
+    chip(): string;
+    clear(): void;
+  };
   /** Pets and tags for the photos in `list`, which may change. */
   labels(e: () => Entry, list: () => MediaItem[], changed: (list: MediaItem[]) => void, everywhere?: boolean): Labels;
   selectButton(e: Entry, m: MediaItem, changed: () => void): HTMLButtonElement;
+  /** Asks, then moves the photos to the Trash. Answers with the names of those that went. */
+  trash(e: Entry, list: MediaItem[]): Promise<string[]>;
+  /** What the Trash is called on this computer. */
+  trashWord: string;
+  /** The page holds `count` photos marked for removing, or none. Closing the window asks about them. */
+  holding(on: boolean, count?: number): void;
   /** `next` goes to the next photo, and says whether there was one. */
   aboutPhoto(next: () => boolean, changed: (m: MediaItem) => void): About;
   /** On the Pets page: which are the same, above the list and on a pet's own page. */

@@ -9,6 +9,9 @@
   background: var(--sheet);
   color: var(--ink);
   border: 1.5px solid var(--edge);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .tick:hover {
   border-color: var(--accent);
@@ -18,8 +21,21 @@
   border-color: var(--accent);
   color: var(--on-accent);
 }
-.tile.on .ph {
-  box-shadow: 0 0 0 4px var(--accent);
+/* While a share is under way. Not :disabled, which would take the keyboard away. */
+.tick.share[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+.tick.share[aria-pressed="true"] {
+  background: var(--shared);
+  border-color: var(--shared);
+  color: var(--on-shared);
+}
+.tile.shared .ph {
+  box-shadow: 0 0 0 4px var(--shared);
+}
+.tick[aria-pressed="true"] .icon {
+  margin-right: 0.3rem;
 }
 .tile.gone .ph {
   opacity: 0.35;
@@ -29,9 +45,9 @@
   min-height: var(--control);
   border-radius: 6px;
 }
-.viewer .tick[aria-pressed="true"] {
-  background: #fff;
-  color: #0c1110;
+.viewer .tick.share[aria-pressed="true"] {
+  background: var(--shared);
+  color: var(--on-shared);
 }
 
 /* Under a photo that fills the window. */
@@ -136,6 +152,55 @@
 }
 .tile.marked .ph {
   box-shadow: 0 0 0 4px var(--accent);
+}
+/* Removing photos: a red bar until Done. A marked photo is greyed and has a bin, so red is not the only sign. */
+.photos-head.removing {
+  background: var(--remove-wash);
+  border: 2px solid var(--remove);
+  border-radius: 8px;
+  padding: var(--s2) var(--s3);
+}
+.photos-head.removing .btn:not(.main) {
+  border-color: var(--ink);
+}
+.photos-head.removing .btn.main.danger {
+  background: var(--remove);
+  border-color: var(--remove);
+  color: var(--on-remove);
+}
+.photos-head.removing .btn.main.danger:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.tile.marked-remove .mark-box {
+  background: var(--remove);
+  color: var(--on-remove);
+  border-color: var(--remove);
+}
+.tile.marked-remove .mark-box .icon {
+  visibility: visible;
+}
+.tile.marked-remove .ph {
+  box-shadow: 0 0 0 4px var(--remove);
+}
+.tile.marked-remove .ph > * {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.no-remove {
+  position: absolute;
+  right: 0.5rem;
+  top: 0.5rem;
+  padding: 0.2rem 0.7rem;
+  border-radius: 1.2rem;
+  font-weight: 600;
+  background: var(--shared);
+  color: var(--on-shared);
+  pointer-events: none;
+}
+.tile .open[aria-disabled="true"] {
+  cursor: not-allowed;
 }
 .tag-list {
   list-style: none;
@@ -361,26 +426,6 @@
   font-style: normal;
   overflow-wrap: anywhere;
   text-align: center;
-}
-.bin {
-  position: absolute;
-  right: 0;
-  top: 0;
-  padding: 0.7rem;
-  cursor: pointer;
-  background: var(--sheet);
-  border-bottom-left-radius: 8px;
-  line-height: 0;
-}
-label.bin {
-  width: auto;
-  height: auto;
-  margin: 0;
-  border: 0;
-  pointer-events: auto;
-}
-.tile:has(.bin :checked) .ph {
-  opacity: 0.4;
 }
 .save-bar {
   position: sticky;
@@ -811,4 +856,58 @@ dialog .actions:has(+ .pairs) {
 dialog.photos-dialog:has(.which, .pairs) {
   width: min(60rem, 94vw);
   max-width: none;
+}
+
+/* Done, skipped or still to do. Always in words, so the colour is never the only sign. */
+.status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s3);
+}
+.status-says {
+  font-weight: 700;
+}
+.status-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.row .sit-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: var(--s1);
+  padding: 0 0.6rem;
+  font-weight: 700;
+  color: var(--link);
+  background: var(--wash);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+/* Skipped is quieter than the others: plain words, no box. */
+.row .sit-status.skipped {
+  color: var(--soft);
+  background: none;
+  border-color: transparent;
+  padding-inline: 0;
+  font-weight: 400;
+}
+/* In the Filters panel, in line with the pickers above it (.month in style.css). */
+.status-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.status-filter > span {
+  min-width: 6.4rem;
+}
+@media (max-width: 560px) {
+  .status-filter {
+    display: grid;
+    justify-items: start;
+    gap: 0.2rem;
+  }
 }

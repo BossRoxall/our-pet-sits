@@ -41,6 +41,7 @@ const api: Api = {
   showFolder: call('show-folder'),
   copy: call('copy'),
   saveEntry: call('save-entry'),
+  setStatus: call('set-status'),
   deleteEntry: call('delete-entry'),
   undoDelete: call('undo-delete'),
   // The window only ever hands over files someone chose; it never sees or sends paths.
@@ -54,6 +55,7 @@ const api: Api = {
   compareFiles: call('compare-files'),
   findPlaces: call('find-places'),
   setUnsaved: (unsaved) => ipcRenderer.send('unsaved', unsaved),
+  setMarked: (count) => ipcRenderer.send('marked', count),
   shareStart: call('share-start'),
   sharePhoto: call('share-photo'),
   shareVideo: call('share-video'),

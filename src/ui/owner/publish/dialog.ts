@@ -233,7 +233,7 @@ export async function publishDialog(connect = false) {
         try {
           await api.copy(text);
         } catch {
-          failed.textContent = 'That couldn’t be copied. Select the words above and copy them from the Edit menu.';
+          failed.textContent = 'That couldn’t be copied. Highlight the words above and copy them from the Edit menu.';
           return;
         }
         b.textContent = 'Copied';
@@ -299,7 +299,7 @@ export async function publishDialog(connect = false) {
         : h(
             'p',
             {},
-            'Nothing is online yet. Publishing puts your stories and selected photos on a web site that your friends can look at but not change.',
+            'Nothing is online yet. Publishing puts your stories and shared photos on a web site that your friends can look at but not change.',
           ),
       current && link(),
       broken
@@ -339,12 +339,12 @@ export async function publishDialog(connect = false) {
           'stories',
           'The stories. They say candid things about some homes and owners, so read them first if owners might see this.',
         ),
-        box('only', 'Only entries with selected photos'),
+        box('only', 'Only entries with shared photos'),
         box('over', 'Leave out anything that isn’t over yet, so nobody can tell when you’re away'),
         h(
           'p',
           { class: 'hint' },
-          'Only the photos you selected go, made smaller, without the details of where they were taken. Owners’ names from the list are left out. Names written in the stories stay.',
+          'Only the photos you shared go, made smaller, without the details of where they were taken. Owners’ names from the list are left out. Names written in the stories stay.',
         ),
       ),
       buttons(

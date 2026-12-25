@@ -12,6 +12,7 @@ This page has the rules the app follows and the review they came from. When a sc
 - A page's own controls sit in one bar directly under the app bar. "Back" is always its first item, on the left. Previous and Next are always its last, on the right.
 - Nothing floats over the map except what acts on the map itself: zoom, globe or flat, kind of map, and the key to the dots.
 - What belongs to photos sits beside the word Photos. What belongs to the whole entry sits beside its name.
+- A sit's status (Mark as done, Skip for now, Set back to pending) is a bar of its own under the sit's name, only in the family's app. Each sit on the Timeline says To do, Done or Skipped in words, and Go to the next pending sit is above the search box, with how many are left. Skipped is shown more quietly than the other two.
 
 ### Buttons
 
@@ -49,7 +50,7 @@ There are two kinds, both made in `src/ui/core/overlay.ts`. Nothing else may ope
 
 ### Photos
 
-- Selecting is one click and never opens anything. Tags and pets for many photos at once are behind their own button, which turns the grid to marking until Done.
+- Sharing is one click and never opens anything. Removing many photos is its own mode, with a red bar, until Done; shared photos can't be removed in it. Tags and pets for many photos at once are behind their own button, which turns the grid to marking until Done.
 - Captions, tags and pets are never asked for. A photo without them looks finished.
 - A caption is saved with Enter, which also goes to the next photo. It is what a screen reader says for the photo.
 - A photo is shown whole wherever it is the thing being looked at, and always in the book.

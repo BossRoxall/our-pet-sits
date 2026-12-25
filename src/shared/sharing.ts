@@ -4,7 +4,7 @@ import type { OwnedEntry } from './types.ts';
 
 export interface Outgoing {
   /** Copies, whose stories have no private words left in them. */
-  entries: OwnedEntry[];
+  entries: Omit<OwnedEntry, 'status' | 'statusOn'>[];
   /** Kept just for us. */
   ours: OwnedEntry[];
   /** Not over yet, so sharing it would say the house is empty, or when it will be. */
@@ -34,7 +34,10 @@ export function outgoing(all: OwnedEntry[], { stories = true, today = '' } = {})
     else {
       const lines = [...(stories ? brokenMarks(e.story) : []), ...around(e).filter(looksPrivate)];
       if (lines.length) out.broken.push({ e, lines });
-      else out.entries.push({ ...e, story: stories ? publicStory(e.story) : '' });
+      else {
+        const { status: _status, statusOn: _statusOn, ...shared } = e;
+        out.entries.push({ ...shared, story: stories ? publicStory(e.story) : '' });
+      }
     }
   }
   return out;

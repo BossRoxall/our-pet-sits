@@ -158,7 +158,7 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
                 photo(e, m),
               ),
               h('p', { class: 'name' }, n),
-              h('p', { class: 'hint' }, sizeText(info[n]), m.selected ? '. Selected' : ''),
+              h('p', { class: 'hint' }, sizeText(info[n]), m.selected ? '. Shared' : ''),
               keep
                 ? h('p', { class: 'keeping' }, 'Keep this one')
                 : h(

@@ -56,6 +56,22 @@ export function settingsDialog() {
   );
   const row = (title: string, control: Node | Node[], hint?: string) =>
     h('section', {}, h('h3', {}, title), control, hint && h('p', { class: 'hint' }, hint));
+  const opens = choice(
+    'Open stories as',
+    STORY_VIEWS.map((x) => [...x]),
+    p.storyView,
+    async (storyView) => {
+      // The page may have photos marked that a redraw would forget. If they are kept, so is the choice.
+      if (app.view.page === 'story' && !(await app.mayLeave())) {
+        opens.querySelectorAll('button').forEach((b, n) => {
+          b.setAttribute('aria-pressed', String(STORY_VIEWS[n][0] === app.prefs.storyView));
+        });
+        return;
+      }
+      setPrefs({ storyView });
+      if (app.view.page === 'story') app.render();
+    },
+  );
   const parts = [
     row('Colours', themes),
     row(
@@ -116,18 +132,7 @@ export function settingsDialog() {
       ],
       'Simple works without the internet. Street and Satellite come from OpenFreeMap and EOX, who can see which part of the map is on screen.',
     ),
-    row(
-      'Open stories as',
-      choice(
-        'Open stories as',
-        STORY_VIEWS.map((x) => [...x]),
-        p.storyView,
-        (storyView) => {
-          setPrefs({ storyView });
-          if (app.view.page === 'story') app.render();
-        },
-      ),
-    ),
+    row('Open stories as', opens),
     row(
       'Shortcuts of one key',
       choice(

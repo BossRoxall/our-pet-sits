@@ -18,12 +18,14 @@ import {
 } from 'electron';
 import { readPrefs } from '../shared/prefs.ts';
 import type { Source } from '../shared/site.ts';
+import type { Status } from '../shared/status.ts';
 import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
 import type {
   LoadResult,
   PhotoChange,
   PhotosState,
+  RowKey,
   SaveRequest,
   ShareData,
   Suggested,
@@ -76,6 +78,8 @@ protocol.registerSchemesAsPrivileged([
 let win: BrowserWindow | null = null;
 let library: L.Library | null = null;
 let unsaved = false;
+/** Photos marked for removing on the page, which closing the window would forget. */
+let marked = 0;
 const lib = () => {
   if (!library) throw new Error('The PetSits folder isn’t open.');
   return library;
@@ -390,7 +394,7 @@ ipcMain.handle('light-make', async () => {
 });
 ipcMain.handle('photo-trouble', (_e, folder: string, name: string) => fromPhotos.why(folder, name));
 ipcMain.handle('set-selected', (_e, folder: string, name: string, on: boolean) =>
-  L.setSelected(lib(), folder, name, on, () => fromPhotos.original(lib(), folder, name)),
+  save.setSelected(lib(), folder, name, on, () => fromPhotos.original(lib(), folder, name)),
 );
 ipcMain.handle('save-thumb', async (_e, folder: string, sub: string, name: string, bytes: Uint8Array) => {
   const out = await cached('thumbs', L.mediaPath(lib(), folder, sub, name));
@@ -407,9 +411,16 @@ ipcMain.handle('save-entry', async (_e, request: SaveRequest) => {
   await finishDelete();
   return save.saveEntry(lib(), request);
 });
+ipcMain.handle(
+  'set-status',
+  async (_e, was: { folder: string | null; row: RowKey | null }, status: Status, on: string) => {
+    await finishDelete();
+    return save.setStatus(lib(), was, status, on);
+  },
+);
 ipcMain.handle('add-photos', (_e, folder: string, files: string[]) => save.addPhotos(lib(), folder, files));
-ipcMain.handle('trash-photos', (_e, folder: string, names: string[], keeper?: string) =>
-  save.trashPhotos(lib(), folder, names, (f) => shell.trashItem(f), keeper),
+ipcMain.handle('trash-photos', (_e, folder: string, names: string[], keeper?: string, keepShared?: boolean) =>
+  save.trashPhotos(lib(), folder, names, (f) => shell.trashItem(f), keeper, keepShared === true),
 );
 ipcMain.handle('change-photos', (_e, folder: string, names: string[], change: PhotoChange) =>
   details.changePhotos(lib(), folder, names, change),
@@ -421,6 +432,9 @@ ipcMain.handle('compare-files', (_e, folder: string) => save.compareFiles(lib(),
 ipcMain.handle('find-places', (_e, text: string) => findPlaces(String(text)));
 ipcMain.on('unsaved', (_e, value: boolean) => {
   unsaved = value;
+});
+ipcMain.on('marked', (_e, count: number) => {
+  marked = Number.isInteger(count) && count > 0 ? count : 0;
 });
 
 ipcMain.handle('share-start', async () => {
@@ -541,23 +555,33 @@ function createWindow() {
     ]).popup();
   });
   win.on('close', (e) => {
-    if (!unsaved) {
+    if (!unsaved && !marked) {
       if (!going) return;
       e.preventDefault();
       finishDelete().then(() => win?.close());
       return;
     }
+    // In what the page last said it holds. The first button keeps it.
     const choice = dialog.showMessageBoxSync(win!, {
       type: 'warning',
-      message: 'You have changes that aren’t saved.',
-      detail: 'If you leave now, what you typed will be lost.',
-      buttons: ['Keep editing', 'Leave without saving'],
+      ...(unsaved
+        ? {
+            message: 'You have changes that aren’t saved.',
+            detail: 'If you leave now, what you typed will be lost.',
+            buttons: ['Keep editing', 'Leave without saving'],
+          }
+        : {
+            message: `Leave without removing the ${marked === 1 ? '1 marked photo' : `${marked} marked photos`}?`,
+            detail: 'Nothing has been removed. Only the marks are forgotten.',
+            buttons: ['Keep them marked', 'Leave'],
+          }),
       defaultId: 0,
       cancelId: 0,
     });
     e.preventDefault();
     if (choice === 0) return;
     unsaved = false;
+    marked = 0;
     win!.close();
   });
   win.on('closed', () => {

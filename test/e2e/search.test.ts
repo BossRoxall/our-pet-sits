@@ -18,7 +18,7 @@ test('search: clicked and typed filters are the same chips, and photos can be th
     await page.getByRole('combobox', { name: 'Add a tag' }).fill('garden');
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'garden, take this tag off' }).waitFor();
-    await button('Done').click();
+    await page.locator('.photos-head').getByRole('button', { name: 'Done', exact: true }).click();
   };
   await mark(2);
   await button('Back to the timeline').click();
