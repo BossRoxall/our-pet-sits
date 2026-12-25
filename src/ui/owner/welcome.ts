@@ -5,7 +5,7 @@ import { plural } from '../core/words.ts';
 import { accept, api } from './owner.ts';
 
 const COPY =
-  'If it is on another drive, first drag the whole PetSits folder from there into Documents. It is large, so that can take an hour or more.';
+  'If it is on another drive, first drag the whole PetSits folder from there into your home folder, beside Documents and not in it. It is large, so that can take an hour or more.';
 
 /** What to say, and whether trying again is the likelier thing to help. */
 function words({

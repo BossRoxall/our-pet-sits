@@ -53,6 +53,18 @@ export function missingDrive(root: string): string | undefined {
   return name && !fs.existsSync(`/Volumes/${name}`) ? name : undefined;
 }
 
+/**
+ * Whether the folder is on a drive other than this Mac's own. Links are followed first, so a home folder that
+ * points at a drive counts as on it, and the Mac's own disk seen through /Volumes doesn't.
+ */
+export function onOtherDrive(root: string, real: (p: string) => string = fs.realpathSync): boolean {
+  let at = root;
+  try {
+    at = real(root);
+  } catch {} // a drive that isn't connected: what was asked for is all there is to go on
+  return /^\/Volumes\/[^/]+/.test(at);
+}
+
 /** Text files may be re-saved by TextEdit, Notepad or Word in other encodings. */
 export function decode(buf: Uint8Array): string {
   if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);

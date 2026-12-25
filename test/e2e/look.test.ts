@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
+import { removeAtEnd } from '../tmp.ts';
 import { openStory, pick, start } from './app.ts';
 
 test('globe: pick, step, filter by dates and play', async (t) => {
@@ -239,4 +241,30 @@ test('with larger text in a small window everything is still inside it', async (
   await inside('timeline');
   await button('Filters').click();
   await inside('filters');
+});
+
+// It was a grid as tall as the window, so its rows spread apart and the buttons grew with them.
+test('the page that asks where the folder is keeps together', async (t) => {
+  const { page, family } = await start(t);
+  const away = `${family.root}-moved`;
+  removeAtEnd(t, away);
+  fs.renameSync(family.root, away);
+  await page.reload();
+  await page.getByRole('heading', { name: 'Where is the PetSits folder?' }).waitFor();
+  // Where each part's words and buttons are, whatever the size of its box.
+  const parts = await page.locator('main.welcome > *').evaluateAll((all) =>
+    all.map((x) => {
+      const r = document.createRange();
+      r.selectNodeContents(x);
+      const b = r.getBoundingClientRect();
+      return { top: b.top, bottom: b.bottom };
+    }),
+  );
+  for (let i = 1; i < parts.length; i++)
+    assert.ok(parts[i].top - parts[i - 1].bottom < 60, `part ${i + 1} is close to the one before it`);
+  const heights = await page
+    .locator('main.welcome .btn')
+    .evaluateAll((all) => all.map((x) => Math.round(x.getBoundingClientRect().height)));
+  assert.equal(heights.length, 2);
+  for (const height of heights) assert.ok(height < 80, `a button is ${height}px tall`);
 });

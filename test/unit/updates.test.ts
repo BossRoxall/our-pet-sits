@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { manifest, old } from '../../scripts/lib/release.ts';
-import { findRoot, missingDrive } from '../../src/main/library.ts';
-import { type Feed, feedFor, newer, newest } from '../../src/shared/updates.ts';
+import { findRoot, missingDrive, onOtherDrive } from '../../src/main/library.ts';
+import { type Feed, feedFor, newer, newest, nextState } from '../../src/shared/updates.ts';
 import { tempDir } from '../tmp.ts';
 import { makeFamily } from './family.ts';
 
@@ -20,6 +20,17 @@ test('a version is newer only when it comes later', () => {
   assert.ok(!newer('0.8.0', '0.8.0'));
   assert.ok(!newer('nonsense', '0.8.0'));
   assert.ok(!newer('9.0.0-beta', '0.8.0'));
+});
+
+test('a finished check says when', () => {
+  const was = { is: 'latest', checked: '2026-12-01T10:00:00.000Z' } as const;
+  const now = '2026-12-24T09:00:00.000Z';
+  for (const next of [{ is: 'latest' }, { is: 'getting', version: '9.9.9' }, { is: 'failed' }] as const)
+    assert.equal(nextState(was, next, now).checked, now, next.is);
+  for (const next of [{ is: 'checking' }, { is: 'ready', version: '9.9.9' }] as const)
+    assert.equal(nextState(was, next, now).checked, was.checked, next.is);
+  assert.equal(nextState({ is: 'idle' }, { is: 'checking' }, now).checked, undefined);
+  assert.equal(nextState(was, { is: 'getting', version: '9.9.9' }, now).version, '9.9.9');
 });
 
 test('the list of versions: made for an app, and refused if it is odd', (t) => {
@@ -63,4 +74,20 @@ test('the PetSits folder is found from what someone is likely to pick', (t) => {
   assert.equal(findRoot(drive), path.join(drive, 'OurPetSits'));
   assert.equal(missingDrive('/Volumes/No such drive 4711/PetSits'), 'No such drive 4711');
   assert.equal(missingDrive(f.root), undefined);
+});
+
+test('a folder is on another drive only where its links lead there', () => {
+  const links: Record<string, string> = {
+    '/Users/ann/PetSits': '/Volumes/Photos drive/PetSits',
+    '/Volumes/Macintosh HD/Users/ann/PetSits': '/Users/ann/PetSits',
+  };
+  const real = (p: string) => links[p] ?? p;
+  assert.equal(onOtherDrive('/Users/ann/PetSits', real), true, 'a home folder that points at a drive');
+  assert.equal(onOtherDrive('/Volumes/Macintosh HD/Users/ann/PetSits', real), false, 'the Mac’s own disk');
+  assert.equal(onOtherDrive('/Volumes/Photos drive/PetSits', real), true);
+  assert.equal(onOtherDrive('/Users/bob/PetSits', real), false);
+  const gone = () => {
+    throw new Error('ENOENT');
+  };
+  assert.equal(onOtherDrive('/Volumes/Unplugged/PetSits', gone), true, 'a drive that isn’t connected');
 });

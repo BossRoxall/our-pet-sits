@@ -10,6 +10,15 @@ export interface UpdateState {
   is: 'off' | 'idle' | 'checking' | 'latest' | 'getting' | 'ready' | 'failed';
   /** The newer one. */
   version?: string;
+  /** When the last check finished, as an ISO time. */
+  checked?: string;
+}
+
+/** The state after `next`, with the time of the last finished check carried along. */
+export function nextState(was: UpdateState, next: UpdateState, now: string): UpdateState {
+  const done = next.is === 'latest' || next.is === 'getting' || next.is === 'failed';
+  const checked = done ? now : was.checked;
+  return checked ? { ...next, checked } : next;
 }
 
 const parts = (v: string) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number);

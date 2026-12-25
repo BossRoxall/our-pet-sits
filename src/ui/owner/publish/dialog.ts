@@ -5,7 +5,7 @@ import type { Entry } from '../../../shared/types.ts';
 import { h, icon, problem } from '../../core/dom.ts';
 import { ask, buttons, type Dialog, dialog } from '../../core/overlay.ts';
 import { app } from '../../core/state.ts';
-import { chosen, dates, plural } from '../../core/words.ts';
+import { ago, chosen, dates, plural } from '../../core/words.ts';
 import { stopIfBroken, strayText } from '../broken.ts';
 import { api } from '../owner.ts';
 import { shrink } from '../thumbs.ts';
@@ -13,7 +13,7 @@ import { copyDialog } from './copy.ts';
 import { newPhrase, weak } from './phrases.ts';
 import { CHOICES, dataFor, ending, isBad, type Photo, type Plan, plan } from './plan.ts';
 import { PROBLEMS } from './problems.ts';
-import { ago, recount } from './since.ts';
+import { recount } from './since.ts';
 
 class Trouble extends Error {
   code: SiteProblem;
@@ -34,8 +34,8 @@ const megabytes = (n: number) => (n < 1e9 ? `${Math.max(1, Math.round(n / 1e6))}
 let sending: ((done: number, of: number) => void) | null = null;
 export const startPublishing = () => api.onSending((done, of) => sending?.(done, of));
 
-/** `connect` opens it at the address and the key, whether or not they work. */
-export async function publishDialog(connect = false) {
+/** `connect` opens it at the address and the key, whether or not they work. `closed` is told once it has gone. */
+export async function publishDialog(connect = false, closed?: () => void) {
   if (!(await app.mayLeave())) return;
   let online: Online | null = null;
   let choices: PublishChoices;
@@ -61,6 +61,7 @@ export async function publishDialog(connect = false) {
     closed: () => {
       turn++;
       recount();
+      closed?.();
     },
   });
 

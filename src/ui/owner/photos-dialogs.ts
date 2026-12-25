@@ -614,25 +614,23 @@ export function suggestDialog(want: Wanting & { place: string }, chosen: Set<str
 }
 
 // ---------- in Settings ----------
-export function photosSettings() {
+export function photosSettings(shown: () => void) {
   const row = h('div', { class: 'row-tools' });
   const hint = h('p', { class: 'hint' });
-  const box = h('section', { hidden: true }, h('h3', {}, 'Photos'), row, hint);
+  const box = h('div', { class: 'setting', hidden: true }, h('h4', {}, 'Your Photos library'), row, hint);
   if (app.entries.length)
     api
       .photosState()
       .then((s) => {
         const connect = s.may && (s.light || s.all > 0);
-        row.append(
-          ...(connect ? [btn(TITLE, () => connectDialog())] : []),
-          ...(s.light ? [] : [btn('Make a light folder', lightDialog)]),
-        );
+        if (connect) row.append(btn(TITLE, () => connectDialog()));
         hint.textContent = s.light
           ? connect
             ? 'This folder has small pictures. The full photos come from the Photos app on this Mac.'
             : 'This folder has small pictures only. The full photos are in the folder it was made from.'
-          : 'A smaller copy of this folder, for a Mac that has the photos in its Photos app.';
-        box.hidden = !row.childElementCount && !s.light;
+          : 'Shows the full photos from the Photos app on this Mac.';
+        box.hidden = !connect && !s.light;
+        if (!box.hidden) shown();
       })
       .catch(() => {}); // the folder went away while Settings was open
   return box;

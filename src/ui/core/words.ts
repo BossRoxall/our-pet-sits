@@ -46,3 +46,23 @@ export const best = (e: Entry) => {
 /** A few photos spread across the stay, rather than five of the front door. */
 export const spread = (list: MediaItem[], n: number) =>
   list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / n)]);
+
+const DAY = 86_400_000;
+export function ago(made: string, now = new Date()): string {
+  const d = new Date(made);
+  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(d)) / DAY);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 14) return `${days} days ago`;
+  return `on ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`;
+}
+
+/** How long ago an update check finished: in minutes and hours for the last day, then as `ago` says it. */
+export function checkedAgo(iso: string, now = new Date()): string {
+  const minutes = (now.getTime() - new Date(iso).getTime()) / 60_000;
+  if (minutes < 2) return 'just now';
+  if (minutes < 60) return `${plural(Math.floor(minutes), 'minute')} ago`;
+  if (minutes < 24 * 60) return `${plural(Math.floor(minutes / 60), 'hour')} ago`;
+  return ago(iso, now);
+}

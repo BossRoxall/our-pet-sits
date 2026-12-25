@@ -44,11 +44,11 @@ export function cloudOnce() {
   }, 600);
 }
 
-export function cloudSettings() {
+export function cloudSettings(shown: () => void) {
   const box = h(
-    'section',
-    { hidden: true },
-    h('h3', {}, 'iCloud Drive'),
+    'div',
+    { class: 'setting', hidden: true },
+    h('h4', {}, 'iCloud Drive'),
     h('button', { class: 'btn', onclick: cloudDialog }, 'About iCloud Drive'),
     h('p', { class: 'hint' }, 'The PetSits folder is in iCloud Drive. It’s better kept in your home folder.'),
   );
@@ -56,6 +56,7 @@ export function cloudSettings() {
     .inCloud()
     .then((is) => {
       box.hidden = !is;
+      if (is) shown();
     })
     .catch(() => {});
   return box;

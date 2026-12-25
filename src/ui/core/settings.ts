@@ -30,11 +30,32 @@ export const STORY_VIEWS = [
   ['reader', 'Easy reader'],
 ] as const;
 
+/** One setting: its name, what changes it, and a line of help. */
+export const setting = (title: string, control: Node | Node[], hint: string) =>
+  h('div', { class: 'setting' }, h('h4', {}, title), control, h('p', { class: 'hint' }, hint));
+
+/**
+ * A headed group of settings. Only rows that are '' or null are left out: a row that is hidden now may show
+ * itself later, so it is kept.
+ */
+export function group(
+  title: string | null,
+  rows: (Node | '' | null)[],
+  opts: { class?: string; hidden?: boolean } = {},
+) {
+  return h(
+    'section',
+    { class: opts.class ? `group ${opts.class}` : 'group', hidden: opts.hidden },
+    title && h('h3', {}, title),
+    rows.filter((r): r is Node => !!r),
+  );
+}
+
 export function settingsDialog() {
   const p = app.prefs;
   const themes = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Colours' });
   const options: [string, string, Theme[]][] = [
-    [MATCH, ON_THE_WEB ? 'Match my device' : 'Match my computer', [themeFor(MATCH, false), themeFor(MATCH, true)]],
+    [MATCH, app.owner ? 'Match my computer' : 'Match my device', [themeFor(MATCH, false), themeFor(MATCH, true)]],
     ...THEMES.map((t): [string, string, Theme[]] => [t.id, t.name, [t]]),
   ];
   themes.append(
@@ -54,8 +75,6 @@ export function settingsDialog() {
       ),
     ),
   );
-  const row = (title: string, control: Node | Node[], hint?: string) =>
-    h('section', {}, h('h3', {}, title), control, hint && h('p', { class: 'hint' }, hint));
   const opens = choice(
     'Open stories as',
     STORY_VIEWS.map((x) => [...x]),
@@ -72,9 +91,8 @@ export function settingsDialog() {
       if (app.view.page === 'story') app.render();
     },
   );
-  const parts = [
-    row('Colours', themes),
-    row(
+  const easy = group('Text and colours', [
+    setting(
       'Text size',
       choice(
         'Text size',
@@ -86,8 +104,11 @@ export function settingsDialog() {
         p.textSize,
         (textSize) => setPrefs({ textSize }),
       ),
+      app.owner
+        ? 'Makes the words bigger everywhere in the app. ⌘+ and ⌘− do the same from any page.'
+        : 'Makes the words bigger everywhere on these pages.',
     ),
-    row(
+    setting(
       'Spacing',
       choice(
         'Spacing',
@@ -100,21 +121,16 @@ export function settingsDialog() {
       ),
       'Compact has thinner buttons and less room between things, so more fits on the screen. The words stay the same size.',
     ),
-    row(
-      'Time at each stop',
-      choice(
-        'Time at each stop',
-        [
-          [5, '5 seconds'],
-          [10, '10 seconds'],
-          [30, '30 seconds'],
-        ],
-        p.journeySeconds,
-        (journeySeconds) => setPrefs({ journeySeconds }),
-      ),
-      'Used when you play the journey, and for slideshows.',
+    setting(
+      'Colours',
+      themes,
+      app.owner
+        ? 'Match my computer follows the Mac’s light or dark setting.'
+        : 'Match my device follows this device’s light or dark setting.',
     ),
-    row(
+  ]);
+  const maps = group('Maps and stories', [
+    setting(
       'Map',
       [
         choice(
@@ -132,8 +148,24 @@ export function settingsDialog() {
       ],
       'Simple works without the internet. Street and Satellite come from OpenFreeMap and EOX, who can see which part of the map is on screen.',
     ),
-    row('Open stories as', opens),
-    row(
+    setting(
+      'Time at each stop',
+      choice(
+        'Time at each stop',
+        [
+          [5, '5 seconds'],
+          [10, '10 seconds'],
+          [30, '30 seconds'],
+        ],
+        p.journeySeconds,
+        (journeySeconds) => setPrefs({ journeySeconds }),
+      ),
+      'Used when you play the journey, and for slideshows.',
+    ),
+    setting('Open stories as', opens, 'How a sit’s page is laid out when it opens. Each page can still be switched.'),
+  ]);
+  const keys = group('Keyboard', [
+    setting(
       'Shortcuts of one key',
       choice(
         'Shortcuts of one key',
@@ -146,12 +178,29 @@ export function settingsDialog() {
       ),
       'Such as ? for the list of shortcuts. Turn them off if keys get pressed by accident, or if you use voice control.',
     ),
-    ...(app.owner?.settings() || []),
-    h(
-      'p',
-      { class: 'hint' },
-      `Our Pet Sits ${APP_VERSION}. Place names from GeoNames (CC BY 4.0), coastlines from Natural Earth.`,
-    ),
-  ];
-  dialog('Settings', parts, { class: 'wide settings' });
+  ]);
+  // Photos and iCloud Drive show themselves once the app has looked; the group is drawn hidden until one does.
+  let photosGroup: HTMLElement | undefined;
+  const owned = app.owner?.settings(() => {
+    if (photosGroup) photosGroup.hidden = false;
+  });
+  const groups = [easy];
+  if (owned) {
+    photosGroup = group('Photos', [owned.photos], { hidden: true }) as HTMLElement;
+    groups.push(group('Your web site', [owned.site]), group('Updates', [owned.updates]), maps, photosGroup, keys);
+  } else groups.push(maps, keys);
+  dialog(
+    'Settings',
+    [
+      h('div', { class: 'groups' }, groups),
+      // Across the bottom, after both columns.
+      owned && group(null, [owned.advanced], { class: 'advanced-group' }),
+      h(
+        'p',
+        { class: 'hint' },
+        `Our Pet Sits ${APP_VERSION}. Place names from GeoNames (CC BY 4.0), coastlines from Natural Earth.`,
+      ),
+    ],
+    { class: 'wide settings' },
+  );
 }

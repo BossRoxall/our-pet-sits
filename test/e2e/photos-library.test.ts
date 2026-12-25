@@ -146,6 +146,7 @@ test('a light folder is made, connected, and given more photos', async (t) => {
   const to = path.join(home, 'PetSits');
   const full = await start(t, { PETSITS_LIGHT_TO: to });
   await full.button('Settings').click();
+  await full.page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
   await full.button('Make a light folder').click();
   await full.page.getByText('write in the new folder only').waitFor();
   await shot(full.page, 'light-1');
@@ -194,6 +195,14 @@ test('a light folder is made, connected, and given more photos', async (t) => {
   const file = path.join(to, 'Timeline', F1, 'Photos library.json');
   const links = () => JSON.parse(fs.readFileSync(file, 'utf8')).photos;
   await button('Settings').click();
+  await page.getByRole('heading', { name: 'Photos', exact: true }).waitFor();
+  // A light folder is told what to keep, and isn't offered a light folder of its own.
+  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
+  await page.getByRole('heading', { name: 'Moving to a new Mac', exact: true }).waitFor();
+  await page.getByText('This is a light folder.').waitFor();
+  assert.equal(await page.getByText('Keep the full folder until the new Mac shows the full photos.').count(), 1);
+  assert.equal(await page.getByText('This folder is in iCloud Drive. Move it').count(), 0);
+  assert.equal(await button('Make a light folder').isVisible(), false);
   await button('Connect to Photos').click();
   await page.getByText('Allow Full Access').waitFor();
   await shot(page, 'connect-1');
@@ -266,6 +275,7 @@ test('many that might be there are sorted a page at a time, and a wrong answer c
   await page.reload();
   await page.waitForSelector('main.globe-page');
   await button('Settings').click();
+  await page.getByRole('heading', { name: 'Photos', exact: true }).waitFor();
   await button('Connect to Photos').click();
   await button('Look for all of them').click();
   await page.getByText('14 photos and videos might be there').waitFor();
@@ -294,6 +304,7 @@ test('many that might be there are sorted a page at a time, and a wrong answer c
   await button(/^Done$/).click();
   await page.keyboard.press('Escape');
   await button('Settings').click();
+  await page.getByRole('heading', { name: 'Photos', exact: true }).waitFor();
   await button('Connect to Photos').click();
   await page.getByText('You said that 1 photo or video isn’t in Photos.').waitFor();
   await page.getByText('2 photos and videos haven’t been found').waitFor();
@@ -337,6 +348,10 @@ test('a folder in iCloud Drive opens when its files are here, and the app says w
   assert.deepEqual(await faults(page), []);
   await says.getByRole('button', { name: 'Not now' }).click();
   await button('Settings').click();
+  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
+  await page.getByRole('heading', { name: 'Moving to a new Mac', exact: true }).waitFor();
+  await page.getByText('This folder is in iCloud Drive. Move it to your home folder before copying it').waitFor();
+  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
   await button('About iCloud Drive').click();
   await says.getByRole('button', { name: 'Leave it there' }).click();
   await page.keyboard.press('Escape');

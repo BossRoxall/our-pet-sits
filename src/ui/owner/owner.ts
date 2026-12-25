@@ -1,8 +1,10 @@
 // The parts only the family has: adding, editing, choosing photos and sharing.
 import type { Api, Entry, LoadResult, MediaItem, OwnedEntry } from '../../shared/types.ts';
 import { h, icon, note, problem } from '../core/dom.ts';
+import { setting } from '../core/settings.ts';
 import { app, go, indexOf } from '../core/state.ts';
 import { aboutPhoto } from './about-photo.ts';
+import { advancedSettings } from './advanced.ts';
 import { bookDialog } from './book/dialog.ts';
 import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
@@ -14,9 +16,10 @@ import { publishDialog, startPublishing } from './publish/dialog.ts';
 import { publishButton, recount } from './publish/since.ts';
 import { trashPhotos } from './remove.ts';
 import { notThisPet, petTools, pictureButton, sameQuestion } from './same-pets.ts';
+import { siteStatus } from './site-status.ts';
 import { nextPendingButton, statusBar, statusFilter, statusMark } from './status.ts';
 import { makeThumb } from './thumbs.ts';
-import { startUpdates, updateDialog } from './update.ts';
+import { startUpdates, updateDialog, updatesSettings } from './update.ts';
 import { welcome } from './welcome.ts';
 
 export const api = window.petsits as Api;
@@ -167,24 +170,16 @@ export function startOwner() {
     petTools,
     notThisPet,
     pictureButton,
-    settings: () => [
-      photosSettings(),
-      cloudSettings(),
-      h(
-        'section',
-        {},
-        h('h3', {}, 'Your web site'),
-        h('button', { class: 'btn', onclick: () => publishDialog(true) }, 'Connection to the site'),
-        h('p', { class: 'hint' }, 'The address and publish key that the Publish button uses.'),
+    settings: (shown) => ({
+      site: setting(
+        'Connection',
+        siteStatus(),
+        'Publish uses this. If it stops working, this says why and what to do.',
       ),
-      h(
-        'section',
-        {},
-        h('h3', {}, 'Updates'),
-        h('button', { class: 'btn', onclick: updateDialog }, 'Check for updates'),
-        h('p', { class: 'hint' }, `This is version ${APP_VERSION}.`),
-      ),
-    ],
+      updates: updatesSettings(),
+      photos: h('div', {}, photosSettings(shown), cloudSettings(shown)),
+      advanced: advancedSettings(),
+    }),
     form: formPage,
     makeThumb,
     letGo: api.letGo,

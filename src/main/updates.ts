@@ -1,7 +1,7 @@
 // Keeps the app up to date by itself. Electron's own updater does the downloading and the replacing,
 // and takes only a version with the same signature as this one. docs/releasing.md has the other half.
 import { app, autoUpdater, dialog, ipcMain, net, powerMonitor } from 'electron';
-import { feedFor, newer, newest, type UpdateState } from '../shared/updates.ts';
+import { feedFor, newer, newest, nextState, type UpdateState } from '../shared/updates.ts';
 import * as settings from './settings.ts';
 
 declare const UPDATE_FEED: string;
@@ -18,7 +18,7 @@ interface Tools {
 
 export function startUpdates({ tell, finish }: Tools) {
   const set = (next: UpdateState) => {
-    state = next;
+    state = nextState(state, next, new Date().toISOString());
     tell(state);
   };
   ipcMain.handle('update-state', () => state);

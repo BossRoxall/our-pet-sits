@@ -197,6 +197,71 @@ export const fakeKeychain = ({ app }: Running) =>
       decryptStringAsync: async (b: Buffer) => ({ result: turn(b).toString(), shouldReEncrypt: false }),
     });
   });
+/** The app, with the stand-in site running and the Publish window's parts to hand. */
+export async function connected(t: TestContext) {
+  // Only the files that need the stand-in site load it, and wrangler with it.
+  const { KEY, standIn } = await import('../site/stand-in.ts');
+  const site = await standIn();
+  t.after(site.stop);
+  const r = await start(t);
+  await fakeKeychain(r);
+  const { page } = r;
+  const bar = page.locator('.bar .publish');
+  const dialog = page.locator('dialog.publish-dialog');
+  const inside = (name: string | RegExp) => dialog.getByRole('button', { name });
+  const title = (name: string) =>
+    dialog.getByRole('heading', { name, exact: true, level: 2 }).waitFor({ timeout: 40_000 });
+  const connect = async (key = KEY) => {
+    await dialog.getByLabel('Address of the site').fill(site.at);
+    await dialog.getByLabel('Publish key').fill(key);
+    await inside(/^(Rec|C)onnect$/).click();
+  };
+  return { site, r, page, bar, dialog, inside, title, connect };
+}
+/**
+ * Stands between the app and the site, to make things go wrong there. A mode of '' lets everything through.
+ * hold     the third file sent and those after it wait until publishing is stopped
+ * wait     every request waits until `release`, which answers that the key is wrong, or lets it through
+ * newer    the site says it is newer than the app
+ */
+export async function siteFaults(r: Running) {
+  await r.app.evaluate(({ net }) => {
+    const real = net.fetch;
+    const g = globalThis as unknown as {
+      mode: string;
+      sent: number;
+      asked: number;
+      waiting: ((answer: string) => void)[];
+    };
+    Object.assign(g, { mode: '', sent: 0, asked: 0, waiting: [] });
+    net.fetch = (async (to: string, o: RequestInit) => {
+      if (String(to).includes('/status')) g.asked++;
+      if (g.mode === 'wait') {
+        const answer = await new Promise<string>((ok) => g.waiting.push(ok));
+        if (answer === 'key') return new Response('{"error":"key"}', { status: 401 });
+        return real(to, o);
+      }
+      if (g.mode === 'offline') throw new Error('net::ERR_INTERNET_DISCONNECTED');
+      if (g.mode === 'key') return new Response('{"error":"key"}', { status: 401 });
+      if (g.mode === 'newer' && String(to).includes('/status')) return new Response('{"api":99}');
+      if (o.method === 'PUT' && String(to).includes('/file') && g.mode === 'hold' && ++g.sent > 2)
+        await new Promise<void>((_ok, no) => o.signal!.addEventListener('abort', () => no(new Error('aborted'))));
+      return real(to, o);
+    }) as typeof net.fetch;
+  });
+  return {
+    mode: (m: '' | 'offline' | 'key' | 'hold' | 'wait' | 'newer') =>
+      r.app.evaluate((_e, to) => {
+        (globalThis as unknown as { mode: string }).mode = to;
+      }, m),
+    release: (answer: 'key' | 'ok') =>
+      r.app.evaluate((_e, a) => {
+        for (const ok of (globalThis as unknown as { waiting: ((a: string) => void)[] }).waiting.splice(0)) ok(a);
+      }, answer),
+    /** How many times the app has asked the site how it is. */
+    asked: () => r.app.evaluate(() => (globalThis as unknown as { asked: number }).asked),
+  };
+}
 /** To the window that makes a folder for friends without the internet. */
 export async function offlineCopy({ page, button }: Running) {
   await button('Publish').click();

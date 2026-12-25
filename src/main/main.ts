@@ -315,6 +315,7 @@ ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
 });
 ipcMain.handle('in-cloud', () => cloud.is);
 ipcMain.handle('let-cloud', () => settings.letCloud(lib().root));
+ipcMain.handle('on-other-drive', () => L.onOtherDrive(lib().root));
 ipcMain.handle('show-root', () => shell.showItemInFolder(lib().root));
 ipcMain.handle('version-since', () => settings.versionSince(app.getVersion()));
 ipcMain.handle('get-prefs', () => settings.getPrefs());
