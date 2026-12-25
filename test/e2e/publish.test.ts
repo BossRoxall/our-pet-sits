@@ -38,7 +38,13 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   assert.ok(await dialog.locator('.main').isDisabled());
   await dialog.getByText(/not over yet: .*Little Marrow/).waitFor();
   await dialog.getByLabel(/isn’t over yet/).uncheck();
-  await dialog.getByText('This will publish 1 entry with 2 photos and 1 video.').waitFor();
+  // The first publish says what it will add in a sentence, then lists the sits.
+  const adds = 'Publishing now will add 1 entry with 2 photos and 1 video:';
+  await dialog.getByRole('heading', { name: adds, exact: true }).waitFor();
+  assert.equal(await dialog.getByRole('heading', { name: 'Add', exact: true }).count(), 0);
+  assert.equal(await dialog.getByText('Publishing now will:').count(), 0);
+  assert.match(await dialog.locator('.changes ul').innerText(), /Little Marrow/);
+  assert.equal(await dialog.getByText('Changes since you last published').count(), 0);
 
   // The preview is the very same pages.
   const [preview] = await Promise.all([r.app.waitForEvent('window'), inside('Preview').click()]);
@@ -83,6 +89,12 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   );
   await inside('Done').click();
   await page.locator('.bar .since', { hasText: 'Published today, no changes since' }).waitFor({ state: 'attached' });
+  // Straight afterwards there is nothing to say it will do.
+  await bar.click();
+  await dialog.getByText('Your friends already see everything as it is now.').waitFor();
+  assert.equal(await dialog.getByText('Publishing now will:').count(), 0);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
 
   // As a friend, on a telephone.
   const browser = await chromium.launch({ channel: 'chrome' });
@@ -145,6 +157,10 @@ test('publishing, changing, going back and taking it offline', async (t) => {
   assert.deepEqual(await faults(page), []);
   await bar.click();
   await dialog.getByText(': story, 1 photo taken out').waitFor();
+  await dialog.getByRole('heading', { name: 'Publishing now will:', exact: true }).waitFor();
+  await dialog.getByRole('heading', { name: 'Update', exact: true }).waitFor();
+  assert.equal(await dialog.getByRole('heading', { name: 'Add', exact: true }).count(), 0);
+  assert.equal(await dialog.getByText('Changes since you last published').count(), 0);
   assert.deepEqual(await faults(page), []);
   await inside('Publish 1 change').click();
   await title('Published');
@@ -239,4 +255,196 @@ test('when publishing goes wrong, it says so, loses nothing and picks up again',
   await inside('Publish now').click();
   await title('Published');
   assert.ok((await stored(site.at)).length > kept);
+});
+
+test('an entry whose shared photos are all taken back is listed as leaving the site', async (t) => {
+  const { r, page, bar, dialog, inside, title, connect } = await connected(t);
+  await openStory(r);
+  await page.locator('.tile .tick').nth(3).click();
+  await openStory(r, 'Dusty Creek');
+  await page.locator('.tile .tick').first().click();
+  await bar.click();
+  await connect();
+  await inside('Use this password').click();
+  await dialog.getByLabel(/isn’t over yet/).uncheck();
+  assert.ok(await dialog.getByLabel('Only entries with shared photos').isChecked());
+  await inside('Publish now').click();
+  await title('Published');
+  await inside('Done').click();
+
+  await openStory(r, 'Dusty Creek');
+  await page.locator('.tile .tick').first().click();
+  await bar.click();
+  await dialog.getByRole('heading', { name: 'Publishing now will:', exact: true }).waitFor();
+  await dialog.getByRole('heading', { name: 'Take off the site', exact: true }).waitFor();
+  assert.match(await dialog.locator('.changes ul').innerText(), /Dusty Creek/);
+  assert.equal(await dialog.getByText('Taken off the site').count(), 0);
+  assert.equal(await dialog.getByText('Changes since you last published').count(), 0);
+});
+
+/** More sits in the test's own family folder, so that a list is long. */
+async function crowd(r: Running, n: number, from = 1) {
+  const { timeline, root } = r.family;
+  for (let i = from; i < from + n; i++) {
+    const day = `2030-07-${String(i).padStart(2, '0')}`;
+    const folder = `${day} to ${day} - England - Crowd Lane ${i}`;
+    fs.mkdirSync(path.join(timeline, folder), { recursive: true });
+    fs.appendFileSync(
+      path.join(root, 'timeline.csv'),
+      `${10 + i},Sit,${day},${day},Crowd Lane ${i},England,Cats (Tom),,${10 + i},No,,"${folder}"\r\n`,
+    );
+  }
+  // The app read the folder when it started.
+  await r.page.reload();
+  await r.page.waitForSelector('main.globe-page');
+}
+/** Past the first password, on to the list of what will be published, with the two filters off. */
+async function toTheList({ bar, dialog, inside, connect }: Awaited<ReturnType<typeof connected>>) {
+  await bar.click();
+  await connect();
+  await inside('Use this password').click();
+  await dialog.getByLabel(/isn’t over yet/).uncheck();
+  await dialog.getByLabel('Only entries with shared photos').uncheck();
+  await dialog.locator('.changes').waitFor();
+}
+
+test('what publishing will do has a summary line, once there is something online', async (t) => {
+  const c = await connected(t);
+  const { r, page, dialog, inside, title, bar } = c;
+  await openStory(r, 'Dusty Creek');
+  await page.locator('.tile .tick').first().click();
+  await bar.click();
+  await c.connect();
+  await inside('Use this password').click();
+  await dialog.getByLabel(/isn’t over yet/).uncheck();
+  // The first publish has its total in the heading, so no summary.
+  await dialog.getByRole('heading', { name: /^Publishing now will add 1 entry/ }).waitFor();
+  assert.equal(await dialog.locator('.changes .summary').count(), 0);
+  await inside('Publish now').click();
+  await title('Published');
+  await inside('Done').click();
+
+  // One thing added and one taken off the site.
+  await openStory(r, 'Dusty Creek');
+  await page.locator('.tile .tick').first().click();
+  await openStory(r);
+  await page.locator('.tile .tick').nth(3).click();
+  await bar.click();
+  const summary = dialog.locator('.changes .summary');
+  await summary.waitFor();
+  assert.equal(await summary.innerText(), 'Add 1 and take 1 off the site.');
+  // It comes before any group.
+  assert.equal(await dialog.locator('.changes > :nth-child(2)').getAttribute('class'), 'summary');
+});
+
+test('a long group shows five sits and the rest when asked', async (t) => {
+  const c = await connected(t);
+  const { r, page, dialog } = c;
+  await crowd(r, 8);
+  await toTheList(c);
+  const items = dialog.locator('.changes ul.names > li');
+  const more = dialog.getByRole('button', { name: /^Show all \d+ to add$/ });
+  await more.waitFor();
+  assert.equal(await items.count(), 5);
+  // No pictures, so no "with ..." in the heading.
+  await dialog.getByRole('heading', { name: /^Publishing now will add \d+ entries:$/ }).waitFor();
+  assert.equal(await dialog.locator('.changes > h3').getAttribute('aria-label'), null);
+  assert.equal(await more.getAttribute('aria-expanded'), 'false');
+  const total = Number((await more.innerText()).replace('Show all ', ''));
+  assert.ok(total > 5);
+  await more.press('Enter');
+  assert.equal(await items.count(), total);
+  assert.equal(await dialog.getByRole('button', { name: /^Show all/ }).count(), 0);
+  // The keyboard is left in the list, on the first sit that wasn't there before.
+  const where = await page.evaluate(() => {
+    const a = document.activeElement;
+    return { inside: !!a?.closest('.changes ul.names'), index: [...(a?.parentElement?.children || [])].indexOf(a!) };
+  });
+  assert.deepEqual(where, { inside: true, index: 5 });
+
+  // Drawn again for a choice box, it is still shown in full, and where it was scrolled to.
+  const area = dialog.locator('.scroll');
+  await page.setViewportSize({ width: 1360, height: 620 });
+  await area.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const was = await area.evaluate((el) => el.scrollTop);
+  assert.ok(was > 0);
+  await dialog.getByLabel('The stories.', { exact: false }).uncheck();
+  // The box has the keyboard again once the list has been drawn.
+  await page.waitForFunction(() => document.activeElement?.getAttribute('data-choice') === 'stories');
+  assert.equal(await items.count(), total);
+  assert.equal(await dialog.getByRole('button', { name: /^Show all/ }).count(), 0);
+  assert.equal(await area.evaluate((el) => el.scrollTop), was);
+});
+
+test('the buttons stay in view while a long list scrolls, with a fade while there is more below', async (t) => {
+  const c = await connected(t);
+  const { page, dialog, inside } = c;
+  await crowd(c.r, 8);
+  await page.setViewportSize({ width: 1360, height: 620 });
+  await toTheList(c);
+  await dialog.getByRole('button', { name: /^Show all/ }).click();
+  const publish = inside('Publish now');
+  const inView = async () => {
+    const [b, h] = [await publish.boundingBox(), page.viewportSize()!.height];
+    return !!b && b.y >= 0 && b.y + b.height <= h;
+  };
+  assert.ok(await inView(), 'Publish is in view before any scrolling');
+  const area = dialog.locator('.scroll');
+  assert.ok(await area.evaluate((el) => el.scrollHeight > el.clientHeight), 'the content does overflow');
+  await page.waitForFunction(() => document.querySelector('dialog.publish-dialog .scroll')?.hasAttribute('data-more'));
+  const mask = () => area.evaluate((el) => getComputedStyle(el).maskImage);
+  assert.notEqual(await mask(), 'none', 'the fade shows');
+  assert.equal(
+    await area.evaluate((el) => getComputedStyle(el).pointerEvents),
+    'auto',
+    'the content still takes clicks',
+  );
+  await area.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.waitForFunction(() => !document.querySelector('dialog.publish-dialog .scroll')?.hasAttribute('data-more'));
+  assert.ok(await inView(), 'and still after scrolling');
+  assert.equal(await mask(), 'none', 'the fade is gone at the end');
+  await area.evaluate((el) => el.scrollTo(0, 0));
+  await page.waitForFunction(() => document.querySelector('dialog.publish-dialog .scroll')?.hasAttribute('data-more'));
+
+  // Nothing to scroll, so nothing to fade.
+  await page.setViewportSize({ width: 1360, height: 2400 });
+  await page.waitForFunction(() => !document.querySelector('dialog.publish-dialog .scroll')?.hasAttribute('data-more'));
+});
+
+test('the summary line names only the groups that have something', async (t) => {
+  const c = await connected(t);
+  const { r, page, bar, dialog, inside, title } = c;
+  await crowd(r, 2);
+  await toTheList(c);
+  await inside('Publish now').click();
+  await title('Published');
+  await inside('Done').click();
+
+  // All three groups: three new sits, one gone, one with a new story.
+  const csv = path.join(r.family.root, 'timeline.csv');
+  fs.writeFileSync(
+    csv,
+    fs
+      .readFileSync(csv, 'utf8')
+      .split('\r\n')
+      .filter((l) => !l.includes('Crowd Lane 2,'))
+      .join('\r\n'),
+  );
+  fs.writeFileSync(path.join(r.family.dir, 'Our story.txt'), 'Pip dug a different hole.\r\n');
+  await crowd(r, 3, 3);
+  await bar.click();
+  const summary = dialog.locator('.changes .summary');
+  await summary.waitFor();
+  assert.equal(await summary.innerText(), 'Add 3, update 1, take 1 off the site.');
+  await inside('Publish 5 changes').click();
+  await title('Published');
+  await inside('Done').click();
+
+  // One group alone.
+  fs.writeFileSync(path.join(r.family.dir, 'Our story.txt'), 'Pip dug yet another hole.\r\n');
+  await page.reload();
+  await page.waitForSelector('main.globe-page');
+  await bar.click();
+  await summary.waitFor();
+  assert.equal(await summary.innerText(), 'Update 1.');
 });

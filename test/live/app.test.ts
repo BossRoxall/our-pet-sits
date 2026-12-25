@@ -61,7 +61,9 @@ test('what is held back, what is sent again, the maps, and how fast it opens', {
   await press('Connect');
   await d.getByLabel('Password', { exact: true }).fill(PHRASE);
   await press('Use this password');
-  await d.getByText('This will publish 1 entry with 2 photos and 1 video.').waitFor();
+  await d
+    .getByRole('heading', { name: 'Publishing now will add 1 entry with 2 photos and 1 video:', exact: true })
+    .waitFor();
   await d.getByText(/not over yet: .*Quagmire Bay/).waitFor();
   await press('Publish now');
   await published();

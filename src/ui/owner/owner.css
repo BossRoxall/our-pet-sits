@@ -724,10 +724,6 @@ dialog.duplicates:not([open]) {
 .link-box .btn {
   margin-left: auto;
 }
-.changes {
-  max-height: 15rem;
-  overflow: auto;
-}
 .goes {
   margin: var(--s3) 0 0;
 }
@@ -927,4 +923,32 @@ dialog.photos-dialog:has(.which, .pairs) {
 }
 .site-status .row-tools:empty {
   display: none;
+}
+
+/* ---------- the Publish list scrolls, its buttons stay ---------- */
+.publish-dialog[open]:has(> .scroll) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.publish-dialog > .scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  /* Room for the ring round a focused box, which would be cut off at the edge. */
+  padding: 0.2rem;
+  margin: -0.2rem;
+}
+.publish-dialog > .actions {
+  flex: none;
+}
+/* A fade at the foot while there is more below. It is a mask, so nothing sits over the buttons or takes a click. */
+.publish-dialog > .scroll[data-more] {
+  mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 2.5rem), transparent);
+}
+.publish-dialog .summary {
+  font-weight: 600;
+}
+.publish-dialog ul.names + .btn {
+  margin-bottom: var(--s2);
 }
