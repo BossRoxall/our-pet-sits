@@ -88,6 +88,7 @@ const api: Api = {
   onUpdate: (fn) => ipcRenderer.on('update', (_e, s: UpdateState) => fn(s)),
   onUpdateAsked: (fn) => ipcRenderer.on('update-asked', () => fn()),
   onSending: (fn) => ipcRenderer.on('sending', (_e, done: number, of: number) => fn(done, of)),
+  onTextSize: (fn) => ipcRenderer.on('text-size', (_e, step: -1 | 0 | 1) => fn(step)),
   onFocus: (fn) => ipcRenderer.on('focus', () => fn()),
   onProblem: (fn) => ipcRenderer.on('problem', (_e, text: string) => fn(text)),
 };

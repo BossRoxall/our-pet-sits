@@ -2,7 +2,7 @@
 import type { Api, Entry, LoadResult, MediaItem, OwnedEntry } from '../../shared/types.ts';
 import { h, icon, note, problem } from '../core/dom.ts';
 import { setting } from '../core/settings.ts';
-import { app, go, indexOf } from '../core/state.ts';
+import { app, go, indexOf, stepTextSize } from '../core/state.ts';
 import { aboutPhoto } from './about-photo.ts';
 import { advancedSettings } from './advanced.ts';
 import { bookDialog } from './book/dialog.ts';
@@ -105,6 +105,7 @@ const barButton = (name: string, short: string, open: () => unknown) =>
 export function startOwner() {
   const media = (kind: string) => (e: Entry, m: MediaItem) =>
     `/${kind}/${[own(e).folder!, m.from, m.name].map(encodeURIComponent).join('/')}`;
+  api.onTextSize(stepTextSize);
   app.mediaUrl = media('media');
   app.thumbUrl = media('thumb');
   app.storePrefs = (p) => {

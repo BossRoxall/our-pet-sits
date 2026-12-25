@@ -521,6 +521,8 @@ function createWindow() {
   });
   if (quiet && !HIDDEN) win.showInactive();
   const page = win.webContents;
+  // Chromium keeps a zoom for each page, so one left from before Zoom In changed the text size goes once it loads.
+  page.on('did-finish-load', () => page.setZoomFactor(1));
   page.setWindowOpenHandler(({ url }) => {
     // The credits, and links the family put in their stories.
     if (goodLink(url)) shell.openExternal(url);
@@ -601,6 +603,16 @@ app.commandLine.appendSwitch('disable-gpu-rasterization');
 app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
 app.commandLine.appendSwitch('enable-low-end-device-mode');
 
+/**
+ * The app's window changes its Text size. Another window in front, such as the Preview of the site, zooms as a
+ * browser would. Hidden test windows are never in front, so there it always goes to `win`.
+ */
+const text = (step: -1 | 0 | 1) => (_item: Electron.MenuItem, focused?: Electron.BaseWindow) => {
+  if (focused instanceof BrowserWindow && focused !== win) {
+    const page = focused.webContents;
+    page.setZoomLevel(step ? page.getZoomLevel() + step / 2 : 0);
+  } else win?.webContents.send('text-size', step);
+};
 const appMenu: Electron.MenuItemConstructorOptions = {
   label: 'Our Pet Sits',
   submenu: [
@@ -644,9 +656,19 @@ else {
         {
           label: 'View',
           submenu: [
-            { role: 'resetZoom' },
-            { role: 'zoomIn' },
-            { role: 'zoomOut' },
+            // The shortcuts change Text size, not the zoom of the window, so they always agree with Settings.
+            { id: 'text-normal', label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: text(0) },
+            { id: 'text-bigger', label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: text(1) },
+            // Most people press ⌘= rather than ⌘⇧=.
+            {
+              id: 'text-bigger-equals',
+              label: 'Zoom In',
+              accelerator: 'CmdOrCtrl+=',
+              visible: false,
+              acceleratorWorksWhenHidden: true,
+              click: text(1),
+            },
+            { id: 'text-smaller', label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: text(-1) },
             { type: 'separator' },
             { role: 'togglefullscreen' },
           ],
