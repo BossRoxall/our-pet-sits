@@ -1,5 +1,5 @@
 // The Publish button. One window that goes from what has changed, to sending it, to the link.
-import { howMany, pictures } from '../../../shared/changes.ts';
+import { type Changes, howMany, pictures } from '../../../shared/changes.ts';
 import type { Online, PublishChoices, Result, SiteProblem } from '../../../shared/site.ts';
 import type { Entry } from '../../../shared/types.ts';
 import { h, icon, problem } from '../../core/dom.ts';
@@ -31,6 +31,32 @@ const btn = (text: string, run: () => unknown, kind = '') =>
   h('button', { type: 'button', class: `btn ${kind}`, onclick: () => run() }, text);
 const megabytes = (n: number) => (n < 1e9 ? `${Math.max(1, Math.round(n / 1e6))} MB` : `${(n / 1e9).toFixed(1)} GB`);
 
+/** A group longer than this starts with this many. */
+const SHORT = 5;
+/** "Add 12, update 3, take 1 off the site." Only the groups that have something in them. */
+const summary = ({ added, updated, removed }: Changes) => {
+  const parts = [
+    added.length && `add ${added.length}`,
+    updated.length && `update ${updated.length}`,
+    removed.length && `take ${removed.length} off the site`,
+  ].filter(Boolean);
+  const text = parts.length === 2 ? parts.join(' and ') : parts.join(', ');
+  return `${text[0].toUpperCase()}${text.slice(1)}.`;
+};
+/** Marks a scrolling area while there is more below what shows, so that a fade can say so. */
+function fade(area: HTMLElement) {
+  const check = () => {
+    const more = area.scrollHeight - area.scrollTop - area.clientHeight > 1;
+    area.toggleAttribute('data-more', more);
+  };
+  area.addEventListener('scroll', check, { passive: true });
+  // The window changing size, and what is inside growing: a list opening out, a section unfolding.
+  const watch = new ResizeObserver(check);
+  watch.observe(area);
+  for (const kid of area.children) watch.observe(kid);
+  return area;
+}
+
 let sending: ((done: number, of: number) => void) | null = null;
 export const startPublishing = () => api.onSending((done, of) => sending?.(done, of));
 
@@ -40,6 +66,9 @@ export async function publishDialog(connect = false, closed?: () => void) {
   let online: Online | null = null;
   let choices: PublishChoices;
   let turn = 0;
+  /** Groups of the list that have been opened out in full, and where the list was scrolled to when it was last redrawn. */
+  const opened = new Set<string>();
+  let scrolled = 0;
   /** Something is under way that shouldn't be left without a word. */
   let busy: null | { stop(): void; ask: [string, string] } = null;
   const d: Dialog = dialog('Publish', [], {
@@ -277,6 +306,7 @@ export async function publishDialog(connect = false, closed?: () => void) {
           checked: choices[key],
           onchange: async (e: Event) => {
             choices = { ...choices, [key]: (e.target as HTMLInputElement).checked };
+            scrolled = d.box.querySelector('.scroll')?.scrollTop || 0;
             await api.siteChoices(choices);
             await step(() => overview());
             // Drawn again: the same box should still have the keyboard.
@@ -290,62 +320,69 @@ export async function publishDialog(connect = false, closed?: () => void) {
     const broken = p.out.broken.length > 0;
     d.fill(
       'Publish',
-      news && h('p', { class: 'good', role: 'status' }, news),
-      current
-        ? h(
-            'p',
-            {},
-            `The site is online. It was published ${ago(current.made)}, with ${plural(current.entries, 'entry', 'entries')} and ${plural(current.photos, 'photo or video', 'photos and videos')}.`,
-          )
-        : h(
-            'p',
-            {},
-            'Nothing is online yet. Publishing puts your stories and shared photos on a web site that your friends can look at but not change.',
-          ),
-      current && link(),
-      broken
-        ? h(
-            'div',
-            { class: 'warn' },
+      // What scrolls. The buttons below it stay where they are.
+      fade(
+        h(
+          'div',
+          { class: 'scroll' },
+          news && h('p', { class: 'good', role: 'status' }, news),
+          current
+            ? h(
+                'p',
+                {},
+                `The site is online. It was published ${ago(current.made)}, with ${plural(current.entries, 'entry', 'entries')} and ${plural(current.photos, 'photo or video', 'photos and videos')}.`,
+              )
+            : h(
+                'p',
+                {},
+                'Nothing is online yet. Publishing puts your stories and shared photos on a web site that your friends can look at but not change.',
+              ),
+          current && link(),
+          broken
+            ? h(
+                'div',
+                { class: 'warn' },
+                h(
+                  'p',
+                  {},
+                  `A “Just for us” mark is damaged in ${plural(p.out.broken.length, 'story', 'stories')}, so nothing can be published until it is put right.`,
+                ),
+                btn('Show me', () => {
+                  d.close();
+                  stopIfBroken(p.out);
+                }),
+              )
+            : empty
+              ? h(
+                  'p',
+                  {},
+                  h('strong', {}, 'There is nothing to publish.'),
+                  ' Everything is left out for the reasons below.',
+                )
+              : changes(p, !!current),
+          heldBack(p),
+          p.unreadable > 0 &&
             h(
               'p',
               {},
-              `A “Just for us” mark is damaged in ${plural(p.out.broken.length, 'story', 'stories')}, so nothing can be published until it is put right.`,
+              `${plural(p.unreadable, 'photo or video', 'photos and videos')} can’t be read, so they will be left out.`,
             ),
-            btn('Show me', () => {
-              d.close();
-              stopIfBroken(p.out);
-            }),
-          )
-        : empty
-          ? h(
+          h(
+            'details',
+            { class: 'goes', open: !current || d.box.querySelector<HTMLDetailsElement>('.goes')?.open },
+            h('summary', {}, 'What goes on the site'),
+            box(
+              'stories',
+              'The stories. They say candid things about some homes and owners, so read them first if owners might see this.',
+            ),
+            box('only', 'Only entries with shared photos'),
+            box('over', 'Leave out anything that isn’t over yet, so nobody can tell when you’re away'),
+            h(
               'p',
-              {},
-              h('strong', {}, 'There is nothing to publish.'),
-              ' Everything is left out for the reasons below.',
-            )
-          : changes(p, !!current),
-      heldBack(p),
-      p.unreadable > 0 &&
-        h(
-          'p',
-          {},
-          `${plural(p.unreadable, 'photo or video', 'photos and videos')} can’t be read, so they will be left out.`,
-        ),
-      h(
-        'details',
-        { class: 'goes', open: !current || d.box.querySelector<HTMLDetailsElement>('.goes')?.open },
-        h('summary', {}, 'What goes on the site'),
-        box(
-          'stories',
-          'The stories. They say candid things about some homes and owners, so read them first if owners might see this.',
-        ),
-        box('only', 'Only entries with shared photos'),
-        box('over', 'Leave out anything that isn’t over yet, so nobody can tell when you’re away'),
-        h(
-          'p',
-          { class: 'hint' },
-          'Only the photos you shared go, made smaller, without the details of where they were taken. Owners’ names from the list are left out. Names written in the stories stay.',
+              { class: 'hint' },
+              'Only the photos you shared go, made smaller, without the details of where they were taken. Owners’ names from the list are left out. Names written in the stories stay.',
+            ),
+          ),
         ),
       ),
       buttons(
@@ -359,32 +396,62 @@ export async function publishDialog(connect = false, closed?: () => void) {
       ),
     );
     d.box.querySelector<HTMLElement>('.main:not(:disabled)')?.focus({ preventScroll: true });
-    d.box.scrollTop = 0;
+    d.box.querySelector('.scroll')!.scrollTop = scrolled;
+    scrolled = 0;
   }
   function changes({ changes: c, data }: Plan, before: boolean) {
     if (before && !howMany(c)) return h('p', {}, 'Your friends already see everything as it is now.');
     const name = (e: Entry) => h('strong', {}, `${e.place}, ${dates(e)}`);
-    const names = (items: Node[]) => h('ul', { class: 'names' }, items);
-    const list = (title: string, items: Node[]) => (items.length ? [h('h4', {}, title), names(items)] : []);
+    /** The first few, then a button for the rest. The keyboard follows it to the first one that was hidden. */
+    const names = (items: Node[], group: string) => {
+      const ul = h('ul', { class: 'names' }, opened.has(group) ? items : items.slice(0, SHORT));
+      if (opened.has(group) || items.length <= SHORT) return [ul];
+      const rest = h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn',
+          'aria-expanded': 'false',
+          'aria-label': `Show all ${items.length} ${group}`,
+          onclick: () => {
+            opened.add(group);
+            rest.setAttribute('aria-expanded', 'true');
+            ul.append(...items.slice(SHORT));
+            rest.remove();
+            const first = items[SHORT] as HTMLElement;
+            first.tabIndex = -1;
+            first.focus();
+          },
+        },
+        `Show all ${items.length}`,
+      );
+      return [ul, rest];
+    };
+    const list = (title: string, items: Node[], group: string) =>
+      items.length ? [h('h4', {}, title), ...names(items, group)] : [];
     const added = c.added.map((e) =>
       h('li', {}, name(e), e.media.length ? `: ${pictures(e.media.map((m) => m.file!))}` : ''),
     );
     // With nothing online, everything is added, so the heading says how much and the sits follow.
+    const files = data.entries.flatMap((e) => e.media.map((m) => m.file!));
     const title = before
       ? 'Publishing now will:'
-      : `Publishing now will add ${plural(data.entries.length, 'entry', 'entries')} with ${pictures(data.entries.flatMap((e) => e.media.map((m) => m.file!)))}:`;
+      : `Publishing now will add ${plural(data.entries.length, 'entry', 'entries')}${files.length ? ` with ${pictures(files)}` : ''}:`;
     return h(
       'section',
-      { class: 'changes', tabindex: '0', 'aria-label': title },
+      { class: 'changes' },
       h('h3', {}, title),
-      ...(before ? list('Add', added) : [names(added)]),
+      before && h('p', { class: 'summary' }, summary(c)),
+      ...(before ? list('Add', added, 'to add') : names(added, 'to add')),
       ...list(
         'Update',
         c.updated.map(({ entry, what }) => h('li', {}, name(entry), `: ${what.join(', ')}`)),
+        'to update',
       ),
       ...list(
         'Take off the site',
         c.removed.map((e) => h('li', {}, name(e))),
+        'to take off the site',
       ),
     );
   }
