@@ -225,8 +225,7 @@ export async function launch(
   const root = o.env?.PETSITS_DIR ?? p.family.root;
   if (p.notNow && fs.existsSync(path.join(root, 'Light folder.json'))) {
     // The move is offered first. Not now, then the page looks again as it does when the window is focused.
-    await page.getByText('The PetSits folder can be moved into the app.').waitFor();
-    await page.evaluate(() => window.petsits!.moveLater());
+    await page.getByRole('button', { name: 'Not now' }).click();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('focus'));
   }
   await page.waitForSelector(o.expect ?? 'main.globe-page');

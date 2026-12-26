@@ -1,0 +1,140 @@
+import type { LoadResult, MoveProgress, MoveResult } from '../../shared/types.ts';
+import { h } from '../core/dom.ts';
+import { app } from '../core/state.ts';
+import { plural } from '../core/words.ts';
+import { accept, api } from './owner.ts';
+
+type Move = Extract<LoadResult, { reason: 'move' }>;
+
+const TITLE = 'Moving your sits into the app';
+
+const LINE: Record<MoveProgress['step'], string> = {
+  looking: 'Looking at the PetSits folder',
+  copying: 'Moving',
+  checking: 'Checking everything arrived',
+};
+const say = (p: MoveProgress) => `${LINE[p.step]}: ${p.done} of ${p.of}`;
+
+/** A page of the move, in the layout of the folder pages. */
+function shell(...kids: (Node | Node[] | null | false)[]) {
+  return h('main', { class: 'welcome move' }, ...kids);
+}
+
+/** A list of what was found, folded away behind "Show them" when it is long. */
+function list(items: string[]) {
+  const ul = h(
+    'ul',
+    {},
+    items.map((t) => h('li', {}, t)),
+  );
+  if (items.length <= 3) return ul;
+  return h('details', {}, h('summary', {}, 'Show them'), ul);
+}
+
+/** The progress line, kept up to date for as long as its page is on the screen. */
+function progress(first: MoveProgress | undefined) {
+  const line = h('p', { role: 'status' }, first ? say(first) : '');
+  const stop = api.onMoveProgress((p) => {
+    if (!line.isConnected) return stop();
+    line.textContent = say(p);
+  });
+  return line;
+}
+
+/** The move is running: no buttons, only how far it has come. */
+function moving(from: MoveProgress | undefined) {
+  const page = shell(h('h1', {}, TITLE), progress(from ?? { step: 'copying', done: 0, of: 0 }));
+  page.setAttribute('aria-busy', 'true');
+  return page;
+}
+
+function finished(result: MoveResult) {
+  if (result.ok)
+    return shell(
+      h('h1', {}, 'Your sits have moved.'),
+      h(
+        'div',
+        { class: 'tools' },
+        h('button', { class: 'btn main', onclick: async () => accept(await api.moveSeen()) }, 'Carry on'),
+      ),
+    );
+  // The store is in charge now. Its own pages say what is wrong.
+  if (result.handedOff) {
+    queueMicrotask(async () => accept(await api.load()));
+    return shell(h('h1', {}, TITLE));
+  }
+  return shell(
+    h('h1', {}, TITLE),
+    h('p', {}, 'The move didn’t finish, so nothing has changed. The app carries on with the PetSits folder.'),
+    h('p', {}, result.why),
+    h('div', { class: 'tools' }, again(true), later()),
+  );
+}
+
+const again = (main: boolean) =>
+  h(
+    'button',
+    { class: `btn${main ? ' main' : ''}`, onclick: async () => accept(await api.movePlanAgain()) },
+    'Try again',
+  );
+const later = () => h('button', { class: 'btn', onclick: async () => accept(await api.moveLater()) }, 'Not now');
+
+/** The page the first launch of this version shows, and each launch after it until the move is done. */
+export function movePage(r: Move): HTMLElement {
+  document.title = `${TITLE} - Our Pet Sits`;
+  if (r.result) return finished(r.result);
+  if (r.moving) return moving(r.moving);
+  const { plan } = r;
+  const stuck = plan.blocked.length > 0;
+  const start = h(
+    'button',
+    {
+      class: 'btn main',
+      disabled: stuck,
+      onclick: async () => {
+        // The buttons go, and the move shows how far it has come.
+        app.root.replaceChildren(moving({ step: 'copying', done: 0, of: 0 }));
+        const result = await api
+          .moveStart()
+          .catch((e): MoveResult => ({ ok: false, why: String(e.message ?? e), handedOff: false }));
+        const page = finished(result);
+        // A move that handed over, or one that worked, is as the app says it is now.
+        app.root.replaceChildren(page);
+      },
+    },
+    'Move my sits',
+  );
+  return shell(
+    h('h1', {}, TITLE),
+    h(
+      'p',
+      {},
+      'Our Pet Sits is moving your stories and photos into a safe place of its own on this Mac, so you won’t need to look after the PetSits folder any more.',
+    ),
+    h('p', {}, 'Your PetSits folder won’t be changed or deleted. It stays as it is, as a copy to fall back on.'),
+    h(
+      'p',
+      {},
+      `It will move ${plural(plan.sits, 'sit')}, ${plural(plan.stories, 'story', 'stories')} and ${plural(plan.photos, 'photo')}. It should take about ${plural(plan.minutes, 'minute')}.`,
+    ),
+    plan.noticed.length > 0 && [
+      h('p', {}, 'A few things looked odd, and they’ll be moved as they are:'),
+      list(plan.noticed.map((n) => n.what)),
+    ],
+    stuck && [h('p', {}, 'The move can’t start yet:'), list(plan.blocked)],
+    h('div', { class: 'tools' }, start, stuck && again(false), later()),
+    h('p', { class: 'hint' }, 'The app opens the folder as before. It will ask again next time.'),
+  );
+}
+
+/** Says so while the folder is first looked at, which can take a minute on a big one. */
+export function watchLooking() {
+  api.onMoveProgress((p) => {
+    if (p.step !== 'looking') return;
+    const page = app.root.firstElementChild;
+    if (page && !page.classList.contains('move')) return;
+    if (page?.classList.contains('looking')) page.querySelector('p')!.textContent = say(p);
+    else app.root.replaceChildren(shell(h('h1', {}, TITLE), h('p', { role: 'status' }, say(p))));
+    app.root.firstElementChild!.classList.add('looking');
+  });
+}
