@@ -51,7 +51,7 @@ Deferred:
   - It is measured with `fs.statfs` (`bavail × bsize`) at the nearest existing parent of the store. To that it adds the size of any abandoned staging folders the move may remove (the rule above), so a crashed move's copy never blocks the retry. The cleanup runs before the copying starts.
   - It is checked when planning, and again in `moveFolder` before anything is copied.
   - Running out of space during copying (`ENOSPC`) removes the staging folder and says so.
-- **The importer doesn't refuse her data.** It never refuses her real data over something the folder reader tolerates. It keeps a verbatim copy of every non-picture file, and lists what it noticed. Only a file whose bytes cannot be read at all blocks a move, and planning lists every such file in one pass.
+- **The importer doesn't refuse her data.** It never refuses her real data over something the folder reader tolerates. It keeps a verbatim copy of every non-picture file, and lists what it noticed. Only a file whose bytes cannot be read at all, or a link to another folder inside it, blocks a move, and planning lists every such case in one pass.
 - **Which folders get the move.**
   - A light folder (`Light folder.json` at the root, `src/main/light.ts:13`) gets the move page.
   - A light folder at a path `mayBeInCloud` accepts (`src/main/cloud.ts:11`) also gets the page, with a line saying it must be moved out of Documents, Desktop or iCloud Drive first, and how.
