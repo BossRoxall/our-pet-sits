@@ -23,6 +23,7 @@ import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
 import type {
   LoadResult,
+  MediaFolder,
   PhotoChange,
   PhotosState,
   RowKey,
@@ -33,9 +34,10 @@ import type {
   Was,
 } from '../shared/types.ts';
 import * as book from './book.ts';
-import * as details from './change-details.ts';
 import { Cloud } from './cloud.ts';
 import * as connect from './connect.ts';
+import type { Backend } from './data/backend.ts';
+import { FolderBackend } from './data/folder.ts';
 import { FromPhotos } from './from-photos.ts';
 import { heicToJpeg } from './heic.ts';
 import * as L from './library.ts';
@@ -44,7 +46,6 @@ import { PHOTOS } from './links.ts';
 import { previewFile, startOnline } from './online.ts';
 import { findPlaces } from './places.ts';
 import { writeSafely } from './safely.ts';
-import * as save from './save.ts';
 import * as settings from './settings.ts';
 import * as share from './share.ts';
 import { LIMITS, tidy } from './tidy-cache.ts';
@@ -77,12 +78,17 @@ protocol.registerSchemesAsPrivileged([
 
 let win: BrowserWindow | null = null;
 let library: L.Library | null = null;
+let backend: Backend | null = null;
 let unsaved = false;
 /** Photos marked for removing on the page, which closing the window would forget. */
 let marked = 0;
 const lib = () => {
   if (!library) throw new Error('The PetSits folder isn’t open.');
   return library;
+};
+const data = () => {
+  if (!backend) throw new Error('The PetSits folder isn’t open.');
+  return backend;
 };
 
 async function load(): Promise<LoadResult> {
@@ -92,6 +98,7 @@ async function load(): Promise<LoadResult> {
     if (waiting) return { ok: false, reason: 'cloud', where, message: String(waiting) };
     const r = await L.readLibrary(where);
     library = r && r.library;
+    backend = r && new FolderBackend(r.library);
     return r
       ? {
           ok: true,
@@ -122,8 +129,8 @@ function finishDelete(): Promise<void> {
   if (!going) return ending;
   const { was, timer } = going;
   clearTimeout(timer);
-  ending = save
-    .removeEntry(lib(), was, (f) => shell.trashItem(f))
+  ending = data()
+    .removeEntry(was, (f) => shell.trashItem(f))
     .catch((e: Error) => win?.webContents.send('problem', e.message))
     .finally(() => {
       going = null;
@@ -264,15 +271,16 @@ async function handle(request: Request) {
     const url = new URL(request.url);
     if (url.host === 'preview') return await previewFile(url, request, online);
     const parts = url.pathname.split('/').slice(1).map(decodeURIComponent);
-    if ((parts[0] === 'media' || parts[0] === 'thumb') && parts.length === 4 && library) {
+    if ((parts[0] === 'media' || parts[0] === 'thumb') && parts.length === 4 && backend) {
       if (parts[2] === PHOTOS) {
         const file =
           parts[0] === 'media'
-            ? await viewable(await fromPhotos.original(library, parts[1], parts[3]))
-            : await fromPhotos.small(library, parts[1], parts[3], EDGE, (f) => cloud.ready(f));
+            ? await viewable(await fromPhotos.original(backend.links, parts[1], parts[3]))
+            : await fromPhotos.small(backend.links, parts[1], parts[3], EDGE, (f) => cloud.ready(f));
         return await serveFile(file, request);
       }
-      const file = L.mediaPath(library, parts[1], parts[2], parts[3]);
+      const file = await backend.mediaFile(parts[1], parts[2] as MediaFolder, parts[3]);
+      if (!file) return new Response(null, { status: 404 });
       await cloud.ready(file);
       return await serveFile(parts[0] === 'media' ? await viewable(file) : await thumb(file), request);
     }
@@ -344,7 +352,7 @@ const photosApp = () => {
 };
 async function photosState(ask = false): Promise<PhotosState> {
   const photos = fromPhotos.photos;
-  const [light, counts] = [await isLight(lib()), await connect.linkCounts(lib())];
+  const [light, counts] = [await isLight(lib()), await connect.linkCounts(data().links)];
   // A full folder has no use for Photos, so there it isn't even asked whether it may look.
   const may =
     photos && (light || counts.all) ? await (ask ? photos.askToLook() : photos.may()).catch(() => null) : null;
@@ -356,15 +364,20 @@ ipcMain.handle('photos-settings', () =>
   shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Photos'),
 );
 ipcMain.handle('photos-match', (_e, only?: number) =>
-  stoppable((signal, heard) => connect.matchAll(lib(), photosApp(), { only, heard, signal })),
+  stoppable((signal, heard) => connect.matchAll(data().links, photosApp(), { only, heard, signal })),
 );
 ipcMain.handle('photos-decide', (_e, folder: string, name: string, cloud: string | null) =>
-  connect.decide(lib(), folder, name, cloud),
+  connect.decide(data().links, folder, name, cloud),
 );
-ipcMain.handle('photos-undecide', (_e, folder: string, name: string) => connect.undecide(lib(), folder, name));
-ipcMain.handle('photos-ask-again', () => connect.askAgain(lib()));
-ipcMain.handle('photos-suggest', (_e, want: Wanting) => connect.suggest(lib(), photosApp(), want));
-ipcMain.handle('photos-add', (_e, folder: string, some: Suggested[]) => connect.addFromPhotos(lib(), folder, some));
+ipcMain.handle('photos-undecide', (_e, folder: string, name: string) => connect.undecide(data().links, folder, name));
+ipcMain.handle('photos-ask-again', () => connect.askAgain(data().links));
+ipcMain.handle('photos-suggest', async (_e, want: Wanting) => {
+  const { entries } = (await data().load())!;
+  return connect.suggest(data().links, entries, photosApp(), want);
+});
+ipcMain.handle('photos-add', (_e, folder: string, some: Suggested[]) =>
+  connect.addFromPhotos(data().links, folder, some),
+);
 ipcMain.handle('photos-stop', () => photosWork.abort());
 ipcMain.handle('light-plan', () => planLight(lib()));
 ipcMain.handle('light-make', async () => {
@@ -395,10 +408,12 @@ ipcMain.handle('light-make', async () => {
 });
 ipcMain.handle('photo-trouble', (_e, folder: string, name: string) => fromPhotos.why(folder, name));
 ipcMain.handle('set-selected', (_e, folder: string, name: string, on: boolean) =>
-  save.setSelected(lib(), folder, name, on, () => fromPhotos.original(lib(), folder, name)),
+  data().setSelected(folder, name, on, () => fromPhotos.original(data().links, folder, name)),
 );
 ipcMain.handle('save-thumb', async (_e, folder: string, sub: string, name: string, bytes: Uint8Array) => {
-  const out = await cached('thumbs', L.mediaPath(lib(), folder, sub, name));
+  const file = await data().mediaFile(folder, sub as MediaFolder, name);
+  if (!file) return;
+  const out = await cached('thumbs', file);
   await fsp.mkdir(path.dirname(out), { recursive: true });
   await writeSafely(out, bytes);
 });
@@ -410,26 +425,26 @@ ipcMain.handle('copy', (_e, text: unknown) => {
 });
 ipcMain.handle('save-entry', async (_e, request: SaveRequest) => {
   await finishDelete();
-  return save.saveEntry(lib(), request);
+  return data().saveEntry(request);
 });
 ipcMain.handle(
   'set-status',
   async (_e, was: { folder: string | null; row: RowKey | null }, status: Status, on: string) => {
     await finishDelete();
-    return save.setStatus(lib(), was, status, on);
+    return data().setStatus(was, status, on);
   },
 );
-ipcMain.handle('add-photos', (_e, folder: string, files: string[]) => save.addPhotos(lib(), folder, files));
+ipcMain.handle('add-photos', (_e, folder: string, files: string[]) => data().addPhotos(folder, files));
 ipcMain.handle('trash-photos', (_e, folder: string, names: string[], keeper?: string, keepShared?: boolean) =>
-  save.trashPhotos(lib(), folder, names, (f) => shell.trashItem(f), keeper, keepShared === true),
+  data().trashPhotos(folder, names, (f) => shell.trashItem(f), keeper, keepShared === true),
 );
 ipcMain.handle('change-photos', (_e, folder: string, names: string[], change: PhotoChange) =>
-  details.changePhotos(lib(), folder, names, change),
+  data().changePhotos(folder, names, change),
 );
-ipcMain.handle('change-tag', (_e, tag: string, to: string | null) => details.changeTag(lib(), tag, to));
-ipcMain.handle('same-pets', (_e, ids: string[], same: boolean) => details.samePets(lib(), ids, same));
-ipcMain.handle('split-pet', (_e, id: string, entry: string) => details.splitPet(lib(), id, entry));
-ipcMain.handle('compare-files', (_e, folder: string) => save.compareFiles(lib(), folder));
+ipcMain.handle('change-tag', (_e, tag: string, to: string | null) => data().changeTag(tag, to));
+ipcMain.handle('same-pets', (_e, ids: string[], same: boolean) => data().samePets(ids, same));
+ipcMain.handle('split-pet', (_e, id: string, entry: string) => data().splitPet(id, entry));
+ipcMain.handle('compare-files', (_e, folder: string) => data().compareFiles(folder));
 ipcMain.handle('find-places', (_e, text: string) => findPlaces(String(text)));
 ipcMain.on('unsaved', (_e, value: boolean) => {
   unsaved = value;
@@ -455,16 +470,18 @@ ipcMain.handle('share-start', async () => {
   return true;
 });
 ipcMain.handle('share-photo', (_e, name: string, bytes: Uint8Array) => share.addPhoto(name, bytes));
-ipcMain.handle('share-video', (_e, name: string, folder: string, sub: string, original: string) =>
-  share.addVideo(name, L.mediaPath(lib(), folder, sub, original), path.join(app.getPath('temp'), 'our-pet-sits')),
-);
+ipcMain.handle('share-video', async (_e, name: string, folder: string, sub: string, original: string) => {
+  const file = await data().mediaFile(folder, sub as MediaFolder, original);
+  if (!file) throw new Error('This video isn’t on this Mac, so it can’t be shared.');
+  return share.addVideo(name, file, path.join(app.getPath('temp'), 'our-pet-sits'));
+});
 ipcMain.handle('share-finish', async (_e, data: ShareData) => {
   const page = await share.finish(path.join(DIST, 'shared'), data);
   if (!process.env.PETSITS_SHARE_TO) shell.showItemInFolder(page);
 });
 ipcMain.handle('share-cancel', share.cancel);
 
-ipcMain.handle('photo-sizes', (_e, folder: string) => save.photoSizes(lib(), folder));
+ipcMain.handle('photo-sizes', (_e, folder: string) => data().photoSizes(folder));
 ipcMain.handle('book-start', async (_e, title: string, bleed: number) => {
   let to = process.env.PETSITS_BOOK_TO;
   if (!to) {
@@ -497,7 +514,7 @@ ipcMain.handle('book-cancel', async () => {
 
 const online = {
   viewer: path.join(DIST, 'site'),
-  find: (s: Source) => L.mediaPath(lib(), s.folder, s.from, s.name),
+  find: (s: Source) => data().mediaFile(s.folder, s.from as MediaFolder, s.name),
   serve: serveFile,
   viewable,
   thumb,

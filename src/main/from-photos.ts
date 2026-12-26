@@ -2,8 +2,8 @@
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import type { LinkBook } from './data/backend.ts';
 import * as L from './library.ts';
-import { readLinks, smallOf } from './links.ts';
 import { Photos, PhotosError, type Trouble } from './photos.ts';
 
 async function isHeic(file: string) {
@@ -47,15 +47,18 @@ export class FromPhotos {
     return this.troubles.get(`${folder}/${name}`) || null;
   }
 
-  private async idOf(dir: string, name: string) {
-    const links = await readLinks(dir);
+  private async idOf(book: LinkBook, folder: string, name: string) {
+    const links = await book.links(folder);
     const cloud = links.get(name)?.cloud;
     if (!cloud) return null;
+    if (!this.local.has(cloud) && book.localIds)
+      for (const [c, id] of await book.localIds(folder)) if (!this.local.has(c)) this.local.set(c, id);
     if (!this.local.has(cloud)) {
       // The whole entry at once: Apple says that asking is slow, however few it is for.
       const all = [...links.values()].flatMap((l) => (l.cloud && !this.local.has(l.cloud) ? [l.cloud] : []));
       const { ids } = await this.photos!.here(all);
       for (const [c, id] of Object.entries(ids)) this.local.set(c, id);
+      if (book.rememberLocal && Object.keys(ids).length) await book.rememberLocal(Object.entries(ids));
     }
     const id = this.local.get(cloud);
     if (!id) throw new PhotosError('gone');
@@ -63,10 +66,9 @@ export class FromPhotos {
   }
 
   /** The full photo as it looks in Photos, with any edits, from this app's cache or from there. */
-  async original(library: L.Library, folder: string, name: string): Promise<string> {
-    const dir = L.entryDir(library, folder);
+  async original(book: LinkBook, folder: string, name: string): Promise<string> {
     return this.get(folder, name, 'full', async () => {
-      const found = await this.idOf(dir, name);
+      const found = await this.idOf(book, folder, name);
       if (!found) return null;
       const out = this.place(found.cloud, 'edited', path.extname(name));
       if (!(await L.exists(out)))
@@ -88,20 +90,19 @@ export class FromPhotos {
   }
   /** A small picture: the one in the folder, or else one from Photos. */
   async small(
-    library: L.Library,
+    book: LinkBook,
     folder: string,
     name: string,
     edge: number,
     ready = async (_file: string) => {},
   ): Promise<string> {
-    const dir = L.entryDir(library, folder);
-    const kept = smallOf(dir, name);
-    if (await L.exists(kept)) {
+    const kept = await book.smallFile(folder, name);
+    if (kept) {
       await ready(kept);
       return kept;
     }
     return this.get(folder, name, 'small', async () => {
-      const found = await this.idOf(dir, name);
+      const found = await this.idOf(book, folder, name);
       if (!found) return null;
       const out = this.place(found.cloud, `small-${edge}`, '.jpg');
       if (!(await L.exists(out))) await this.fetch(out, (to) => this.photos!.small(found.id, edge, to, true));

@@ -14,6 +14,7 @@ import {
   suggest,
   undecide,
 } from '../../src/main/connect.ts';
+import { FolderBackend } from '../../src/main/data/folder.ts';
 import { facts } from '../../src/main/facts.ts';
 import { FromPhotos } from '../../src/main/from-photos.ts';
 import * as L from '../../src/main/library.ts';
@@ -163,6 +164,9 @@ test('a light folder finds its photos, keeps what a person says, and offers what
   const { f, home, small, to } = await family(t);
   await makeLight(f.library, to, { small: async () => small });
   const library = { root: to, timeline: path.join(to, 'Timeline') };
+  const backend = new FolderBackend(library);
+  const book = backend.links;
+  const entriesNow = async () => (await backend.load())!.entries;
   const size = (await facts(path.join(FIXTURES, 'picture-1.jpg'))).size;
   const size2 = (await facts(path.join(FIXTURES, 'picture-2.jpg'))).size;
   const video = (await facts(path.join(FIXTURES, 'clip.mp4'))).size;
@@ -183,40 +187,40 @@ test('a light folder finds its photos, keeps what a person says, and offers what
   const photos = new Photos([process.execPath, FAKE, lib]);
   stopAtEnd(t, () => photos.stop());
 
-  assert.equal((await matchAll(library, photos, { only: 1 })).found, 1);
-  const r = await matchAll(library, photos);
+  assert.equal((await matchAll(book, photos, { only: 1 })).found, 1);
+  const r = await matchAll(book, photos);
   assert.equal(r.found, 1);
   assert.deepEqual(
     r.near.map((n) => [n.name.slice(20), n.like.map((l) => [l.cloud, l.why])]),
     [['IMG_0002.jpg', [['cb', 'name']]]],
   );
-  assert.deepEqual(await linkCounts(library), { all: 3, found: 2, none: 0 });
+  assert.deepEqual(await linkCounts(book), { all: 3, found: 2, none: 0 });
 
   const name = '2030-02-03 10.00.00 IMG_0002.jpg';
-  await decide(library, F1, name, null);
-  assert.deepEqual(await matchAll(library, photos), { found: 0, near: [], none: 0 });
-  assert.deepEqual(await linkCounts(library), { all: 3, found: 2, none: 1 });
+  await decide(book, F1, name, null);
+  assert.deepEqual(await matchAll(book, photos), { found: 0, near: [], none: 0 });
+  assert.deepEqual(await linkCounts(book), { all: 3, found: 2, none: 1 });
   // It can be taken back, for one or for all of them. Then it is asked about again.
-  assert.equal(await askAgain(library), 1);
-  assert.equal(await askAgain(library), 0);
-  assert.equal((await matchAll(library, photos)).near.length, 1);
-  await decide(library, F1, name, 'cb');
-  await undecide(library, F1, name);
-  assert.deepEqual(await linkCounts(library), { all: 3, found: 2, none: 0 });
+  assert.equal(await askAgain(book), 1);
+  assert.equal(await askAgain(book), 0);
+  assert.equal((await matchAll(book, photos)).near.length, 1);
+  await decide(book, F1, name, 'cb');
+  await undecide(book, F1, name);
+  assert.deepEqual(await linkCounts(book), { all: 3, found: 2, none: 0 });
   const kept = JSON.parse(fs.readFileSync(path.join(to, 'Timeline', F1, 'Photos library.json'), 'utf8')).photos[name];
   assert.deepEqual(Object.keys(kept), ['size']);
-  await decide(library, F1, name, 'cb');
-  assert.equal((await linkCounts(library)).found, 3);
+  await decide(book, F1, name, 'cb');
+  assert.equal((await linkCounts(book)).found, 3);
 
   // Not arrived on this Mac: the links stay as they are.
   set({ items: [] });
-  assert.equal((await matchAll(library, photos)).none, 3);
-  assert.equal((await linkCounts(library)).found, 3);
+  assert.equal((await matchAll(book, photos)).none, 3);
+  assert.equal((await linkCounts(book)).found, 3);
   set();
 
   const entry = (await L.readLibrary(to))!.entries.find((e) => e.folder === F1)!;
   const want = { folder: F1, start: entry.start, end: entry.end, at: entry.at || null };
-  const offered = await suggest(library, photos, want);
+  const offered = await suggest(book, await entriesNow(), photos, want);
   assert.deepEqual(
     offered.map((o) => [o.cloud, o.near]),
     [
@@ -224,14 +228,14 @@ test('a light folder finds its photos, keeps what a person says, and offers what
       ['cd', null],
     ],
   );
-  const [added] = await addFromPhotos(library, F1, offered.slice(0, 1));
+  const [added] = await addFromPhotos(book, F1, offered.slice(0, 1));
   const media = await L.readMedia(L.entryDir(library, F1));
   assert.equal(media.find((m) => m.name === added)?.from, 'Photos');
   assert.deepEqual(
-    (await suggest(library, photos, want)).map((o) => o.cloud),
+    (await suggest(book, await entriesNow(), photos, want)).map((o) => o.cloud),
     ['cd'],
   );
-  await assert.rejects(addFromPhotos(library, F1, [{ ...offered[0], name: '../x.jpg' }]), /Unknown/);
+  await assert.rejects(addFromPhotos(book, F1, [{ ...offered[0], name: '../x.jpg' }]), /Unknown/);
 });
 
 test('a photo that is only in Photos can have a caption, a tag and a pet', async (t) => {
@@ -278,8 +282,9 @@ test('photos for the days on a form, saved or not', async (t) => {
   fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items }));
   const photos = new Photos([process.execPath, FAKE, lib]);
   stopAtEnd(t, () => photos.stop());
-  const ask = (start: string, end: string, more = {}) =>
-    suggest(f.library, photos, { folder: null, start, end, at: null, ...more });
+  const backend = new FolderBackend(f.library);
+  const ask = async (start: string, end: string, more = {}) =>
+    suggest(backend.links, (await backend.load())!.entries, photos, { folder: null, start, end, at: null, ...more });
   assert.deepEqual(
     (await ask('2031-05-02', '2031-05-03', { at: japan })).map((o) => [o.id, o.near]),
     [
@@ -298,7 +303,7 @@ test('photos for the days on a form, saved or not', async (t) => {
   const [gave] = await ask('2030-02-03', '2030-02-03');
   assert.equal(gave.other, undefined);
   assert.deepEqual(all(f.root), before);
-  await addFromPhotos(f.library, F1, [gave]);
+  await addFromPhotos(backend.links, F1, [gave]);
   const { place } = (await L.readLibrary(f.root))!.entries.find((e) => e.folder === F1)!;
   assert.deepEqual(
     (await ask('2030-02-03', '2030-02-03')).map((o) => [o.id, o.other]),
@@ -328,7 +333,7 @@ test('a new light folder takes the place of a trial one, with nothing left of th
   );
   const from = new FromPhotos([process.execPath, FAKE, lib], path.join(home, 'cache'));
   stopAtEnd(t, () => from.photos!.stop());
-  const at1 = { root: to, timeline: path.join(to, 'Timeline') };
+  const at1 = new FolderBackend({ root: to, timeline: path.join(to, 'Timeline') }).links;
   const name = '2030-02-02 10.00.00 IMG_0001.jpg';
   const video = '2030-02-04 10.00.00 IMG_0003.mp4';
   assert.equal((await matchAll(at1, from.photos!)).found, 1);
@@ -341,7 +346,7 @@ test('a new light folder takes the place of a trial one, with nothing left of th
   await makeLight(f.library, root, { small: async () => small });
   fs.rmSync(to, { recursive: true });
   from.forget();
-  const at2 = { root, timeline: path.join(root, 'Timeline') };
+  const at2 = new FolderBackend({ root, timeline: path.join(root, 'Timeline') }).links;
   assert.deepEqual(await linkCounts(at2), { all: 3, found: 0, none: 0 });
   assert.equal(from.why(F1, video), null);
   assert.equal((await matchAll(at2, from.photos!)).found, 1);
