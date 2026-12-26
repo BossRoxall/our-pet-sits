@@ -2,6 +2,7 @@
 // better-sqlite3 look the same. Nothing here may import electron.
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 
 export type Param = string | number | bigint | null | Uint8Array;
 
@@ -85,11 +86,18 @@ export function openDb(file: string, driver: Driver = 'node'): Db {
   return wrap(raw, file);
 }
 
-/** Opens a store read-only: no pragma that writes is set, so the file's content and journal mode stay as they are. */
-export function openReadOnly(file: string, driver: Driver = 'node'): Db {
+/**
+ * Opens a store read-only: no pragma that writes is set, so the file's content and journal mode stay as they are.
+ * Even so, SQLite makes a WAL file's -wal and -shm beside it. `immutable` makes nothing, and reads only the file
+ * itself, so it is only right for a file with no -wal beside it (node:sqlite only).
+ */
+export function openReadOnly(file: string, driver: Driver = 'node', opts: { immutable?: boolean } = {}): Db {
+  if (opts.immutable && driver !== 'node') throw new Error('only node:sqlite opens a file as immutable');
+  const at = opts.immutable ? pathToFileURL(file) : file;
+  if (typeof at !== 'string') at.searchParams.set('immutable', '1');
   const raw: Raw =
     driver === 'node'
-      ? (new DatabaseSync(file, { readOnly: true, timeout: 5000 }) as unknown as Raw)
+      ? (new DatabaseSync(at, { readOnly: true, timeout: 5000 }) as unknown as Raw)
       : new (loadBetter())(file, { readonly: true, timeout: 5000 });
   return wrap(raw, file);
 }
