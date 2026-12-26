@@ -1,5 +1,5 @@
-// The store side of the Backend. load(), and saving entries, statuses and deletions so far; the other methods come
-// with the tasks that write the store.
+// The store side of the Backend. load(), saving entries, statuses and deletions, and adding, sharing and removing
+// photos so far; the other methods come with the tasks that write the store.
 // Nothing here may import electron.
 import type { Status } from '../../shared/status.ts';
 import type {
@@ -19,6 +19,7 @@ import type { Db } from './db.ts';
 import * as E from './entries.ts';
 import { clearIncoming } from './files.ts';
 import { openStore } from './paths.ts';
+import * as P from './photos.ts';
 import { readStore } from './read.ts';
 
 const notYet = () => new Error('not yet');
@@ -41,6 +42,15 @@ class StoreLinks implements LinkBook {
   }
 }
 
+export interface StoreOptions {
+  /** Makes a 560 px small picture of a file, or null when it can't. */
+  thumb?: (file: string) => Promise<string | null>;
+  /** Whether Photos on this Mac has the photo with this cloud id now. */
+  resolves?: (cloud: string) => Promise<boolean>;
+  /** Where a shared copy goes when unsharing lets it go. Without one, the copy is kept. */
+  trash?: Trash;
+}
+
 export class StoreBackend implements Backend {
   readonly kind = 'store';
   readonly links: LinkBook = new StoreLinks();
@@ -48,11 +58,13 @@ export class StoreBackend implements Backend {
   /** Makes a 560 px small picture of a file, or null when it can't. */
   readonly thumb?: (file: string) => Promise<string | null>;
   private readonly db: Db;
-  constructor(dir: string, opts: { thumb?: (file: string) => Promise<string | null> } = {}) {
+  private readonly photos: P.Store;
+  constructor(dir: string, opts: StoreOptions = {}) {
     this.dir = dir;
     this.thumb = opts.thumb;
     this.db = openStore(dir);
     clearIncoming(dir);
+    this.photos = { db: this.db, dir, thumb: opts.thumb, resolves: opts.resolves, trash: opts.trash };
   }
   close() {
     this.db.close();
@@ -69,23 +81,23 @@ export class StoreBackend implements Backend {
   removeEntry(was: Was, trash: Trash): Promise<void> {
     return E.removeEntry(this.db, this.dir, was, trash);
   }
-  async addPhotos(
-    _folder: string,
-    _files: string[],
+  addPhotos(
+    folder: string,
+    files: string[],
   ): Promise<{ added: string[]; failed: Failure[]; names: (string | null)[] }> {
-    throw notYet();
+    return P.addPhotos(this.photos, folder, files);
   }
-  async trashPhotos(
-    _folder: string,
-    _names: string[],
-    _trash: Trash,
-    _keeper?: string,
-    _keepShared?: boolean,
+  trashPhotos(
+    folder: string,
+    names: string[],
+    trash: Trash,
+    keeper?: string,
+    keepShared?: boolean,
   ): Promise<{ done: string[]; failed: Failure[] }> {
-    throw notYet();
+    return P.trashPhotos(this.photos, folder, names, trash, keeper, keepShared === true);
   }
-  async setSelected(_folder: string, _name: string, _on: boolean, _fetch?: () => Promise<string>): Promise<void> {
-    throw notYet();
+  setSelected(folder: string, name: string, on: boolean, fetch?: () => Promise<string>): Promise<void> {
+    return P.setSelected(this.photos, folder, name, on, fetch);
   }
   async changePhotos(_folder: string, _names: string[], _change: PhotoChange): Promise<DetailsResult> {
     throw notYet();
@@ -99,13 +111,13 @@ export class StoreBackend implements Backend {
   async splitPet(_id: string, _entry: string): Promise<void> {
     throw notYet();
   }
-  async photoSizes(_folder: string): Promise<Record<string, { w: number; h: number }>> {
-    throw notYet();
+  photoSizes(folder: string): Promise<Record<string, { w: number; h: number }>> {
+    return P.photoSizes(this.photos, folder);
   }
-  async compareFiles(_folder: string): Promise<Comparison> {
-    throw notYet();
+  compareFiles(folder: string): Promise<Comparison> {
+    return P.compareFiles(this.photos, folder);
   }
-  async mediaFile(_folder: string, _from: MediaFolder, _name: string): Promise<string | null> {
-    throw notYet();
+  async mediaFile(folder: string, from: MediaFolder, name: string): Promise<string | null> {
+    return P.mediaFile(this.photos, folder, from, name);
   }
 }

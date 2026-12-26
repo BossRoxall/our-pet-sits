@@ -48,6 +48,7 @@ import { findPlaces } from './places.ts';
 import { writeSafely } from './safely.ts';
 import * as settings from './settings.ts';
 import * as share from './share.ts';
+import type { StoreOptions } from './store/backend.ts';
 import { LIMITS, tidy } from './tidy-cache.ts';
 import { offerToMove, startUpdates } from './updates.ts';
 
@@ -241,6 +242,19 @@ async function thumb(file: string) {
   await work;
   return out;
 }
+
+/**
+ * What a store is given by the app (Task 8 opens it with these): small pictures it keeps, the Trash, and whether
+ * Photos on this Mac has a photo now. Asking Photos may fail, which counts as no.
+ */
+export const storeOptions: StoreOptions = {
+  thumb: async (file) => {
+    const out = await thumb(file);
+    return (await L.exists(out)) ? out : null;
+  },
+  resolves: async (cloud) => !!fromPhotos.photos && !!(await fromPhotos.photos.here([cloud])).ids[cloud],
+  trash: (file) => shell.trashItem(file),
+};
 
 async function serveFile(file: string, request: Request) {
   const { size } = await fsp.stat(file);

@@ -45,6 +45,18 @@ export async function sameBytes(a: string, b: string): Promise<boolean> {
   }
 }
 
+type Step = 'copy' | 'fsync' | 'rename';
+let failing: Step | undefined;
+/** For tests: the next putFile stops with an error just after `step`, as if the app had stopped there. */
+export function failNextPut(step?: Step) {
+  failing = step;
+}
+const after = (step: Step) => {
+  if (failing !== step) return;
+  failing = undefined;
+  throw new Error(`stopped after the ${step}`);
+};
+
 let count = 0;
 /** Puts a copy of `from` at `as` (such as files/12.jpg), whole or not at all. A clone where the disk allows. */
 export async function putFile(dir: string, from: string, as: string): Promise<void> {
@@ -55,10 +67,13 @@ export async function putFile(dir: string, from: string, as: string): Promise<vo
   const making = path.join(incoming, `${process.pid}-${Date.now()}-${++count}${path.extname(to)}`);
   try {
     await fsp.copyFile(from, making, fs.constants.COPYFILE_FICLONE);
+    after('copy');
     const [a, b] = await Promise.all([fsp.stat(from), fsp.stat(making)]);
     if (a.size !== b.size) throw new Error(`${path.basename(from)} changed while it was being copied`);
     await flush(making, 'r+');
+    after('fsync');
     await fsp.rename(making, to);
+    after('rename');
     await flush(path.dirname(to));
   } finally {
     await fsp.rm(making, { force: true });

@@ -416,24 +416,25 @@ async function trashAll(
   return { done, failed };
 }
 
-/** Sizes, and groups of files whose contents are exactly the same. */
-/** How many pixels each photo has, where that can be read without opening it. */
-export async function photoSizes(library: Library, folder: string) {
-  const dir = L.entryDir(library, folder);
+/** How many pixels each photo has, where that can be read without opening it. `files` is name to path. */
+export async function sizesOf(files: Record<string, string>) {
   const sizes: Record<string, { w: number; h: number }> = {};
-  for (const n of await fsp.readdir(path.join(dir, L.SELECTED)).catch((): string[] => [])) {
-    if (L.mediaKind(n) !== 'photo') continue;
-    const size = await pixels(path.join(dir, L.SELECTED, n)).catch(() => null);
-    if (size) sizes[n] = size;
+  for (const [name, file] of Object.entries(files)) {
+    const size = await pixels(file).catch(() => null);
+    if (size) sizes[name] = size;
   }
   return sizes;
 }
-export async function compareFiles(library: Library, folder: string): Promise<Comparison> {
+/** The shared photos' sizes. */
+export async function photoSizes(library: Library, folder: string) {
   const dir = L.entryDir(library, folder);
-  const where: Record<string, string> = {};
-  for (const sub of [L.SELECTED, L.ALL])
-    for (const n of await fsp.readdir(path.join(dir, sub)).catch((): string[] => []))
-      if (L.mediaKind(n)) where[n] = path.join(dir, sub, n);
+  const files: Record<string, string> = {};
+  for (const n of await fsp.readdir(path.join(dir, L.SELECTED)).catch((): string[] => []))
+    if (L.mediaKind(n) === 'photo') files[n] = path.join(dir, L.SELECTED, n);
+  return sizesOf(files);
+}
+/** Sizes, and groups of files whose contents are exactly the same. `where` is name to path. */
+export async function compareOf(where: Record<string, string>): Promise<Comparison> {
   const info: Record<string, FileInfo> = {};
   const bySize = new Map<number, string[]>();
   for (const [name, file] of Object.entries(where)) {
@@ -453,6 +454,14 @@ export async function compareFiles(library: Library, folder: string): Promise<Co
     exact.push(...[...byHash.values()].filter((g) => g.length > 1));
   }
   return { info, exact };
+}
+export async function compareFiles(library: Library, folder: string): Promise<Comparison> {
+  const dir = L.entryDir(library, folder);
+  const where: Record<string, string> = {};
+  for (const sub of [L.SELECTED, L.ALL])
+    for (const n of await fsp.readdir(path.join(dir, sub)).catch((): string[] => []))
+      if (L.mediaKind(n)) where[n] = path.join(dir, sub, n);
+  return compareOf(where);
 }
 
 const pick = (from: object, keys: string[]) =>

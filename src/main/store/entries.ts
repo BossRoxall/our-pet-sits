@@ -205,7 +205,7 @@ interface PhotoFiles {
   shared: number;
 }
 /** A photo's own name, unless it couldn't be a file's: then one that can. */
-const plainName = (name: string) =>
+export const plainName = (name: string) =>
   name === path.basename(name) && !name.includes('\\') && name !== '.' && name !== '..' ? name : N.fileName(name);
 
 /** Everything the store holds about one entry, as rows. */
