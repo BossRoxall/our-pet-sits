@@ -9,8 +9,21 @@ import { readPdf } from '../../src/main/pdf.ts';
 import { importFolder } from '../../src/main/store/import.ts';
 import { LATEST } from '../../src/main/store/migrations/index.ts';
 import type { LoadResult, OwnedEntry } from '../../src/shared/types.ts';
+import { stored } from '../site/stand-in.ts';
 import { tempDir } from '../tmp.ts';
-import { F1, launch, offlineCopy, openStory, type Prepared, prepare, type Running, start } from './app.ts';
+import {
+  connected,
+  F1,
+  launch,
+  makeStore,
+  offlineCopy,
+  openStory,
+  type Prepared,
+  prepare,
+  type Running,
+  siteFaults,
+  start,
+} from './app.ts';
 
 /** Every file under `dir`, with a hash of its bytes. */
 function snapshot(dir: string) {
@@ -256,4 +269,97 @@ test('folder tests never touch an exported store', async (t) => {
   const details = fs.readFileSync(path.join(r.family.dir, 'Photo details.json'), 'utf8');
   assert.match(details, /Pip on the lawn/, 'the caption went to the folder');
   assert.deepEqual(snapshot(sentinel), before, 'the exported store is as it was');
+});
+
+type Publishing = Awaited<ReturnType<typeof connected>>;
+/** From the bar's Publish button to the list of what will go, with a password chosen and the future held back off. */
+async function toTheList({ bar, connect, inside, dialog }: Publishing) {
+  await bar.click();
+  await connect();
+  await inside('Use this password').click();
+  await dialog.getByLabel(/isn’t over yet/).uncheck();
+}
+const onTheSite = async (at: string) => (await stored(at)).filter((f) => f.startsWith('photos/'));
+
+test('publishing from the store keeps what the folder published', async (t) => {
+  // The first publish, from the folder.
+  const folder = await connected(t);
+  await openStory(folder.r);
+  for (const n of [5, 4, 3]) await folder.page.locator('.tile .tick').nth(n).click(); // the video, the HEIC and one JPEG
+  await folder.page.getByText('Shared (3)').waitFor();
+  await toTheList(folder);
+  await folder.inside('Publish now').click();
+  await folder.title('Published');
+  const { site } = folder;
+  const names = await onTheSite(site.at);
+  assert.ok(names.length >= 3, 'the photos and the video are on the site');
+  const uploads = site.uploads;
+  assert.ok(uploads >= 3);
+  const prepared: Prepared = folder.r;
+  await folder.r.quit();
+
+  // The same folder, imported and opened as a store, with the site out of reach.
+  await makeStore(prepared);
+  const c = await connected(t, { prepared, site });
+  assert.equal((await loaded(c.r)).where, 'store');
+  const faults = await siteFaults(c.r);
+  await faults.mode('offline');
+  // It knows what was published without asking the site, so published.json came across.
+  await c.page.locator('.bar .since', { hasText: /^Published .*, no changes since$/ }).waitFor();
+  await c.bar.click();
+  await c.title('The site can’t be reached');
+  await c.dialog.locator('.btn', { hasText: /^Close$/ }).click();
+
+  // The site is back. A change to the story is the only thing to publish.
+  await faults.mode('');
+  await openStory(c.r);
+  await c.r.button('Edit').click();
+  await c.page.locator('#story').click();
+  await c.page.keyboard.press('ControlOrMeta+End');
+  await c.page.keyboard.type(' Moss watched.');
+  await c.r.button('Save').click();
+  await c.page.waitForSelector('main.story-page');
+  await c.bar.click();
+  await c.dialog.getByRole('heading', { name: 'Publishing now will:', exact: true }).waitFor();
+  await c.dialog.getByText(/^Little Marrow, .*: story$/).waitFor(); // the story, and no photo
+  await c.inside('Publish 1 change').click();
+  await c.title('Published');
+  assert.deepEqual(await onTheSite(site.at), names, 'the site has the same photo names');
+  assert.equal(site.uploads, uploads, 'no photo or video was sent again');
+});
+
+test('a shared video publishes from the store', async (t) => {
+  const c = await connected(t, { prepared: await prepare(t, { store: true }) });
+  assert.equal((await loaded(c.r)).where, 'store');
+  await openStory(c.r);
+  const video = (await first(c.r)).media.findIndex((m) => m.kind === 'video');
+  assert.ok(video >= 0, 'the story has a video');
+  await c.page.locator('.tile .tick').nth(video).click();
+  await c.page.getByText('Shared (1)').waitFor();
+  await toTheList(c);
+  await c.dialog.getByRole('heading', { name: /^Publishing now will add 1 entry with 1 video/ }).waitFor();
+  await c.inside('Publish now').click();
+  await c.title('Published');
+  const sent = await onTheSite(c.site.at);
+  assert.ok(
+    sent.some((f) => /\.(mp4|mov|m4v|webm)$/i.test(f)),
+    `the video is on the site: ${sent}`,
+  );
+  assert.equal(c.site.uploads, sent.length, 'the video and its poster were sent');
+});
+
+test('the preview shows a shared photo from the store', async (t) => {
+  const c = await connected(t, { prepared: await prepare(t, { store: true }) });
+  assert.equal((await loaded(c.r)).where, 'store');
+  await openStory(c.r);
+  const jpeg = (await first(c.r)).media.findIndex((m) => m.kind === 'photo' && /\.jpg$/i.test(m.name));
+  await c.page.locator('.tile .tick').nth(jpeg).click();
+  await c.page.getByText('Shared (1)').waitFor();
+  await toTheList(c);
+  const [preview] = await Promise.all([c.r.app.waitForEvent('window'), c.inside('Preview').click()]);
+  await preview.waitForSelector('main.globe-page .maplibregl-canvas');
+  await preview.getByRole('button', { name: 'Timeline', exact: true }).click();
+  await preview.locator('button.row').click();
+  await preview.waitForFunction(() => document.querySelector<HTMLImageElement>('.tile img')?.naturalWidth);
+  await preview.close();
 });
