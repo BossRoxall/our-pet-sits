@@ -1,0 +1,103 @@
+// The first schema: it applies, its cascades and deferred pet links work, and no migration drops what it did not copy.
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { test } from 'node:test';
+import { type Db, openDb } from '../../src/main/store/db.ts';
+import { LATEST, MIGRATIONS } from '../../src/main/store/migrations/index.ts';
+import { inTransaction, migrate } from '../../src/main/store/runner.ts';
+import { tempDir } from '../tmp.ts';
+
+function store(t: Parameters<typeof tempDir>[0]) {
+  const db = openDb(path.join(tempDir(t, 'store-schema-'), 'pets.db'));
+  migrate(db, MIGRATIONS);
+  return db;
+}
+const count = (db: Db, table: string) => db.get<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)!.n;
+
+test('the first schema applies and passes its own checks', (t) => {
+  const db = openDb(path.join(tempDir(t, 'store-schema-'), 'pets.db'));
+  assert.equal(migrate(db, MIGRATIONS).to, LATEST);
+  assert.equal(db.get<{ integrity_check: string }>('PRAGMA integrity_check')!.integrity_check, 'ok');
+  assert.deepEqual(db.all('PRAGMA foreign_key_check'), []);
+  const have = db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => r.name);
+  for (const name of [
+    'meta',
+    'sits',
+    'stories',
+    'photos',
+    'photo_tags',
+    'pets',
+    'sit_pets',
+    'photo_pets',
+    'places',
+    'odd_rows',
+    'odd_details',
+    '_migrations',
+  ])
+    assert.ok(have.includes(name), `table ${name}`);
+  db.close();
+});
+
+test('deleting a sit takes its story, photos and their tags and pets with it', (t) => {
+  const db = store(t);
+  db.run(
+    "INSERT INTO sits(id, key, type, start_day, end_day, place) VALUES(1, 'a', 'Sit', '2024-01-01', '2024-01-05', 'Paris')",
+  );
+  db.run(
+    "INSERT INTO sits(id, key, type, start_day, end_day, place) VALUES(2, 'b', 'Home', '2024-02-01', '2024-02-05', 'Leeds')",
+  );
+  for (const sit of [1, 2]) {
+    db.run('INSERT INTO stories(sit_id, body) VALUES(?, ?)', [sit, 'story']);
+    db.run("INSERT INTO photos(id, sit_id, name, kind) VALUES(?, ?, 'p.jpg', 'photo')", [sit * 10, sit]);
+    db.run("INSERT INTO photo_tags(photo_id, pos, tag) VALUES(?, 0, 'cat')", [sit * 10]);
+    db.run("INSERT INTO sit_pets(sit_id, pos, pet_id, type, name) VALUES(?, 0, 'x', 'Cat', 'Tom')", [sit]);
+    db.run("INSERT INTO photo_pets(photo_id, pos, pet_id, card) VALUES(?, 0, 'x', 0), (?, 0, 'x', 1)", [
+      sit * 10,
+      sit * 10,
+    ]);
+    db.run("INSERT INTO odd_details(sit_id, name, record) VALUES(?, 'n', '{}')", [sit]);
+  }
+  db.run('DELETE FROM sits WHERE id = 1');
+  for (const table of ['stories', 'photos', 'photo_tags', 'sit_pets', 'odd_details'])
+    assert.equal(count(db, table), 1, table);
+  assert.equal(count(db, 'photo_pets'), 2);
+  assert.equal(db.get<{ sit_id: number }>('SELECT sit_id FROM photos')!.sit_id, 2);
+  db.close();
+});
+
+test('pets can point at a pet that comes later, and at none', (t) => {
+  const db = store(t);
+  inTransaction(db, () => {
+    db.run("INSERT INTO pets(id, type, name, same_as) VALUES('A', 'Cat', 'Tom', 'B')");
+    db.run("INSERT INTO pets(id, type, name) VALUES('B', 'Cat', 'Thomas')");
+    db.run("INSERT INTO pets(id, type, name, same_as) VALUES('C', 'Dog', 'Rex', NULL)");
+  });
+  assert.equal(count(db, 'pets'), 3);
+  // A pointer that is still dangling at COMMIT is refused, and the whole transaction goes.
+  assert.throws(() =>
+    inTransaction(db, () => {
+      db.run("INSERT INTO pets(id, type, name, same_as) VALUES('D', 'Cat', 'Dee', 'nobody')");
+    }),
+  );
+  assert.equal(count(db, 'pets'), 3);
+
+  // A photo can name a pet id with no pets row, as a Photo details.json can.
+  db.run(
+    "INSERT INTO sits(id, key, type, start_day, end_day, place) VALUES(1, 'a', 'Sit', '2024-01-01', '2024-01-05', 'Paris')",
+  );
+  db.run("INSERT INTO photos(id, sit_id, name, kind) VALUES(1, 1, 'p.jpg', 'photo')");
+  db.run("INSERT INTO photo_pets(photo_id, pos, pet_id) VALUES(1, 0, 'no-such-pet')");
+  assert.equal(count(db, 'photo_pets'), 1);
+  db.close();
+});
+
+test('no migration drops data without copying it', () => {
+  assert.ok(MIGRATIONS.length > 0);
+  for (const m of MIGRATIONS) {
+    assert.doesNotMatch(m.sql, /\bDROP\s+COLUMN\b/i, `migration ${m.version} drops a column`);
+    for (const drop of m.sql.matchAll(/\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?"?(\w+)"?/gi)) {
+      const copied = new RegExp(`INSERT\\s+INTO[\\s\\S]*?SELECT[\\s\\S]*?FROM\\s+"?${drop[1]}"?\\b`, 'i');
+      assert.match(m.sql.slice(0, drop.index), copied, `migration ${m.version} drops ${drop[1]} before copying it`);
+    }
+  }
+});
