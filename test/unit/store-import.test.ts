@@ -42,7 +42,13 @@ test('a store read back gives what the folder gives', async (t) => {
   const f = makeFamily(t);
   await rich(f);
   const dir = where(t);
-  assert.deepEqual(await importFolder(f.root, dir, { ready: true }), { sits: 4, photos: 13, files: 12 });
+  assert.deepEqual(await importFolder(f.root, dir, { ready: true }), {
+    sits: 4,
+    photos: 13,
+    files: 12,
+    kept: 6,
+    noticed: [],
+  });
   const b = new StoreBackend(dir, { thumb: async () => null });
   stopAtEnd(t, () => b.close());
   const got = (await b.load())!;
@@ -221,25 +227,6 @@ test('a folder with no list line stays out of what is shared', async (t) => {
     assert.ok(!out.entries.some((x) => x.id === stray));
     assert.ok(out.stray.some((x) => x.id === stray));
   }
-});
-
-test('a damaged list file stops the import', async (t) => {
-  for (const [file, text] of [
-    ['places.json', '{"Little Marrow": [52.3'],
-    ['Pets.json', 'not json'],
-  ]) {
-    const f = makeFamily(t);
-    fs.writeFileSync(path.join(f.root, file), text);
-    const dir = where(t);
-    await assert.rejects(importFolder(f.root, dir, { ready: true }), (e: Error) => e.message.includes(file));
-    assert.equal(storeState(dir), 'not-ready', file);
-  }
-  // One in an entry's folder, too.
-  const f = makeFamily(t);
-  fs.writeFileSync(path.join(f.dir, 'Photos library.json'), '{"photos": ');
-  const dir = where(t);
-  await assert.rejects(importFolder(f.root, dir, { ready: true }), /Photos library\.json/);
-  assert.equal(storeState(dir), 'not-ready');
 });
 
 test('details of a missing photo are kept', async (t) => {

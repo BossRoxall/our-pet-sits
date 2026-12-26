@@ -5,10 +5,11 @@ import { type TestContext, test } from 'node:test';
 import type { Backend } from '../../src/main/data/backend.ts';
 import { FolderBackend } from '../../src/main/data/folder.ts';
 import * as D from '../../src/main/details.ts';
+import { makeLight } from '../../src/main/light.ts';
 import { LINKS, SMALL } from '../../src/main/links.ts';
 import { StoreBackend } from '../../src/main/store/backend.ts';
 import { importFolder } from '../../src/main/store/import.ts';
-import { stopAtEnd, tempDir } from '../tmp.ts';
+import { makeTemp, removeTemp, stopAtEnd, tempDir } from '../tmp.ts';
 import { F1, makeFamily } from './family.ts';
 
 export type Family = ReturnType<typeof makeFamily>;
@@ -133,4 +134,28 @@ export async function rich(f: Family) {
     path.join(f.root, 'timeline.csv'),
     `${csv}5,Sit,2030-07-01,2030-07-05,Upper Wick,England,Cat (Tom),,,No,,,,Yes\r\n`,
   );
+}
+
+/**
+ * Turns the family's folder into a light folder, as "Make a light folder" would, and puts it where the full one was.
+ * The small pictures are stubs, as in light.test.ts, each told apart by the file it was made of. An .mp4 gets none.
+ */
+export async function light(f: Family) {
+  const work = makeTemp('pets-light-');
+  try {
+    const picture = fs.readFileSync(path.join(FIXTURES, 'picture-3.jpg'));
+    let n = 0;
+    const small = async (file: string) => {
+      if (file.endsWith('.mp4')) return null;
+      const out = path.join(work, `${++n}.jpg`);
+      fs.writeFileSync(out, Buffer.concat([picture, Buffer.from(path.basename(file))]));
+      return out;
+    };
+    const to = path.join(work, 'PetSits');
+    await makeLight(f.library, to, { small });
+    for (const name of fs.readdirSync(f.root)) fs.rmSync(path.join(f.root, name), { recursive: true });
+    for (const name of fs.readdirSync(to)) fs.renameSync(path.join(to, name), path.join(f.root, name));
+  } finally {
+    removeTemp(work);
+  }
 }

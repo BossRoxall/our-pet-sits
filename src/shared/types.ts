@@ -44,6 +44,14 @@ export interface MediaItem extends PhotoDetails {
   thumb?: string;
 }
 
+/** Something odd that the move found in the folder and carried over as it is. */
+export type Noticed = {
+  /** The file it is in, from the folder's root, with '/' between parts. */
+  file: string;
+  /** What was noticed and what was done about it, in a sentence for people. */
+  what: string;
+};
+
 export interface LightDone {
   photos: number;
   selected: number;

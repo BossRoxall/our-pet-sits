@@ -348,8 +348,11 @@ test('deleting an entry puts one folder in the Trash with its story and files un
     (await entries(b)).find((x) => x.folder === F1),
     undefined,
   );
-  // Only this entry had photos, so the store keeps no picture files now.
-  assert.deepEqual(files(b.dir), {});
+  // Only this entry had photos, so the store keeps no picture files now. The folder's own files stay in kept/.
+  assert.deepEqual(
+    Object.keys(files(b.dir)).filter((rel) => !rel.startsWith(`kept${path.sep}`)),
+    [],
+  );
 });
 
 test('deleting an entry whose place has slashes in it touches no other entry (store)', async (t) => {

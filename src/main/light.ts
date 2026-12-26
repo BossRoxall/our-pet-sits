@@ -38,7 +38,7 @@ const PAPER = 25e6;
  * Writing that isn't about one sit, such as an introduction, in folders of its own beside the sits. The
  * app doesn't show it, but it would be missed. Photos in there stay behind.
  */
-async function papers({ timeline }: L.Library) {
+export async function papers({ timeline }: L.Library) {
   const out: { file: string; size: number }[] = [];
   for (const d of await fsp.readdir(timeline, { withFileTypes: true })) {
     if (!d.isDirectory() || d.name.startsWith('.') || parseFolder(d.name)) continue;
