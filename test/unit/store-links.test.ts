@@ -70,8 +70,8 @@ async function store(t: TestContext) {
   let trashed = 0;
   const trash = async (file: string) => fs.renameSync(file, path.join(bin, `${++trashed} ${path.basename(file)}`));
   const open = new Set<StoreBackend>();
-  const opened = () => {
-    const b = new StoreBackend(dir, { thumb: async () => null, trash });
+  const opened = (withTrash = true) => {
+    const b = new StoreBackend(dir, { thumb: async () => null, ...(withTrash && { trash }) });
     open.add(b);
     return b;
   };
@@ -84,10 +84,10 @@ async function store(t: TestContext) {
     bin,
     b: opened(),
     /** Closes the store and opens it again, as quitting and starting the app does. */
-    restart() {
+    restart(withTrash = true) {
       s.b.close();
       open.delete(s.b);
-      s.b = opened();
+      s.b = opened(withTrash);
       return s.b;
     },
     /** Every photo row, as the database has it. */
@@ -207,13 +207,16 @@ test('decide, undecide and ask again change only what they say', async (t) => {
   assert.deepEqual(await changes((b) => decide(b, F1, R.none, 'cloud-x')), [`${R.none} cloud: null -> cloud-x`]);
   assert.deepEqual(await changes((b) => decide(b, F1, R.light, null)), [`${R.light} is_none: 0 -> 1`]);
   assert.deepEqual(await changes((b) => undecide(b, F1, R.light)), [`${R.light} is_none: 1 -> 0`]);
-  // Taking back a cloud id lets go of the small picture that came with it.
-  assert.deepEqual(await changes((b) => undecide(b, F1, R.cloud)), [
-    `${R.cloud} cloud: cloud-1 -> null`,
-    `${R.cloud} small: small/${s.rows().find((r) => r.name === R.cloud)!.id}.jpg -> null`,
-  ]);
+  // Taking back a cloud id keeps a small picture that came with the folder: it may be all there is of the photo.
+  const small = await book.smallFile(F1, R.cloud);
+  assert.deepEqual(await changes((b) => undecide(b, F1, R.cloud)), [`${R.cloud} cloud: cloud-1 -> null`]);
   assert.deepEqual((await book.links(F1)).get(R.cloud), { size: [4032, 3024], at: [52.31, -0.62] });
-  assert.deepEqual(fs.readdirSync(s.bin).length, 1, 'the small picture went to the Trash');
+  assert.equal(await book.smallFile(F1, R.cloud), small);
+  assert.ok(fs.readFileSync(small!).equals(fs.readFileSync(path.join(FIXTURES, 'picture-3.jpg'))));
+  // It is kept through a relink too.
+  assert.deepEqual(await changes((b) => decide(b, F1, R.cloud, 'cloud-y')), [`${R.cloud} cloud: null -> cloud-y`]);
+  assert.equal(await book.smallFile(F1, R.cloud), small);
+  assert.deepEqual(fs.readdirSync(s.bin), [], 'nothing went to the Trash');
   await assert.rejects(decide(book, F1, 'not here.jpg', null), /isn’t in this entry/);
   // Captions and everything else stay as they were.
   const cloud = (await s.b.load())!.entries.find((e) => e.folder === F1)!.media.find((m) => m.name === R.cloud)!;
@@ -370,6 +373,56 @@ test('a relinked photo’s old small picture is not shown, even if its fetch fin
   await settled(book);
   assert.equal(text(await book.smallFile(F1, late)), 'a small new-4');
   assert.deepEqual(await book.missingSmalls!(), []);
+});
+
+test('a small picture fetched from Photos is let go when its photo is undecided', async (t) => {
+  const { s, from } = await store(t);
+  const book = s.b.links;
+  const p = from();
+  const [name] = await addFromPhotos(book, F1, [suggestion(newOnes[0], '2030-02-03 12.01.00 IMG_1001.JPG')]);
+  assert.equal(text(await p.small(book, F1, name, 560)), 'a small new-1');
+  await settled(book);
+  const kept = await book.smallFile(F1, name);
+  assert.equal(text(kept), 'a small new-1');
+  assert.equal(s.rows().find((r) => r.name === name)!.small_for, 'new-1');
+
+  await undecide(book, F1, name);
+  assert.equal(await book.smallFile(F1, name), null);
+  const row = s.rows().find((r) => r.name === name)!;
+  assert.deepEqual([row.cloud, row.small, row.small_for], [null, null, null]);
+  assert.ok(!fs.existsSync(kept!));
+  assert.deepEqual(
+    fs.readdirSync(s.bin).map((n) => text(path.join(s.bin, n))),
+    ['a small new-1'],
+  );
+});
+
+test('keeping a small picture never writes over a file that is there', async (t) => {
+  const { s, from } = await store(t);
+  // No Trash: a small picture let go of stays in the store, unreferenced.
+  const book = s.restart(false).links;
+  const p = from();
+  const [name] = await addFromPhotos(book, F1, [suggestion(newOnes[0], '2030-02-03 12.01.00 IMG_1001.JPG')]);
+  const id = s.rows().find((r) => r.name === name)!.id;
+  // One where a small picture of this photo would once have gone.
+  const old = path.join(s.dir, 'small', `${id}.jpg`);
+  fs.writeFileSync(old, 'left behind');
+
+  await p.small(book, F1, name, 560);
+  await settled(book);
+  const first = (await book.smallFile(F1, name))!;
+  assert.equal(text(first), 'a small new-1');
+  assert.notEqual(first, old);
+  await decide(book, F1, name, 'new-2');
+  assert.equal(await book.smallFile(F1, name), null);
+  await p.small(book, F1, name, 560);
+  await settled(book);
+  const second = (await book.smallFile(F1, name))!;
+  assert.equal(text(second), 'a small new-2');
+  assert.ok(![old, first].includes(second));
+  // Both earlier files are as they were.
+  assert.equal(text(old), 'left behind');
+  assert.equal(text(first), 'a small new-1');
 });
 
 test('this Mac’s ids are remembered, and a relinked photo never shows the old one', async (t) => {

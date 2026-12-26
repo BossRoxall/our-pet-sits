@@ -2,8 +2,11 @@
 // the small picture kept of each. It does on rows what links.ts does to "Photos library.json", by the same patch
 // rules, so connect.ts and FromPhotos work the same on either. Nothing here may import electron.
 //
-// A small picture belongs to the cloud id it was fetched for. When a photo's cloud id changes, its small picture
-// and this Mac's id for it are let go in the same commit, so a relinked photo never shows the old one.
+// A small picture fetched from Photos belongs to the cloud id it was fetched for (small_for). When a photo's cloud id
+// changes, such a picture and this Mac's id for it are let go in the same commit, so a relinked photo never shows the
+// old one. A small picture made from the family's own file (small_for null) is the photo itself, and is always kept.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import type { LinkBook, Trash } from '../data/backend.ts';
 import * as L from '../library.ts';
 import type { Linked } from '../links.ts';
@@ -23,6 +26,7 @@ export interface LinkStore {
 }
 
 interface LinkRow extends PhotoRow {
+  small_for: string | null;
   width: number | null;
   height: number | null;
   lat: number | null;
@@ -82,15 +86,15 @@ async function putNow(s: LinkStore, all: Map<string, Map<string, Linked>>) {
         continue;
       }
       const moved = row.cloud !== cloud;
-      // One that had no cloud id kept a small picture of its own file, which is still the photo.
-      const stale = moved && row.cloud !== null && row.small ? row.small : null;
+      // Only a picture fetched for another cloud id goes. One made from a file here is still the photo.
+      const stale = row.small && row.small_for !== null && row.small_for !== cloud ? row.small : null;
       if (stale) letGo.push(stale);
       db.run(
         `UPDATE photos SET linked = 1, cloud = ?, width = ?, height = ?, lat = ?, lng = ?, is_out = ?, is_none = ?,
            local = CASE WHEN ? THEN NULL ELSE local END, local_for = CASE WHEN ? THEN NULL ELSE local_for END,
-           small = CASE WHEN ? THEN NULL ELSE small END
+           small = CASE WHEN ? THEN NULL ELSE small END, small_for = CASE WHEN ? THEN NULL ELSE small_for END
          WHERE id = ?`,
-        [...cols, ...flags, moved ? 1 : 0, moved ? 1 : 0, stale ? 1 : 0, row.id],
+        [...cols, ...flags, moved ? 1 : 0, moved ? 1 : 0, stale ? 1 : 0, stale ? 1 : 0, row.id],
       );
     }
   });
@@ -102,16 +106,26 @@ async function putNow(s: LinkStore, all: Map<string, Map<string, Linked>>) {
       } catch {}
 }
 
-/** Keeps a small picture of a photo, but only while it is still linked to the cloud id it was fetched for. */
+/**
+ * Keeps a small picture of a photo, but only while it is still linked to the cloud id it was fetched for. It goes
+ * under a name of its own, never over a file that is there: one let go of earlier may still be, unreferenced.
+ */
 async function keepNow(s: LinkStore, folder: string, name: string, cloud: string, file: string) {
   const r = photoRow(s.db, folder, name);
   if (!r || !r.linked || r.cloud !== cloud || r.small) return;
-  const small = `${SMALL}/${r.id}.jpg`;
+  let small: string;
+  do small = `${SMALL}/${r.id}-${crypto.randomBytes(4).toString('hex')}.jpg`;
+  while (fs.existsSync(inside(s.dir, small)));
   await putFile(s.dir, file, small);
   inTransaction(
     s.db,
     () =>
-      void s.db.run('UPDATE photos SET small = ? WHERE id = ? AND cloud = ? AND small IS NULL', [small, r.id, cloud]),
+      void s.db.run('UPDATE photos SET small = ?, small_for = ? WHERE id = ? AND cloud = ? AND small IS NULL', [
+        small,
+        cloud,
+        r.id,
+        cloud,
+      ]),
   );
 }
 

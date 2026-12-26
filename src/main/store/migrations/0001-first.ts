@@ -27,7 +27,8 @@ CREATE TABLE photos(
   width INTEGER, height INTEGER, lat REAL, lng REAL,
   own TEXT,                            -- files/<id><ext>: the app's own full file of it
   copy TEXT,                           -- files/<id>-shared<ext>: a shared copy that isn't the own file
-  small TEXT,                          -- small/<id>.jpg
+  small TEXT,                          -- small/<id>.jpg, or small/<id>-<hex>.jpg for one fetched from Photos
+  small_for TEXT,                      -- the cloud id that small picture was fetched for; null when made from a file here
   shared INTEGER NOT NULL DEFAULT 0,
   is_out INTEGER NOT NULL DEFAULT 0, is_none INTEGER NOT NULL DEFAULT 0,
   caption TEXT,
