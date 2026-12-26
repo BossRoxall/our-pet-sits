@@ -84,7 +84,7 @@ test('a first launch’s problem with the store is looked at again, but somethin
   const fixed = await load(r.page);
   assert.equal(fixed.ok && fixed.where, 'store');
 
-  // With nothing found, something that isn't a store where the store goes asks for help, for the whole launch.
+  // With nothing found, something that isn't a store where the store goes asks for help, for as long as it is there.
   const q = await prepare(t);
   fs.mkdirSync(q.store, { recursive: true });
   fs.writeFileSync(path.join(q.store, 'notes.txt'), 'someone’s');
@@ -92,10 +92,31 @@ test('a first launch’s problem with the store is looked at again, but somethin
   const s = await launch(t, q, { expect: 'main.welcome', env: { PETSITS_DIR: nowhere } });
   const asked = await load(s.page);
   assert.ok(!asked.ok && asked.reason === 'store' && /ask for help/.test(asked.message ?? ''));
-  fs.rmSync(path.join(q.store, 'notes.txt'));
   const still = await load(s.page);
   assert.ok(!still.ok && still.reason === 'store' && /ask for help/.test(still.message ?? ''));
+  // Once it has gone, Try again carries on as any later launch: today's page for a folder that isn't there.
+  fs.rmSync(path.join(q.store, 'notes.txt'));
+  await s.button('Try again').click();
+  await s.page.getByRole('heading', { name: 'Where is the PetSits folder?' }).waitFor();
+  const gone = await load(s.page);
+  assert.ok(!gone.ok && gone.reason === 'missing', 'the folder’s page');
   assert.deepEqual(fs.readdirSync(q.store), [], 'nothing was made');
+});
+
+test('a light folder chosen on the folder pages is offered the move', async (t) => {
+  const p = await prepareLight(t);
+  // An earlier launch chose a folder that has gone since.
+  fs.writeFileSync(path.join(p.userData, 'settings.json'), JSON.stringify({ root: path.join(p.userData, 'gone') }));
+  const r = await launch(t, p, { expect: 'main.welcome', env: { PETSITS_DIR: '' } });
+  await r.page.getByRole('heading', { name: 'The PetSits folder has moved' }).waitFor();
+  await r.app.evaluate(({ dialog }, root) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] });
+  }, p.family.root);
+  await r.button('Choose the folder').click();
+  await r.page.getByRole('heading', { name: 'Moving your sits into the app' }).waitFor();
+  assert.equal(await r.button('Move my sits').isEnabled(), true);
+  const l = await load(r.page);
+  assert.ok(!l.ok && l.reason === 'move', 'the move is offered');
 });
 
 test('a first launch that can’t look for the folder still writes down that it looked, and settings still save', async (t) => {

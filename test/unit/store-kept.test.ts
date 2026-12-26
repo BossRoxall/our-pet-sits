@@ -46,14 +46,9 @@ async function lightFamily(t: test.TestContext, shape?: (f: Family) => void) {
   return f;
 }
 
-/**
- * makeLight lists a file whose link had the NFD form of its name under both forms: the old key keeps its cloud id and
- * size, and the new NFC one has the file's own size and no cloud id. They are one photo, so this note is always there.
- */
-const CAFE = {
-  file: `Timeline/${F1}/${LINKS}`,
-  what: `${R.cafe} was listed twice in Timeline/${F1}/${LINKS}, so it is kept once.`,
-};
+/** The note for a photo listed twice in a sit's list of photos, in two ways that disagree. */
+const twice = (name: string, folder: string) =>
+  `“${name}” is listed twice in the list of photos for “${folder}”, so it is kept once.`;
 const couldNotRead = (file: string) => ({
   file,
   what: `${file} couldn’t be read, so what it says isn’t shown. It is kept as it was.`,
@@ -108,7 +103,9 @@ const storeFiles = (dir: string) =>
 test('a clean light folder gives exactly what was expected', async (t) => {
   const f = await lightFamily(t);
   const plan = await readFolder(f.root);
-  assert.deepEqual(plan.noticed, [CAFE]);
+  // makeLight lists a file whose link had the NFD form of its name under both forms: the old key keeps its cloud id
+  // and size, and the new NFC one has the file's own size and no cloud id. That is the app's own doing, not odd to her.
+  assert.deepEqual(plan.noticed, []);
   const dir = where(t);
   const done = await importFolder(f.root, dir, { ready: true });
   assert.deepEqual(done.noticed, plan.noticed);
@@ -184,6 +181,7 @@ test('oddities are noticed, not refused, and the store gives what was expected',
   const ole = 'ol\u00e9.jpg';
   const creme = 'cr\u00e8me.jpg';
   const seen = 'b\u00e9b\u00e9.jpg';
+  const woken = 'r\u00e9veil.jpg';
   const f = await lightFamily(t, (f) => {
     json(path.join(f.root, D.PETS), {
       format: 1,
@@ -211,6 +209,8 @@ test('oddities are noticed, not refused, and the store gives what was expected',
         [creme.normalize('NFD')]: { cloud: 'cloud-creme', size: [7, 8] },
         [seen]: { cloud: 'cloud-seen' },
         [seen.normalize('NFD')]: { out: true, none: true },
+        [woken]: { size: [9, 9] },
+        [woken.normalize('NFD')]: { cloud: 'cloud-woken', out: true },
       },
     });
     write(path.join(sitDir(f, F2), D.DETAILS), '{"photos": {"caf');
@@ -223,10 +223,7 @@ test('oddities are noticed, not refused, and the store gives what was expected',
     D.PETS,
     D.PETS,
     D.PETS,
-    `Timeline/${F1}/${LINKS}`,
     `${sit2}/${D.DETAILS}`,
-    `${sit2}/${LINKS}`,
-    `${sit2}/${LINKS}`,
     `${sit2}/${LINKS}`,
     `${sit2}/${LINKS}`,
     `${sit2}/${LINKS}`,
@@ -244,10 +241,13 @@ test('oddities are noticed, not refused, and the store gives what was expected',
   assert.ok(said.includes(couldNotRead(`${sit2}/${D.DETAILS}`).what));
   // The pair matched to two photos in Photos is two photos; the others are one each, noticed once.
   assert.equal(said.filter((w) => w.includes('written in two ways') && w.includes(nfc)).length, 1);
+  // A pair that agrees, by its cloud id or in full, or that is the app's own (a cloud id, and only the file's facts
+  // beside it), isn't odd to her. The rest are noticed, by name, without the file's path.
   assert.deepEqual(
-    said.filter((w) => w.includes('listed twice') && w.includes(sit2)),
-    [same, ole, creme, seen].map((n) => `${n} was listed twice in ${sit2}/${LINKS}, so it is kept once.`),
+    said.filter((w) => w.includes('listed twice')),
+    [ole, seen].map((n) => twice(n, F2)),
   );
+  assert.ok(!said.some((w) => w.includes(LINKS)), 'no note names the file');
 
   // What was expected has the importer's substitutions, and they matter: the folder reads pet-a another way.
   assert.deepEqual(plan.expected.pets, [
@@ -266,8 +266,11 @@ test('oddities are noticed, not refused, and the store gives what was expected',
   assert.equal(plan.expected.entries.find((e) => e.place === 'Millbrook')!.at, null);
   assert.deepEqual(
     plan.expected.entries.find((e) => e.id === F2)!.media.map((m) => m.name),
-    ['café (2).jpg', nfc, same, ole, creme, seen].sort(),
+    ['café (2).jpg', nfc, same, ole, creme, seen, woken].sort(),
   );
+  // The folder reader shows each of these once, from the key that isn't out.
+  const sitRead = read.entries.find((e) => e.folder === F2)!.media.map((m) => m.name.normalize('NFC'));
+  for (const n of [seen, woken]) assert.equal(sitRead.filter((m) => m === n).length, 1, n);
 
   const dir = where(t);
   const done = await importFolder(f.root, dir, { ready: true });
@@ -296,18 +299,22 @@ test('oddities are noticed, not refused, and the store gives what was expected',
     lat: 1,
     lng: 1,
   });
-  // Out and none come only from the one that wins: only the other is out, so the photo stays visible.
+  // A joined photo is out only when both are, as the folder shows the one that isn't; none comes from the one that
+  // wins. Here only the other is out, so the photo stays visible.
   assert.deepEqual(plain(db.get('SELECT cloud, is_out, is_none FROM photos WHERE name = ?', [seen])!), {
     cloud: 'cloud-seen',
     is_out: 0,
     is_none: 0,
   });
-  assert.equal(
-    readStore(db)
-      .entries.find((e) => e.id === F2)!
-      .media.filter((m) => m.name === seen).length,
-    1,
-  );
+  // And here the one that wins is out, and the other isn't: still visible, with the winner's cloud id.
+  assert.deepEqual(plain(db.get('SELECT cloud, width, is_out, is_none FROM photos WHERE name = ?', [woken])!), {
+    cloud: 'cloud-woken',
+    width: 9,
+    is_out: 0,
+    is_none: 0,
+  });
+  const stored = readStore(db).entries.find((e) => e.id === F2)!;
+  for (const n of [seen, woken]) assert.equal(stored.media.filter((m) => m.name === n).length, 1, n);
   // With a cloud id on one, wherever it is listed, its fields win and the other fills the gaps.
   assert.deepEqual(plain(db.get('SELECT cloud, width, height, lat, lng FROM photos WHERE name = ?', [creme])!), {
     cloud: 'cloud-creme',
@@ -396,7 +403,6 @@ test('a broken places list and two rows for one folder are noticed', async (t) =
       file: 'timeline.csv',
       what: 'Two lines of the list name the same folder, so the second is kept as an entry of its own without photos.',
     },
-    CAFE,
   ]);
   const dir = where(t);
   await importFolder(f.root, dir, { ready: true });

@@ -176,7 +176,7 @@ export async function launch(
      * The move waits once at this step (once `at` of them are done), for `ms`, or until the app is killed, and `held`
      * says when it has. A fresh store's creation waits at `before-rename` too.
      */
-    hold?: { step: 'copying' | 'checking' | 'before-rename' | 'after-rename'; at?: number; ms?: number };
+    hold?: { step: 'looking' | 'copying' | 'checking' | 'before-rename' | 'after-rename'; at?: number; ms?: number };
   } = {},
 ): Promise<Running> {
   const problems: string[] = [];

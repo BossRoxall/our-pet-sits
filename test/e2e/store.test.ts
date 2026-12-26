@@ -251,7 +251,7 @@ test('Advanced in store mode explains moving and shows the old folder', async (t
   );
   assert.match(
     text,
-    /The app doesn’t use it any more\. It is kept as it was on \d{4}-\d{2}-\d{2}, in case you need it\./,
+    /The app doesn’t use it any more\. It is kept as it was on \d{1,2} [A-Z][a-z]+ \d{4}, in case you need it\./,
   );
   assert.equal(await button('Make a light folder').count(), 0);
   assert.equal(await button('Show the PetSits folder').count(), 0);

@@ -1,6 +1,7 @@
 // The part of Settings that is seldom needed, kept closed.
 import { h, problem } from '../core/dom.ts';
 import { setting } from '../core/settings.ts';
+import { longDay } from '../core/words.ts';
 import { api, inStore } from './owner.ts';
 import { lightDialog } from './photos-dialogs.ts';
 
@@ -83,7 +84,7 @@ function storeNotes() {
         h(
           'p',
           { class: 'hint' },
-          `The app doesn’t use it any more. It is kept as it was on ${f.on}, in case you need it.`,
+          `The app doesn’t use it any more. It is kept as it was on ${longDay(f.on)}, in case you need it.`,
         ),
         h('button', { class: 'btn', onclick: () => api.showOldFolder().catch(problem) }, 'Show it in Finder'),
       );

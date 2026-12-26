@@ -43,6 +43,8 @@ export type MoveOptions = {
   hold?: (p: MoveProgress | Barrier) => Promise<void>;
   /** Waits between measurements of the free space. */
   wait?: (ms: number) => Promise<void>;
+  /** Hears of each read of the folder's files, as `inventory`'s seam does: an error it gives stops that read. */
+  failRead?: (file: string, at: number) => Error | null;
 };
 let removing: ((event: 'before' | 'removed', file: string) => void) | undefined;
 /** For tests: `fn` hears before a staging folder is removed, and of each thing removed from it. */
@@ -65,7 +67,8 @@ const OVERLAP =
   'The app can’t keep its data inside the PetSits folder, or the folder inside its data. Please ask for help before moving.';
 const NOT_SAME = 'doesn’t match the PetSits folder';
 const OWN = 'The new copy didn’t pass its own check.';
-const FAILED = 'The app couldn’t finish the move. Nothing has changed.';
+export const FAILED = 'The app couldn’t finish the move. Nothing has changed.';
+const NOT_READ = 'The app couldn’t read the PetSits folder.';
 /** How often, and how long apart, the free space is measured again when the disk is slow to show it. */
 const RETRIES = 5;
 const RETRY_MS = 1000;
@@ -82,6 +85,22 @@ const byText = (a: unknown, b: unknown) => {
   const [x, y] = [JSON.stringify(a), JSON.stringify(b)];
   return x < y ? -1 : x > y ? 1 : 0;
 };
+
+/**
+ * What went wrong, for people: for an error about one of her folder's files, "The app couldn’t read the PetSits
+ * folder: {file}.", with its path from the folder, and otherwise `otherwise`. The error itself is logged.
+ */
+export function plainly(e: unknown, root: string, otherwise: string): string {
+  console.error('move:', e);
+  const { file, path: at } = (e ?? {}) as { file?: unknown; path?: unknown };
+  const named = typeof file === 'string' ? file : typeof at === 'string' ? at : null;
+  if (!named) return otherwise;
+  const there = path.resolve(named);
+  for (const r of new Set([path.resolve(root), realOf(root)]))
+    if (there !== r && within(there, r))
+      return `The app couldn’t read the PetSits folder: ${path.relative(r, there).split(path.sep).join('/')}.`;
+  return otherwise;
+}
 
 /**
  * Every byte the move writes: its files, a database allowance of twice the rows and at least 64 MB, and a margin of
@@ -211,7 +230,7 @@ async function abandoned(root: string, store: string): Promise<{ dir: string; si
       const marker = JSON.parse(await fsp.readFile(markerFile, 'utf8')) as Record<string, unknown> | null;
       if (!marker || typeof marker !== 'object') continue;
       const { pid, time } = marker;
-      if (marker.root !== realRoot || marker.store !== realStore) continue;
+      if (marker.root !== realRoot || marker.store !== realStore || marker.dir !== realOf(dir)) continue;
       if (pid !== Number(m[1]) || time !== Number(m[2]) || !Number.isSafeInteger(pid) || (pid as number) <= 0) continue;
       if (alive(pid as number)) continue;
       out.push({ dir, size: await sizeOf(dir), ino: st.ino });
@@ -267,32 +286,40 @@ async function survey(
   moving = false,
 ): Promise<{ plan: MovePlan; folder: FolderPlan | null }> {
   const empty = { sits: 0, stories: 0, photos: 0, shared: 0, onlyHere: 0, kept: 0, need: 0, free: 0, minutes: 1 };
+  const stop = (blocked: string[]) => ({ plan: { ...empty, blocked, noticed: [], manifest: [] }, folder: null });
   // Nothing at the store's place is looked at when it is in her folder: even reading a store can write beside it.
-  if (overlaps(root, store)) return { plan: { ...empty, blocked: [OVERLAP], noticed: [], manifest: [] }, folder: null };
-  const step = stepper(o);
+  if (overlaps(root, store)) return stop([OVERLAP]);
   const home = o.home ?? os.homedir();
-  const blocked: string[] = [];
-  const inv = await inventory(root, (done, of) => step({ step: 'looking', done, of }), { signal: o.signal });
-  for (const u of inv.unreadable) blocked.push(`${u.file === '.' ? 'The PetSits folder' : u.file} can’t be read.`);
-  for (const link of inv.links)
-    blocked.push(`The PetSits folder contains a link to another folder (${link}), so it can’t be moved as it is.`);
-  if (!fs.existsSync(path.join(root, MARK))) blocked.push(NOT_LIGHT);
+  // What can be told without reading her files comes first. If any of it stops the move, none of them is opened.
+  const cheap: string[] = [];
+  if (!fs.existsSync(path.join(root, MARK))) cheap.push(NOT_LIGHT);
   const cloud = cloudPlace(root, home);
   if (cloud)
-    blocked.push(`The PetSits folder is in ${cloud}. Drag it into your home folder first, then open the app again.`);
+    cheap.push(`The PetSits folder is in ${cloud}. Drag it into your home folder first, then open the app again.`);
   try {
     checkPlace(store, home);
   } catch (e) {
-    blocked.push((e as Error).message);
+    cheap.push((e as Error).message);
   }
   const at = storeAt(store);
-  if (at.state === 'blocked') blocked.push(at.why);
+  if (at.state === 'blocked') cheap.push(at.why);
+  if (cheap.length) return stop(cheap);
+
+  const step = stepper(o);
+  const blocked: string[] = [];
+  const inv = await inventory(root, (done, of) => step({ step: 'looking', done, of }), {
+    signal: o.signal,
+    failRead: o.failRead,
+  });
+  for (const u of inv.unreadable) blocked.push(`${u.file === '.' ? 'The PetSits folder' : u.file} can’t be read.`);
+  for (const link of inv.links)
+    blocked.push(`The PetSits folder contains a link to another folder (${link}), so it can’t be moved as it is.`);
   let folder: FolderPlan | null = null;
   if (!inv.unreadable.length)
     try {
       folder = await readFolder(root);
     } catch (e) {
-      blocked.push((e as Error).message);
+      blocked.push(plainly(e, root, NOT_READ));
     }
 
   const need = folder
@@ -334,8 +361,9 @@ async function survey(
 }
 
 /**
- * What moving the folder at `root` to a store at `store` would do, and what stops it. It reads every file of the
- * folder, reporting `looking` progress, and writes nothing. Nothing about the folder makes it throw.
+ * What moving the folder at `root` to a store at `store` would do, and what stops it. Unless something that can be
+ * told without opening her files stops it, it reads every file of the folder, reporting `looking` progress. It writes
+ * nothing. Nothing about the folder makes it throw.
  */
 export async function planMove(root: string, store: string, o: MoveOptions & Heard = {}): Promise<MovePlan> {
   return (await survey(root, store, o)).plan;

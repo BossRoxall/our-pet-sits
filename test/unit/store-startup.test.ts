@@ -11,6 +11,7 @@ import {
   chooseBackend,
   chooseFirst,
   chooseFolder,
+  endHandoff,
   makeEmptyStore,
   recordFirst,
   type StoreProblem,
@@ -340,6 +341,45 @@ test('a handoff that was written down is honoured, whatever else is there', asyn
   });
   assert.equal(problem(c), 'missing');
   assert.equal(s.asked(), 0);
+});
+
+test('a handoff that didn’t happen is cleared before the move page, and one that can’t be is a problem', async (t) => {
+  const s = setUp(t);
+  s.makeLight();
+  const staging = path.join(path.dirname(s.store), 'store.moving-1-2');
+  fs.mkdirSync(staging);
+  const chosen = s.choose(false, { handoff: staging });
+  assert.deepEqual(chosen, { move: s.f.root });
+  // The rename failed and the record can't be cleared: the settings page's wording, with Try again, never the folder's.
+  let tries = 0;
+  const failing = async () => {
+    tries++;
+    throw new Error('The disk is full');
+  };
+  const p = await endHandoff(chosen, staging, failing);
+  assert.equal(problem(p), 'damaged');
+  assert.equal(
+    (p as StoreProblem).message,
+    'The app’s settings couldn’t be saved, so its data wasn’t opened: The disk is full',
+  );
+  // Try again asks again, and once it is cleared the move page is next.
+  const again = s.choose(false, { handoff: staging });
+  assert.equal(await endHandoff(again, staging, async () => void tries++), null);
+  assert.deepEqual(again, { move: s.f.root });
+  assert.equal(tries, 2);
+  // A folder that was opened is closed when the record can't be cleared.
+  fs.rmSync(path.join(s.f.root, 'Light folder.json'));
+  const b = s.choose(false, { handoff: staging }) as Backend;
+  let closed = 0;
+  b.close = () => void closed++;
+  assert.equal(problem(await endHandoff(b, staging, failing)), 'damaged');
+  assert.equal(closed, 1);
+  // Nothing to clear with no handoff, or a store that is in charge.
+  const never = async () => assert.fail('cleared');
+  assert.equal(await endHandoff({ move: s.f.root }, undefined, never), null);
+  assert.equal(await endHandoff({ problem: 'missing', message: 'gone' }, staging, never), null);
+  await importFolder(s.f.root, s.store, { ready: true });
+  assert.equal(await endHandoff(s.choose(false, { handoff: staging }), staging, never), null);
 });
 
 test('a first launch with something odd where the store goes asks for help, and makes nothing', (t) => {

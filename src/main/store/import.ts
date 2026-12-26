@@ -11,6 +11,7 @@
 import type fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { readDetails } from '../../shared/details.ts';
 import { folderName } from '../../shared/names.ts';
 import type { EntryType, MediaItem, Noticed, OwnedEntry, PetRecord, Point } from '../../shared/types.ts';
@@ -53,8 +54,12 @@ const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const nfc = (s: string) => s.normalize('NFC');
 const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+/** An error about one file, which it names in `file`. */
 const unreadable = (file: string, why: string) =>
-  new Error(`“${path.basename(file)}” in “${path.basename(path.dirname(file))}” can’t be imported: ${why}`);
+  Object.assign(
+    new Error(`“${path.basename(file)}” in “${path.basename(path.dirname(file))}” can’t be imported: ${why}`),
+    { file },
+  );
 /** Two finite numbers that are a place on the map. */
 const onMap = (p: unknown): p is Point =>
   Array.isArray(p) &&
@@ -66,13 +71,24 @@ const onMap = (p: unknown): p is Point =>
 /**
  * One link from two keys for one photo. The one with a cloud id is the one matched to Photos, so its fields win;
  * with no cloud id on either, the NFC-keyed one's do. Its cloud id, size or place, where it has none, comes from the
- * other. Out and none are never taken from the other: someone decided them, and the folder shows the key that isn't out.
+ * other. The folder shows the photo when either key isn't out, so the joined one is out only when both are. None is
+ * the winner's alone: someone decided it about the photo that one was matched to.
  */
 function joinLinks(a: [key: string, link: Linked], b: [key: string, link: Linked]): Linked {
   const isNfc = (k: string) => k === nfc(k);
   const [win, other] = a[1].cloud ? [a, b] : b[1].cloud ? [b, a] : isNfc(b[0]) && !isNfc(a[0]) ? [b, a] : [a, b];
   const { out: _out, none: _none, ...gaps } = other[1];
-  return { ...gaps, ...win[1] };
+  const { out, ...won } = win[1];
+  return { ...gaps, ...won, ...(out && other[1].out && { out: true }) };
+}
+/**
+ * Whether two links for one photo are odd to her: not when they agree, by their cloud id or in full, nor when they
+ * are as makeLight leaves them, one matched to Photos and the other only the file's own size and place.
+ */
+function oddPair(a: Linked, b: Linked): boolean {
+  if (isDeepStrictEqual(a, b) || (a.cloud && a.cloud === b.cloud)) return false;
+  const factsOnly = (l: Linked) => !l.cloud && !l.out && !l.none;
+  return !((a.cloud && factsOnly(b)) || (b.cloud && factsOnly(a)));
 }
 
 /** A photo as the import will write it. */
@@ -355,16 +371,21 @@ async function photosOf(dir: string, next: () => number, notes: Notes) {
   // does. They can only come from keys, as the disk takes both for one file.
   const renamed: SitPlan['renamed'] = [];
   const merged: string[] = [];
+  const told = new Set<string>();
   const keyOf = new Map<PhotoPlan, string>();
   const taken = new Set([...photos.keys(), ...[...links.keys()].map(nfc)]);
   for (const [name, link] of links) {
     if (!L.mediaKind(name)) continue;
     let p = photos.get(nfc(name));
     if (p?.link && !(p.link.cloud && link.cloud && p.link.cloud !== link.cloud)) {
+      const odd = oddPair(p.link, link);
       p.link = joinLinks([keyOf.get(p)!, p.link], [name, link]);
       if (!merged.includes(p.name)) merged.push(p.name);
       p.names.push(name);
-      notes.add(linksAt, `${p.name} was listed twice in ${notes.rel(linksAt)}, so it is kept once.`);
+      if (odd && !told.has(p.name)) {
+        told.add(p.name);
+        notes.add(linksAt, `“${p.name}” is listed twice in the list of photos for “${folder}”, so it is kept once.`);
+      }
       continue;
     }
     if (p?.link) {

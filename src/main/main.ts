@@ -44,6 +44,7 @@ import {
   chooseBackend,
   chooseFirst,
   chooseFolder,
+  endHandoff,
   isFresh,
   isMove,
   isProblem,
@@ -52,6 +53,7 @@ import {
   present,
   type StoreProblem,
   startStore,
+  stillOccupied,
 } from './data/choose.ts';
 import { FolderBackend } from './data/folder.ts';
 import { FromPhotos } from './from-photos.ts';
@@ -65,7 +67,7 @@ import { writeSafely } from './safely.ts';
 import * as settings from './settings.ts';
 import * as share from './share.ts';
 import { StoreBackend, type StoreOptions } from './store/backend.ts';
-import { type Barrier, type MovePlan, moveFolder, planMove } from './store/move.ts';
+import { type Barrier, FAILED, type MovePlan, moveFolder, plainly, planMove } from './store/move.ts';
 import { storeDir, storeState } from './store/paths.ts';
 import { LIMITS, tidy } from './tidy-cache.ts';
 import { offerToMove, startUpdates } from './updates.ts';
@@ -166,25 +168,35 @@ async function load(): Promise<LoadResult> {
     // chosen: during the move the store may be in place already, before the move has finished with it. After a
     // handoff that then failed, the store's problem page is shown instead.
     if (offered && (moving || (moved && (moved.ok || !moved.handedOff)))) return await moveAnswer(offered);
+    // Something that isn't a store was where the store goes at the first launch. Once it has gone, this load is
+    // like any other. That launch was written down as `seen`, so no empty store is made.
+    if (occupied && !stillOccupied(storeAt())) {
+      occupied = null;
+      using = null;
+    }
     if (using === 'store') return await loadStore();
     if (!using) {
       const chosen = choose(false);
-      // A handoff written down whose rename never happened is over: the folder is still in charge.
-      if (settings.handoff() && !isProblem(chosen) && !(chosen && 'kind' in chosen && chosen.kind === 'store'))
-        await settings.setHandoff(undefined);
+      // A handoff written down whose rename never happened is over: the folder is still in charge. One that can't be
+      // unwritten is a problem with the settings, and its Try again tries again.
+      const unwritten = await endHandoff(chosen, settings.handoff(), () => settings.setHandoff(undefined));
+      if (unwritten) return trouble(unwritten);
       if (isMove(chosen)) {
         planFor(chosen.move);
-        return await moveAnswer(planned!);
+        const answer = await moveAnswer(planned!);
+        // Not now, pressed while the folder was being looked at, put the folder in charge: this load is the folder's.
+        if (using !== 'folder') return answer;
+      } else {
+        // Never an empty store here: that is only decided before the window loads.
+        const c = isFresh(chosen) ? null : chosen;
+        if (c && (isProblem(c) || c.kind === 'store')) {
+          toStore();
+          const p = isProblem(c) ? c : await openTheStore(c);
+          return p ? trouble(p) : loadStore();
+        }
+        using = 'folder';
+        useFolder(c as FolderBackend | null);
       }
-      // Never an empty store here: that is only decided before the window loads.
-      const c = isFresh(chosen) ? null : chosen;
-      if (c && (isProblem(c) || c.kind === 'store')) {
-        toStore();
-        const p = isProblem(c) ? c : await openTheStore(c);
-        return p ? trouble(p) : loadStore();
-      }
-      using = 'folder';
-      useFolder(c as FolderBackend | null);
     }
     where = settings.getRoot();
     const waiting = await cloud.open(where);
@@ -414,15 +426,17 @@ async function moveAnswer(from: { root: string; plan: Promise<MovePlan | Shown> 
     ...(!moving && moved && { result: moved }),
   };
 }
+/** The move that runs, if one does; it never starts one. */
+function moveJoin(): Promise<MoveResult | null> {
+  return Promise.resolve(moving);
+}
+/** What a move that has handed off says when the store then can't be opened. Its page goes to the store's own. */
+const NOT_OPENED = 'Your sits are in the app now, but it couldn’t open them yet.';
 /**
  * Moves the folder into the store. The rename of the store into place is the handoff: before it, any failure leaves
  * the folder in charge; from it, the app uses the store and never the folder again, and anything that then fails is
  * the store's problem page with Try again.
  */
-/** The move that runs, if one does; it never starts one. */
-function moveJoin(): Promise<MoveResult | null> {
-  return Promise.resolve(moving);
-}
 function moveStart(): Promise<MoveResult> {
   if (moving) return moving;
   if (using === 'store')
@@ -471,14 +485,14 @@ function moveStart(): Promise<MoveResult> {
       // useStore has started keeping small pictures for the new backend.
       return { ok: true };
     } catch (e) {
-      return { ok: false, why: (e as Error).message || String(e), handedOff: true };
+      return { ok: false, why: plainly(e, root, NOT_OPENED), handedOff: true };
     }
   })()
     .catch((e): MoveResult => {
-      console.error('move:', e);
       // A store in place is handed off, however the move got there.
       if (storeState(storeAt()) === 'ready') toStore();
-      return { ok: false, why: (e as Error).message || String(e), handedOff: using === 'store' };
+      const handedOff = using === 'store';
+      return { ok: false, why: plainly(e, root, handedOff ? NOT_OPENED : FAILED), handedOff };
     })
     .then((r) => {
       moved = r;
@@ -745,6 +759,11 @@ ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
     fromPhotos.forget();
     // Before the first load there is no backend yet, and that load chooses one.
     if (using === 'folder') useFolder(chooseFolder(backend, root, folderAt) as FolderBackend | null);
+    // A light folder, with no store here yet: the load chooses again, so the move is offered as at a launch.
+    if (fs.existsSync(path.join(root, MARK)) && !settings.storeActive() && storeState(storeAt()) !== 'ready') {
+      using = null;
+      useFolder(null);
+    }
   } catch (e) {
     return { ok: false, reason: 'permission', message: (e as Error).message, where: r.filePaths[0] };
   }

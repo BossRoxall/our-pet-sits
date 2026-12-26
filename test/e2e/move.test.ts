@@ -300,7 +300,7 @@ test('a window focus during the move shows progress, and a second start does not
     if (name && /^store\.moving-\d+-\d+$/.test(String(name))) made.add(String(name));
   });
   t.after(() => watcher.close());
-  const r = await launch(t, p, { expect: OFFERED, hold: { step: 'copying', at: 2, ms: 3000 } });
+  const r = await launch(t, p, { expect: OFFERED, hold: { step: 'copying', at: 2, ms: 10_000 } });
   const { page } = r;
   await r.button('Move my sits').click();
   await r.held;
@@ -433,4 +433,46 @@ test('an earlier launch with the folder gone never makes an empty store', async 
   const l = await load(r.page);
   assert.ok(!l.ok && l.reason === 'missing', 'today’s page for a folder that isn’t there');
   assert.equal(fs.existsSync(p.store), false, 'no store');
+});
+
+test('Not now while the folder is looked at opens the folder, and the look ends there too', async (t) => {
+  const r = await launch(t, await prepareLight(t), {
+    expect: 'main.looking',
+    hold: { step: 'looking', at: 1, ms: 2500 },
+  });
+  const { page } = r;
+  await r.held;
+  const since = Date.now();
+  await page.getByText('Looking at the PetSits folder').waitFor();
+  await r.button('Not now').click();
+  await page.waitForSelector('main.globe-page');
+  // The look that was held then ends, and what it answers is the folder's.
+  await page.waitForTimeout(Math.max(0, since + 4000 - Date.now()));
+  assert.equal(await page.locator('main.welcome').count(), 0, 'the move page isn’t drawn over the timeline');
+  assert.equal(await page.locator('main.globe-page').count(), 1);
+  assert.equal(await where(page), 'folder');
+});
+
+test('a move found ended when its page is drawn again says so, even if the look after it fails', async (t) => {
+  // The move waits at its second copy until the app is closed.
+  const r = await launch(t, await prepareLight(t), { expect: OFFERED, hold: { step: 'copying', at: 2 } });
+  const { page } = r;
+  await r.button('Move my sits').click();
+  await r.held;
+  const running = await load(page);
+  assert.ok(!running.ok && running.reason === 'move' && running.moving, 'the move runs');
+  // As if the move ended just as the page was drawn again, and the look at how it ended failed.
+  await r.app.evaluate(({ ipcMain }, answer) => {
+    let n = 0;
+    ipcMain.removeHandler('load');
+    ipcMain.handle('load', () => {
+      if (n++ === 0) return answer;
+      throw new Error('the look failed');
+    });
+    ipcMain.removeHandler('move-join');
+    ipcMain.handle('move-join', () => null);
+  }, running);
+  await page.reload();
+  await page.getByText('The move didn’t finish, so nothing has changed.').waitFor();
+  await page.getByText('The app couldn’t finish the move. Nothing has changed.').waitFor();
 });

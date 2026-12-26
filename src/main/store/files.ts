@@ -105,7 +105,8 @@ export async function putFile(dir: string, from: string, as: string): Promise<vo
     after('copy');
     const [a, b] = await Promise.all([fsp.stat(from), fsp.stat(making)]);
     if (a.size !== b.size) throw new Error(`${path.basename(from)} changed while it was being copied`);
-    await flush(making, 'r+');
+    // Read only: a copy keeps its source's mode, and a file she may only read is copied as one that can't be written.
+    await flush(making);
     after('fsync');
     await fsp.rename(making, to);
     after('rename');

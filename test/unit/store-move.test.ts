@@ -22,6 +22,7 @@ import {
   type MoveOptions,
   minutesFor,
   moveFolder,
+  plainly,
   planMove,
   spaceNeeded,
   watchRemoval,
@@ -118,7 +119,11 @@ function abandoned(
 ) {
   const dir = path.join(parent, name ?? `store.moving-${pid}-${time}`);
   fs.mkdirSync(dir);
-  json(path.join(dir, MOVING), marker ?? { root: real(root), store: path.join(real(parent), 'store'), pid, time });
+  // A marker names its own folder, unless the test's says otherwise.
+  json(path.join(dir, MOVING), {
+    dir: real(dir),
+    ...(marker ?? { root: real(root), store: path.join(real(parent), 'store'), pid, time }),
+  });
   return dir;
 }
 const reading = (t: test.TestContext, dir: string) => {
@@ -717,6 +722,128 @@ test('only the move’s own abandoned staging is removed', async (t) => {
   assert.equal((await moveFolder(f.root, theirs.store, notes, opts(t))).ok, false);
   assert.deepEqual(fs.readdirSync(theirs.store), ['notes.txt']);
   assert.deepEqual(stagings(theirs.parent), []);
+});
+
+test('a staging folder whose marker doesn’t name it is left as it is', async (t) => {
+  const f = await family(t);
+  const { parent, store } = place(t);
+  const gone = dead();
+  const mine = (time: number) => ({ root: real(f.root), store: path.join(real(parent), 'store'), pid: gone, time });
+  const kept = [
+    // No folder named at all.
+    abandoned(parent, f.root, { pid: gone, time: 1, marker: { ...mine(1), dir: undefined } }),
+    // Another folder named.
+    abandoned(parent, f.root, {
+      pid: gone,
+      time: 2,
+      marker: { ...mine(2), dir: path.join(real(parent), `store.moving-${gone}-3`) },
+    }),
+  ];
+  for (const dir of kept) write(path.join(dir, 'files', '1.jpg'), 'keep me');
+  const was = kept.map((dir) => snapshot(dir));
+  const plan = await planMove(f.root, store, opts(t));
+  assert.deepEqual(await moveFolder(f.root, store, plan, opts(t)), { ok: true });
+  assert.deepEqual(
+    kept.map((dir) => snapshot(dir)),
+    was,
+    'every file is left',
+  );
+  assert.ok(kept.every((dir) => fs.existsSync(path.join(dir, MOVING))));
+});
+
+test('the cheap reasons not to move are found without reading the folder', async (t) => {
+  const f = await family(t);
+  const read: string[] = [];
+  // Any read of a file's bytes is heard of, and fails.
+  const failRead = (file: string) => {
+    read.push(file);
+    return new Error('the folder was read');
+  };
+  const home = tempDir(t, 'pets-home-');
+  const cloudy = path.join(home, 'Documents', 'PetSits');
+  fs.cpSync(f.root, cloudy, { recursive: true });
+  const full = tempDir(t, 'pets-full-');
+  fs.cpSync(f.root, full, { recursive: true });
+  fs.rmSync(path.join(full, 'Light folder.json'));
+  const ready = place(t);
+  await importFolder(f.root, ready.store, { ready: true });
+  const cases: [string, string, string, string][] = [
+    [
+      'in Documents',
+      cloudy,
+      place(t).store,
+      'The PetSits folder is in Documents. Drag it into your home folder first, then open the app again.',
+    ],
+    [
+      'not a light folder',
+      full,
+      place(t).store,
+      'This PetSits folder isn’t a light folder, so it can’t be moved. The app carries on using it.',
+    ],
+    ['a store already there', f.root, ready.store, 'Your sits are already in the app.'],
+  ];
+  for (const [name, root, store, why] of cases) {
+    const o = opts(t, { home, failRead });
+    const plan = await planMove(root, store, o);
+    assert.deepEqual(plan.blocked, [why], name);
+    assert.deepEqual(read, [], `${name}: nothing was read`);
+    assert.deepEqual(await moveFolder(root, store, plan, o), { ok: false, why, handedOff: false }, name);
+    assert.deepEqual(read, [], `${name}: nor by the move`);
+  }
+});
+
+test('a photo and a paper only she may change still move, and stay as they were', async (t) => {
+  const paper = path.join('Timeline', 'Introduction', 'Our first year.txt');
+  const f = await family(t, (f) => write(path.join(f.root, paper), 'We began in Little Marrow.'));
+  const locked = [
+    path.join(f.dir, 'All images', ADDED),
+    path.join(f.dir, 'Selected images', ADDED),
+    path.join(f.root, paper),
+  ];
+  for (const file of locked) fs.chmodSync(file, 0o444);
+  const before = snapshot(f.root);
+  const { store } = place(t);
+  const plan = await planMove(f.root, store, opts(t));
+  assert.deepEqual(plan.blocked, []);
+  assert.deepEqual(await moveFolder(f.root, store, plan, opts(t)), { ok: true });
+  assert.equal(storeState(store), 'ready');
+  for (const file of locked) assert.equal(fs.statSync(file).mode & 0o777, 0o444, file);
+  assert.deepEqual(snapshot(f.root), before);
+  const kept = reading(t, store).get<{ file: string }>('SELECT file FROM kept WHERE path = ?', [
+    paper.split(path.sep).join('/'),
+  ])!;
+  assert.equal(sha(path.join(store, kept.file)), sha(path.join(f.root, paper)));
+});
+
+test('what stops the plan part way is said plainly, and what went wrong is logged', async (t) => {
+  if (process.getuid?.() === 0) return t.skip('nothing is unreadable to root');
+  const logged: unknown[][] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => void logged.push(args));
+  // A file that could be read when it was looked at, and can't by the time it is read for the plan.
+  const f = await family(t);
+  const pets = path.join(f.root, D.PETS);
+  stopAtEnd(t, () => fs.chmodSync(pets, 0o644));
+  const plan = await planMove(f.root, place(t).store, {
+    ...opts(t),
+    hold: async (p) => {
+      if (isProgress(p) && p.step === 'looking' && p.done === p.of) fs.chmodSync(pets, 0o000);
+    },
+  });
+  assert.deepEqual(plan.blocked, [`The app couldn’t read the PetSits folder: ${D.PETS}.`]);
+  assert.ok(logged.some((args) => args.some((a) => a instanceof Error && /EACCES/.test(a.message))));
+
+  // Without a file to name, the plain line.
+  logged.length = 0;
+  const bare = await family(t);
+  fs.renameSync(bare.timeline, `${bare.timeline} gone`);
+  const none = await planMove(bare.root, place(t).store, opts(t));
+  assert.deepEqual(none.blocked, ['The app couldn’t read the PetSits folder.']);
+  assert.ok(logged.some((args) => args.some((a) => a instanceof Error && /Timeline/.test(a.message))));
+  assert.equal(
+    plainly(Object.assign(new Error('EIO: i/o error, read'), { path: path.join(f.root, D.PETS) }), f.root, 'Plain.'),
+    `The app couldn’t read the PetSits folder: ${D.PETS}.`,
+  );
+  assert.equal(plainly(new Error('SQLITE_IOERR: a technical message'), f.root, 'Plain.'), 'Plain.');
 });
 
 test('each part of the check stands on its own', async (t) => {

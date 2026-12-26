@@ -78,7 +78,7 @@ function follow(running: Promise<MoveResult | null>, page: HTMLElement) {
     .then((result) => {
       if (!page.isConnected) return;
       // No move runs any more: the look at the folder says how it ended.
-      if (!result) return void api.load().then(accept);
+      if (!result) return api.load().then(accept);
       app.root.replaceChildren(finished(result));
     })
     .catch((e) => {
@@ -161,11 +161,13 @@ export function movePage(r: Move): HTMLElement {
       'Our Pet Sits is moving your stories and photos into a safe place of its own on this Mac, so you won’t need to look after the PetSits folder any more.',
     ),
     h('p', {}, 'Your PetSits folder won’t be changed or deleted. It stays as it is, as a copy to fall back on.'),
-    h(
-      'p',
-      {},
-      `It will move ${plural(plan.sits, 'sit')}, ${plural(plan.stories, 'story', 'stories')} and ${plural(plan.photos, 'photo')}. It should take about ${plural(plan.minutes, 'minute')}.`,
-    ),
+    // A plan stopped before the folder was looked at has counted nothing, and needs no room: it says only what stops it.
+    plan.need > 0 &&
+      h(
+        'p',
+        {},
+        `It will move ${plural(plan.sits, 'sit')}, ${plural(plan.stories, 'story', 'stories')} and ${plural(plan.photos, 'photo')}. It should take about ${plural(plan.minutes, 'minute')}.`,
+      ),
     plan.noticed.length > 0 && [
       h('p', {}, 'A few things looked odd, and they’ll be moved as they are:'),
       list(plan.noticed.map((n) => n.what)),
@@ -187,7 +189,8 @@ export function watchLooking() {
     if (page?.classList.contains('looking') && set) return set(p);
     const l = line(p);
     set = l.set;
-    app.root.replaceChildren(shell(h('h1', {}, TITLE), l.el));
+    // Not now opens the folder as before, and the look that was going on answers with the folder too.
+    app.root.replaceChildren(shell(h('h1', {}, TITLE), l.el, h('div', { class: 'tools' }, later())));
     app.root.firstElementChild!.classList.add('looking');
   });
 }

@@ -65,6 +65,8 @@ function occupied(store: string) {
     return true;
   }
 }
+/** Whether what a first launch found where the store goes, something that isn't a store, is still there. */
+export const stillOccupied = (store: string) => storeState(store) === 'absent' && occupied(store);
 const notSaved = (e: unknown): StoreProblem => ({
   problem: 'damaged',
   message: `The app’s settings couldn’t be saved, so its data wasn’t opened: ${(e as Error).message || String(e)}`,
@@ -251,4 +253,24 @@ export async function chooseFirst(
     console.info('choosing:', (e as Error).message);
   }
   return { chosen, failed: await recordFirst(chosen ?? null, save) };
+}
+
+/**
+ * A handoff written down whose rename never happened is over once the folder or the move is chosen, and `clear`
+ * unwrites it. If that can't be saved, nothing is used: a backend that was opened is closed, and the store's problem
+ * page says the settings couldn't be saved. Its Try again chooses again, and so clears it again.
+ */
+export async function endHandoff(
+  c: Chosen,
+  handoff: string | undefined,
+  clear: () => Promise<void>,
+): Promise<StoreProblem | null> {
+  if (!handoff || isProblem(c) || (c && 'kind' in c && c.kind === 'store')) return null;
+  try {
+    await clear();
+    return null;
+  } catch (e) {
+    if (c && 'kind' in c) c.close?.();
+    return notSaved(e);
+  }
 }
