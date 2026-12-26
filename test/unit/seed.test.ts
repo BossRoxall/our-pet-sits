@@ -15,7 +15,7 @@ const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 const SEED = path.join(import.meta.dirname, '..', '..', 'scripts', 'seed.ts');
 const OPTS = { sits: 3, perSit: 5, shared: 1, from: '2030-01-01', until: '2030-12-31' };
 
-function library(t: TestContext, count = 20) {
+function library(t: TestContext, count = 20, at?: (n: number) => [number, number] | undefined) {
   const lib = tempDir(t, 'pets-library-');
   const items = Array.from({ length: count }, (_, n) => {
     fs.writeFileSync(path.join(lib, `big-${n}`), `the whole of ${n}`);
@@ -29,6 +29,7 @@ function library(t: TestContext, count = 20) {
       size: [4000, 3000],
       file: `big-${n}`,
       small: `small-${n}`,
+      ...(at?.(n) ? { at: at(n) } : {}),
     };
   });
   fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items }));
@@ -63,6 +64,19 @@ test('seed makes linked sits from what Photos has', async (t) => {
   }
   const loaded = (await b.load())!;
   assert.equal(loaded.entries.length, 3);
+});
+
+test('every seeded sit has a place on the map, from its photos where they say', async (t) => {
+  // The first sit's photos were taken in Bath; the others say nowhere.
+  const { photos } = library(t, 20, (n) => (n < 5 ? [51.381 + n / 1000, -2.359] : undefined));
+  const dir = path.join(tempDir(t, 'pets-seed-'), 'store');
+  await seed(dir, photos, OPTS);
+  const b = new StoreBackend(dir, { thumb: async () => null });
+  stopAtEnd(t, () => b.close());
+  const { entries } = (await b.load())!;
+  assert.deepEqual(entries[0].at, [51.38, -2.36]);
+  for (const e of entries) assert.ok(e.at, `${e.place} has a point`);
+  assert.notDeepEqual(entries[1].at, entries[2].at, 'invented places are apart');
 });
 
 test('seed refuses an existing store', async (t) => {

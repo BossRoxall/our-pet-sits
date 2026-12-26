@@ -12,6 +12,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { localName } from '../src/main/connect.ts';
+import { point } from '../src/main/library.ts';
 import { type Item, Photos } from '../src/main/photos.ts';
 import { putFile } from '../src/main/store/files.ts';
 import { checkPlace, DB, openStore, storeState } from '../src/main/store/paths.ts';
@@ -26,8 +27,15 @@ export interface SeedOptions {
 }
 
 const DAY = 86_400;
-const PLACES = ['Willow Cottage', 'The Old Mill', 'Harbour View', 'Fern Hollow', 'Lakeside Barn', 'Primrose Farm'];
-const COUNTRIES = ['England', 'Wales', 'Scotland', 'France', 'Portugal', 'Spain'];
+/** Invented places, each with a point in its country for when its photos don't say where they were taken. */
+const PLACES: { name: string; country: string; at: [number, number] }[] = [
+  { name: 'Willow Cottage', country: 'England', at: [51.83, -1.78] },
+  { name: 'The Old Mill', country: 'Wales', at: [52.42, -4.08] },
+  { name: 'Harbour View', country: 'Scotland', at: [57.48, -4.22] },
+  { name: 'Fern Hollow', country: 'France', at: [45.9, 6.13] },
+  { name: 'Lakeside Barn', country: 'Portugal', at: [37.1, -8.67] },
+  { name: 'Primrose Farm', country: 'Spain', at: [43.36, -5.85] },
+];
 const STORY = 'An invented story, made by the seed script. The photos are real: they are links into Photos.';
 
 /** Seconds since 1970 of the start of a day on this Mac. */
@@ -74,12 +82,17 @@ export async function seed(dir: string, photos: Photos, opts: SeedOptions): Prom
         rows.push({ pid, name, item, small, copy });
       }
       const days = group.map((i) => localName(i).slice(0, 10)).sort();
-      const place = `${PLACES[n % PLACES.length]}${n >= PLACES.length ? ` ${Math.floor(n / PLACES.length) + 1}` : ''}`;
+      const made = PLACES[n % PLACES.length];
+      const place = `${made.name}${n >= PLACES.length ? ` ${Math.floor(n / PLACES.length) + 1}` : ''}`;
       const key = `${days[0]} ${place}`;
+      // Where the middle one of its photos that say where they were taken was, else the invented place's point.
+      const placed = group.flatMap((i) => (i.at ? [i.at] : []));
+      const middle = placed[Math.floor(placed.length / 2)];
+      const at = (middle && point(middle[0], middle[1])) || made.at;
       inTransaction(db, () => {
         const sit = db.run(
-          `INSERT INTO sits(key, type, start_day, end_day, place, country) VALUES(?, 'Sit', ?, ?, ?, ?)`,
-          [key, days[0], days.at(-1)!, place, COUNTRIES[n % COUNTRIES.length]],
+          `INSERT INTO sits(key, type, start_day, end_day, place, country, lat, lng) VALUES(?, 'Sit', ?, ?, ?, ?, ?, ?)`,
+          [key, days[0], days.at(-1)!, place, made.country, at[0], at[1]],
         ).lastInsertRowid;
         db.run('INSERT INTO stories(sit_id, body) VALUES(?, ?)', [sit, STORY]);
         for (const r of rows)
