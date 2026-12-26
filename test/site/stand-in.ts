@@ -34,7 +34,65 @@ export async function standIn() {
   const { url } = await server.listen();
   assert.match(url.hostname, /^(localhost|127\.0\.0\.1)$/, 'tests must stay on this computer');
   const env = await server.getWorker<Env>().getEnv();
-  return { env, at: url.origin, stop: () => server.close() };
+  const front = await counting(url);
+  return {
+    env,
+    at: front.at,
+    /** How many photo and video files the site has been sent, whole or as the start of one in parts. */
+    get uploads() {
+      return front.uploads;
+    },
+    stop: async () => {
+      await front.close();
+      await server.close();
+    },
+  };
+}
+/**
+ * Passes every request on to the stand-in untouched, as bytes, and counts the photos and videos sent to it. Photos
+ * and videos are both under photos/ on the site.
+ */
+async function counting(to: URL) {
+  let uploads = 0;
+  const answering = new WeakMap<object, http.ServerResponse>();
+  const front = http.createServer((req, res) => {
+    answering.set(req.socket, res);
+    res.on('finish', () => answering.delete(req.socket));
+    const u = new URL(req.url || '/', 'http://here');
+    const sending =
+      (req.method === 'PUT' && u.pathname === '/_publish/file') ||
+      (req.method === 'POST' && u.pathname === '/_publish/parts');
+    if (sending && u.searchParams.get('path')?.startsWith('photos/')) uploads++;
+    const on = http.request(
+      { host: to.hostname, port: to.port, method: req.method, path: req.url, headers: req.headers },
+      (a) => {
+        res.writeHead(a.statusCode!, a.rawHeaders);
+        a.pipe(res);
+      },
+    );
+    on.on('error', () => res.destroy());
+    req.pipe(on);
+  });
+  // Bytes after a request that it doesn't frame (a DELETE with a body has no length) don't make a request. The
+  // stand-in answers the one before them, so this does too, then lets the connection go.
+  front.on('clientError', (_e, socket) => {
+    const res = answering.get(socket);
+    if (res) res.on('finish', () => socket.destroy());
+    else socket.destroy();
+  });
+  await new Promise<void>((ok) => front.listen(0, to.hostname, ok));
+  const { port } = front.address() as { port: number };
+  return {
+    at: `http://${to.hostname}:${port}`,
+    get uploads() {
+      return uploads;
+    },
+    close: () =>
+      new Promise<void>((ok) => {
+        front.closeAllConnections();
+        front.close(() => ok());
+      }),
+  };
 }
 /** The same, for the temporary site. What is stored can only be read through the publish orders there. */
 function onCloudflare() {
@@ -47,7 +105,14 @@ function onCloudflare() {
       return { arrayBuffer: async () => body, httpMetadata: { contentEncoding: squeezed(file) ? 'gzip' : undefined } };
     },
   };
-  return { env: { FILES } as unknown as Env, at: LIVE, stop: async () => {} };
+  return {
+    env: { FILES } as unknown as Env,
+    at: LIVE,
+    get uploads(): number {
+      throw new Error('Uploads are only counted on the stand-in on this computer.');
+    },
+    stop: async () => {},
+  };
 }
 export type StandIn = Awaited<ReturnType<typeof standIn>>;
 

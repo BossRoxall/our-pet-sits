@@ -19,6 +19,8 @@ interface Saved {
   cloudOk?: string;
   /** The last version that was opened, and the day it was opened first. */
   opened?: { version: string; on: string };
+  /** A ready store has been opened here, so the folder is never used again, even if the store goes. */
+  storeActive?: boolean;
 }
 const file = () => path.join(app.getPath('userData'), 'settings.json');
 function read(): Saved {
@@ -62,3 +64,5 @@ export async function versionSince(version: string, today = new Date().toLocaleD
 }
 export const mayStay = () => !!read().stay;
 export const letStay = () => change({ stay: true });
+export const storeActive = () => !!read().storeActive;
+export const markStoreActive = () => change({ storeActive: true });

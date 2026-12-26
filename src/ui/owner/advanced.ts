@@ -1,10 +1,20 @@
 // The part of Settings that is seldom needed, kept closed.
 import { h, problem } from '../core/dom.ts';
 import { setting } from '../core/settings.ts';
-import { api } from './owner.ts';
+import { api, inStore } from './owner.ts';
 import { lightDialog } from './photos-dialogs.ts';
 
 export function advancedSettings() {
+  if (inStore()) {
+    // Everything here is about the PetSits folder, which the app doesn't use with its own store, so the card isn't
+    // shown. It is drawn in a moment, around this.
+    const none = h('div', { hidden: true });
+    queueMicrotask(() => {
+      const card = none.closest<HTMLElement>('.group');
+      if (card) card.hidden = true;
+    });
+    return none;
+  }
   // A light folder can't be made from a light folder, so it stays out of sight there.
   const light = setting(
     'Make a light folder',

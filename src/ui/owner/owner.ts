@@ -27,6 +27,9 @@ export const own = (e: Entry) => e as OwnedEntry;
 
 let snapshot = '';
 let told = ''; // about files that couldn't be read
+let where: 'folder' | 'store' = 'folder';
+/** The data is in the app's own store, so there is no PetSits folder to show or change. */
+export const inStore = () => where === 'store';
 /** The screen's own copy has just been brought up to date with the folder. */
 export const remember = () => {
   snapshot = JSON.stringify([app.entries, app.pets]);
@@ -42,6 +45,7 @@ export function accept(r: LoadResult | null) {
     snapshot = '';
     return welcome(r);
   }
+  where = r.where;
   if (r.problems.join() !== told) note(r.problems[0] || '');
   told = r.problems.join();
   if (r.cloud) cloudOnce();
@@ -149,7 +153,7 @@ export function startOwner() {
     storyTools: (e) => [
       ...(own(e).ours ? [h('span', { class: 'ours-badge' }, icon('lock'), 'Just for us')] : []),
       h('button', { class: 'btn', onclick: () => go({ page: 'form', id: e.id }) }, 'Edit'),
-      ...(own(e).folder
+      ...(own(e).folder && !inStore()
         ? [h('button', { class: 'btn', onclick: () => api.showFolder(own(e).folder!).catch(problem) }, folderWord)]
         : []),
     ],

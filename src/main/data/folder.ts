@@ -38,7 +38,7 @@ class FolderLinks implements LinkBook {
 export class FolderBackend implements Backend {
   readonly kind = 'folder';
   readonly links: LinkBook;
-  private readonly library: L.Library;
+  readonly library: L.Library;
   constructor(library: L.Library) {
     this.library = library;
     this.links = new FolderLinks(library);

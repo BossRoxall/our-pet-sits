@@ -3,6 +3,7 @@ import { h } from '../core/dom.ts';
 import { app } from '../core/state.ts';
 import { plural } from '../core/words.ts';
 import { accept, api } from './owner.ts';
+import { updateDialog } from './update.ts';
 
 const COPY =
   'If it is on another drive, first drag the whole PetSits folder from there into your home folder, beside Documents and not in it. It is large, so that can take an hour or more.';
@@ -10,11 +11,32 @@ const COPY =
 /** What to say, and whether trying again is the likelier thing to help. */
 function words({
   reason,
+  problem,
   message,
   where = '',
   drive,
 }: Extract<LoadResult, { ok: false }>): [string, string[], boolean] {
   const mac = api.platform === 'darwin';
+  // The app's own store. Its page never offers the folder instead.
+  if (reason === 'store' && problem === 'newer')
+    return [
+      'Our Pet Sits needs updating',
+      [
+        'Your stories and photos were last saved by a newer version of Our Pet Sits, and this one can’t open them.',
+        'Check for updates to get the newest version.',
+      ],
+      false,
+    ];
+  if (reason === 'store')
+    return [
+      'Your stories and photos couldn’t be opened',
+      problem === 'busy'
+        ? ['Something else was using them. Wait a moment, then press Try again.']
+        : problem === 'missing'
+          ? ['They aren’t where the app keeps them on this Mac.']
+          : ['Something in them couldn’t be read.', ...(message ? [message] : [])],
+      true,
+    ];
   if (reason === 'permission') {
     if (!mac)
       return [
@@ -88,13 +110,22 @@ export function welcome(r: Extract<LoadResult, { ok: false }>) {
     { class: `btn${again ? ' main' : ''}`, onclick: async () => accept(await api.load()) },
     'Try again',
   );
+  const update = h('button', { class: 'btn main', onclick: updateDialog }, 'Check for updates');
+  const tools =
+    r.reason === 'store'
+      ? r.problem === 'newer'
+        ? [update, retry]
+        : [retry]
+      : again
+        ? [retry, choose]
+        : [choose, retry];
   app.root.replaceChildren(
     h(
       'main',
       { class: 'welcome' },
       h('h1', {}, title),
       text.map((t) => h('p', {}, t)),
-      h('div', { class: 'tools' }, ...(again ? [retry, choose] : [choose, retry])),
+      h('div', { class: 'tools' }, ...tools),
     ),
   );
   document.title = `${title} - Our Pet Sits`;

@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { TestContext } from 'node:test';
 import type { AxeResults, RunOptions } from 'axe-core';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import type { StandIn } from '../site/stand-in.ts';
 import { checkAtEnd, stopAtEnd, tempDir } from '../tmp.ts';
 import { F1, makeFamily } from '../unit/family.ts';
 
@@ -79,30 +80,80 @@ export function makePictures(t: Pick<TestContext, 'after'>) {
   return { ...f, usa, all };
 }
 
-export interface Running {
-  app: ElectronApplication;
-  page: Page;
+/** What a test runs the app on, made once and launched on as many times as it likes. */
+export interface Prepared {
   family: ReturnType<typeof makePictures>;
   userData: string;
+  /** `<userData>/store`, whether or not there is a store in it yet. */
+  store: string;
+  /** Where the app's "deleted" files go, kept across launches. */
+  trash: string;
+}
+/**
+ * The invented family, the app's own folder and, with `store`, a ready store imported from the family's folder.
+ * `family` shapes the folder first, so the store has it too.
+ */
+export async function prepare(
+  t: TestContext,
+  o: { store?: boolean; family?: (f: ReturnType<typeof makePictures>) => void | Promise<void> } = {},
+): Promise<Prepared> {
+  const family = makePictures(t);
+  // Never the real folder: only ever one this test has just made.
+  assert.ok(family.root.startsWith(os.tmpdir()), 'tests must run in a temporary folder');
+  await o.family?.(family);
+  const userData = tempDir(t, 'pets-app-');
+  const p = { family, userData, store: path.join(userData, 'store'), trash: path.join(family.root, 'Trash') };
+  if (o.store) await makeStore(p);
+  // The computer's own Trash is left alone: "deleted" files land in a folder here.
+  fs.mkdirSync(p.trash, { recursive: true });
+  return p;
+}
+/** Imports the family's folder into `p.store` and marks it ready, so the next launch opens the store. */
+export async function makeStore(p: Prepared) {
+  const { importFolder } = await import('../../src/main/store/import.ts');
+  await importFolder(p.family.root, p.store, { ready: true });
+}
+
+export interface Running extends Prepared {
+  app: ElectronApplication;
+  page: Page;
   problems: string[];
   button: (name: string | RegExp) => ReturnType<Page['getByRole']>;
   /** Everything put on the clipboard so far. */
   copied: () => Promise<string[]>;
+  /** Closes the app, as the end of the test would, so another launch can have the same `Prepared`. */
+  quit: () => Promise<void>;
 }
 export async function start(t: TestContext, env: Record<string, string> = {}, flags: string[] = []): Promise<Running> {
+  return launch(t, await prepare(t), { env, flags });
+}
+/** Launches the app on `p` and waits for `expect`, the globe unless a test expects another page. */
+export async function launch(
+  t: TestContext,
+  p: Prepared,
+  o: { env?: Record<string, string>; flags?: string[]; expect?: string } = {},
+): Promise<Running> {
   const problems: string[] = [];
   // When the test ends, the app closes first, then every temporary folder of the test goes (see tmp.ts), then the
   // page's errors are checked. A step that fails does not stop the others.
-  const family = makePictures(t);
-  // Never the real folder: only ever one this test has just made.
-  assert.ok(family.root.startsWith(os.tmpdir()), 'tests must run in a temporary folder');
-  const userData = tempDir(t, 'pets-app-');
   const app = await _electron.launch({
     executablePath: program,
-    args: [...(packaged ? [] : [project]), `--user-data-dir=${userData}`, ...flags],
-    env: { ...(process.env as Record<string, string>), PETSITS_DIR: family.root, PETSITS_HIDDEN: '1', ...env },
+    args: [...(packaged ? [] : [project]), `--user-data-dir=${p.userData}`, ...(o.flags ?? [])],
+    env: {
+      ...(process.env as Record<string, string>),
+      PETSITS_DIR: p.family.root,
+      PETSITS_HIDDEN: '1',
+      ...o.env,
+      // Last, so neither a store exported where the tests run nor a test's own env can point the app at a real one.
+      PETSITS_STORE: p.store,
+    },
   });
-  stopAtEnd(t, async () => {
+  let closed = false;
+  app.on('close', () => {
+    closed = true;
+  });
+  const quit = async () => {
+    if (closed) return;
     await app
       .windows()[0]
       ?.evaluate(() => {
@@ -111,7 +162,8 @@ export async function start(t: TestContext, env: Record<string, string> = {}, fl
       })
       .catch(() => {});
     await app.close();
-  });
+  };
+  stopAtEnd(t, quit);
   checkAtEnd(t, () => assert.deepEqual(problems, [], 'nothing went wrong inside the page'));
   const page = await app.firstWindow();
   // The size the window opens at. On a smaller screen macOS makes it smaller, and then
@@ -119,15 +171,18 @@ export async function start(t: TestContext, env: Record<string, string> = {}, fl
   await page.setViewportSize({ width: 1360, height: 848 });
   page.setDefaultTimeout(Number(process.env.PETSITS_WAIT || 8) * 1000);
   page.on('pageerror', (e) => problems.push(String(e.stack || e)));
-  // The computer's own Trash is left alone: "deleted" files land in a folder here.
-  const trash = path.join(family.root, 'Trash');
-  fs.mkdirSync(trash);
+  // Every file is kept: one with a name that is there already gets " (2)", " (3)" and so on.
   await app.evaluate(({ shell }, dir) => {
     shell.trashItem = async (file) => {
-      const { renameSync } = process.getBuiltinModule('node:fs');
-      renameSync(file, `${dir}/${file.split(/[\\/]/).pop()}`);
+      const { existsSync, renameSync } = process.getBuiltinModule('node:fs');
+      const { extname, join } = process.getBuiltinModule('node:path');
+      const name = file.split(/[\\/]/).pop()!;
+      const ext = extname(name);
+      let to = join(dir, name);
+      for (let n = 2; existsSync(to); n++) to = join(dir, `${name.slice(0, name.length - ext.length)} (${n})${ext}`);
+      renameSync(file, to);
     };
-  }, trash);
+  }, p.trash);
   // And so is its clipboard: what is copied is kept here. Set `refuse` to have it fail.
   await app.evaluate(({ clipboard }) => {
     const g = globalThis as unknown as { copied: string[]; refuse: boolean };
@@ -137,15 +192,15 @@ export async function start(t: TestContext, env: Record<string, string> = {}, fl
       g.copied.push(text);
     };
   });
-  await page.waitForSelector('main.globe-page');
+  await page.waitForSelector(o.expect ?? 'main.globe-page');
   return {
+    ...p,
     app,
     page,
-    family,
-    userData,
     problems,
     button: (name) => page.getByRole('button', { name }),
     copied: () => app.evaluate(() => (globalThis as unknown as { copied: string[] }).copied),
+    quit,
   };
 }
 /**
@@ -197,13 +252,20 @@ export const fakeKeychain = ({ app }: Running) =>
       decryptStringAsync: async (b: Buffer) => ({ result: turn(b).toString(), shouldReEncrypt: false }),
     });
   });
-/** The app, with the stand-in site running and the Publish window's parts to hand. */
-export async function connected(t: TestContext) {
+/**
+ * The app, with the stand-in site running and the Publish window's parts to hand. Two launches share one site and
+ * one userData when the second is given the first's `site` and `prepared`. A site passed in is stopped by whoever made it.
+ */
+export async function connected(t: TestContext, o: { prepared?: Prepared; site?: StandIn } = {}) {
   // Only the files that need the stand-in site load it, and wrangler with it.
   const { KEY, standIn } = await import('../site/stand-in.ts');
-  const site = await standIn();
-  t.after(site.stop);
-  const r = await start(t);
+  let site = o.site;
+  if (!site) {
+    const made = await standIn();
+    t.after(made.stop);
+    site = made;
+  }
+  const r = await launch(t, o.prepared ?? (await prepare(t)));
   await fakeKeychain(r);
   const { page } = r;
   const bar = page.locator('.bar .publish');
@@ -211,8 +273,9 @@ export async function connected(t: TestContext) {
   const inside = (name: string | RegExp) => dialog.getByRole('button', { name });
   const title = (name: string) =>
     dialog.getByRole('heading', { name, exact: true, level: 2 }).waitFor({ timeout: 40_000 });
+  const at = site.at;
   const connect = async (key = KEY) => {
-    await dialog.getByLabel('Address of the site').fill(site.at);
+    await dialog.getByLabel('Address of the site').fill(at);
     await dialog.getByLabel('Publish key').fill(key);
     await inside(/^(Rec|C)onnect$/).click();
   };

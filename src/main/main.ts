@@ -37,6 +37,7 @@ import * as book from './book.ts';
 import { Cloud } from './cloud.ts';
 import * as connect from './connect.ts';
 import type { Backend } from './data/backend.ts';
+import { chooseBackend, chooseFolder, isProblem, type StoreProblem } from './data/choose.ts';
 import { FolderBackend } from './data/folder.ts';
 import { FromPhotos } from './from-photos.ts';
 import { heicToJpeg } from './heic.ts';
@@ -48,7 +49,8 @@ import { findPlaces } from './places.ts';
 import { writeSafely } from './safely.ts';
 import * as settings from './settings.ts';
 import * as share from './share.ts';
-import type { StoreOptions } from './store/backend.ts';
+import { StoreBackend, type StoreOptions } from './store/backend.ts';
+import { storeDir } from './store/paths.ts';
 import { LIMITS, tidy } from './tidy-cache.ts';
 import { offerToMove, startUpdates } from './updates.ts';
 
@@ -92,14 +94,53 @@ const data = () => {
   return backend;
 };
 
+/**
+ * What this launch keeps its data in, chosen by the first load() and kept. A store, once chosen, is never swapped,
+ * and one that can't be opened is shown as a problem: going back to the folder would hide every edit made since.
+ */
+let using: 'folder' | 'store' | null = null;
+const folderAt = (root: string): FolderBackend | null => {
+  const timeline = L.findTimeline(root);
+  return timeline ? new FolderBackend({ root, timeline }) : null;
+};
+const choosing = (active: boolean, root: () => string, folder: (root: string) => Backend | null) =>
+  chooseBackend({
+    store: storeDir(app.getPath('userData')),
+    active,
+    root,
+    open: (dir) => new StoreBackend(dir, storeOptions),
+    folder,
+  });
+const trouble = (p: StoreProblem): LoadResult => ({ ok: false, reason: 'store', ...p });
+function useFolder(b: FolderBackend | null) {
+  backend = b;
+  library = b?.library ?? null;
+}
+/** The handlers that only mean something for a PetSits folder. */
+function folderOnly() {
+  if (using === 'store') throw new Error('The app keeps its own data now, so there is no PetSits folder for this.');
+}
+
 async function load(): Promise<LoadResult> {
+  if (using === 'store') return loadStore();
   const where = settings.getRoot();
   try {
+    if (!using) {
+      const c = choosing(settings.storeActive(), () => where, folderAt);
+      if (c && (isProblem(c) || c.kind === 'store')) {
+        using = 'store';
+        if (!isProblem(c)) await useStore(c);
+        return isProblem(c) ? trouble(c) : loadStore();
+      }
+      using = 'folder';
+      useFolder(c as FolderBackend | null);
+    }
     const waiting = await cloud.open(where);
     if (waiting) return { ok: false, reason: 'cloud', where, message: String(waiting) };
-    const r = await L.readLibrary(where);
-    library = r && r.library;
-    backend = r && new FolderBackend(r.library);
+    // As it always has, the folder is looked for again each time, so one moved to where the app looks is found.
+    if (library?.root !== where) useFolder(null);
+    if (!backend) useFolder(folderAt(where));
+    const r = backend && (await backend.load());
     fillSmalls();
     return r
       ? {
@@ -108,11 +149,45 @@ async function load(): Promise<LoadResult> {
           pets: r.pets,
           problems: r.problems,
           cloud: cloud.is && settings.cloudOk() !== where,
+          where: 'folder',
         }
       : { ok: false, reason: settings.chosenRoot() ? 'gone' : 'missing', where, drive: L.missingDrive(where) };
   } catch (e) {
     const { code, message } = e as NodeJS.ErrnoException;
     return { ok: false, reason: code === 'EPERM' || code === 'EACCES' ? 'permission' : 'error', message, where };
+  }
+}
+/** The first time a ready store opens here, it is marked as the one in use, so losing it later is a problem. */
+async function useStore(b: Backend) {
+  backend = b;
+  library = null;
+  if (!settings.storeActive())
+    await settings.markStoreActive().catch((e: Error) => console.info('marking the store:', e.message));
+  fillSmalls();
+}
+/** Only ever the store: one that couldn't be opened is tried again, never the folder. */
+async function loadStore(): Promise<LoadResult> {
+  try {
+    if (!backend) {
+      const c = choosing(
+        true,
+        () => '',
+        () => null,
+      );
+      if (!c || isProblem(c)) return trouble(c || { problem: 'missing', message: 'The app’s data isn’t there.' });
+      await useStore(c);
+    }
+    const r = await backend!.load();
+    if (!r) return trouble({ problem: 'missing', message: 'The app’s data isn’t there.' });
+    return {
+      ok: true,
+      entries: r.entries.filter((e) => !isGoing(e)),
+      pets: r.pets,
+      problems: r.problems,
+      where: 'store',
+    };
+  } catch (e) {
+    return trouble({ problem: 'damaged', message: (e as Error).message });
   }
 }
 
@@ -245,7 +320,7 @@ async function thumb(file: string) {
 }
 
 /**
- * What a store is given by the app (Task 8 opens it with these): small pictures it keeps, the Trash, and whether
+ * What a store is given by the app: small pictures it keeps, the Trash, and whether
  * Photos on this Mac has a photo now. Asking Photos may fail, which counts as no.
  */
 export const storeOptions: StoreOptions = {
@@ -319,6 +394,7 @@ async function handle(request: Request) {
 // ---------- what the window can ask for ----------
 ipcMain.handle('load', load);
 ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
+  folderOnly();
   const r = await dialog.showOpenDialog(win!, {
     title: 'Choose the PetSits folder',
     properties: ['openDirectory'],
@@ -331,15 +407,23 @@ ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
     if (!root) return { ok: false, reason: 'wrong', where: r.filePaths[0] };
     await settings.setRoot(root);
     fromPhotos.forget();
+    // Before the first load there is no backend yet, and that load chooses one.
+    if (using === 'folder') useFolder(chooseFolder(backend, root, folderAt) as FolderBackend | null);
   } catch (e) {
     return { ok: false, reason: 'permission', message: (e as Error).message, where: r.filePaths[0] };
   }
   return load();
 });
-ipcMain.handle('in-cloud', () => cloud.is);
-ipcMain.handle('let-cloud', () => settings.letCloud(lib().root));
-ipcMain.handle('on-other-drive', () => L.onOtherDrive(lib().root));
-ipcMain.handle('show-root', () => shell.showItemInFolder(lib().root));
+ipcMain.handle('in-cloud', () => using !== 'store' && cloud.is);
+ipcMain.handle('let-cloud', () => {
+  folderOnly();
+  return settings.letCloud(lib().root);
+});
+ipcMain.handle('on-other-drive', () => using !== 'store' && L.onOtherDrive(lib().root));
+ipcMain.handle('show-root', () => {
+  folderOnly();
+  shell.showItemInFolder(lib().root);
+});
 ipcMain.handle('version-since', () => settings.versionSince(app.getVersion()));
 ipcMain.handle('get-prefs', () => settings.getPrefs());
 ipcMain.handle('set-prefs', (_e, prefs) => settings.setPrefs(readPrefs(prefs)));
@@ -400,7 +484,8 @@ const photosApp = () => {
 };
 async function photosState(ask = false): Promise<PhotosState> {
   const photos = fromPhotos.photos;
-  const [light, counts] = [await isLight(lib()), await connect.linkCounts(data().links)];
+  // The store keeps photos as a light folder does: most of them as links into Photos.
+  const [light, counts] = [data().kind === 'store' || (await isLight(lib())), await connect.linkCounts(data().links)];
   // A full folder has no use for Photos, so there it isn't even asked whether it may look.
   const may =
     photos && (light || counts.all) ? await (ask ? photos.askToLook() : photos.may()).catch(() => null) : null;
@@ -432,8 +517,12 @@ ipcMain.handle('photos-add', async (_e, folder: string, some: Suggested[]) => {
   return added;
 });
 ipcMain.handle('photos-stop', () => photosWork.abort());
-ipcMain.handle('light-plan', () => planLight(lib()));
+ipcMain.handle('light-plan', () => {
+  folderOnly();
+  return planLight(lib());
+});
 ipcMain.handle('light-make', async () => {
+  folderOnly();
   let to = process.env.PETSITS_LIGHT_TO;
   if (!to) {
     const r = await dialog.showSaveDialog(win!, {
@@ -470,7 +559,10 @@ ipcMain.handle('save-thumb', async (_e, folder: string, sub: string, name: strin
   await fsp.mkdir(path.dirname(out), { recursive: true });
   await writeSafely(out, bytes);
 });
-ipcMain.handle('show-folder', (_e, folder: string) => shell.openPath(L.entryDir(lib(), folder)));
+ipcMain.handle('show-folder', (_e, folder: string) => {
+  folderOnly();
+  return shell.openPath(L.entryDir(lib(), folder));
+});
 // Here rather than navigator.clipboard, so the window needs no permissions beyond full screen.
 ipcMain.handle('copy', (_e, text: unknown) => {
   if (typeof text !== 'string') throw new Error('Only words can be copied.');

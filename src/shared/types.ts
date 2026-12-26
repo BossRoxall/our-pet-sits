@@ -237,11 +237,17 @@ export type LoadResult =
       problems: string[];
       /** The folder is in iCloud Drive, and nobody has said yet that it may stay there. */
       cloud?: boolean;
+      /** Whether this came from the PetSits folder or from the app's own store. */
+      where: 'folder' | 'store';
     }
   | {
       ok: false;
-      /** "gone" is a folder that was chosen before, and "wrong" one with no timeline in it. */
-      reason: 'missing' | 'gone' | 'wrong' | 'permission' | 'error' | 'cloud';
+      /**
+       * "gone" is a folder that was chosen before, and "wrong" one with no timeline in it. "store" is the app's own
+       * store, which can't be opened: `problem` says why.
+       */
+      reason: 'missing' | 'gone' | 'wrong' | 'permission' | 'error' | 'cloud' | 'store';
+      problem?: 'newer' | 'damaged' | 'missing' | 'busy';
       message?: string;
       /** Where it was looked for. */
       where?: string;
