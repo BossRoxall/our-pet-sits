@@ -23,6 +23,7 @@ import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
 import type {
   LoadResult,
+  MediaFolder,
   PhotoChange,
   PhotosState,
   RowKey,
@@ -33,9 +34,11 @@ import type {
   Was,
 } from '../shared/types.ts';
 import * as book from './book.ts';
-import * as details from './change-details.ts';
 import { Cloud } from './cloud.ts';
 import * as connect from './connect.ts';
+import type { Backend } from './data/backend.ts';
+import { chooseBackend, chooseFolder, isProblem, type StoreProblem, startStore } from './data/choose.ts';
+import { FolderBackend } from './data/folder.ts';
 import { FromPhotos } from './from-photos.ts';
 import { heicToJpeg } from './heic.ts';
 import * as L from './library.ts';
@@ -44,9 +47,10 @@ import { PHOTOS } from './links.ts';
 import { previewFile, startOnline } from './online.ts';
 import { findPlaces } from './places.ts';
 import { writeSafely } from './safely.ts';
-import * as save from './save.ts';
 import * as settings from './settings.ts';
 import * as share from './share.ts';
+import { StoreBackend, type StoreOptions } from './store/backend.ts';
+import { storeDir } from './store/paths.ts';
 import { LIMITS, tidy } from './tidy-cache.ts';
 import { offerToMove, startUpdates } from './updates.ts';
 
@@ -77,6 +81,7 @@ protocol.registerSchemesAsPrivileged([
 
 let win: BrowserWindow | null = null;
 let library: L.Library | null = null;
+let backend: Backend | null = null;
 let unsaved = false;
 /** Photos marked for removing on the page, which closing the window would forget. */
 let marked = 0;
@@ -84,14 +89,60 @@ const lib = () => {
   if (!library) throw new Error('The PetSits folder isn’t open.');
   return library;
 };
+const data = () => {
+  if (!backend) throw new Error('The PetSits folder isn’t open.');
+  return backend;
+};
+
+/**
+ * What this launch keeps its data in, chosen by the first load() and kept. A store, once chosen, is never swapped,
+ * and one that can't be opened is shown as a problem: going back to the folder would hide every edit made since.
+ */
+let using: 'folder' | 'store' | null = null;
+const folderAt = (root: string): FolderBackend | null => {
+  const timeline = L.findTimeline(root);
+  return timeline ? new FolderBackend({ root, timeline }) : null;
+};
+const choosing = (active: boolean, root: () => string, folder: (root: string) => Backend | null) =>
+  chooseBackend({
+    store: storeDir(app.getPath('userData')),
+    active,
+    root,
+    open: (dir) => new StoreBackend(dir, storeOptions),
+    folder,
+  });
+const trouble = (p: StoreProblem): LoadResult => ({ ok: false, reason: 'store', ...p });
+function useFolder(b: FolderBackend | null) {
+  backend = b;
+  library = b?.library ?? null;
+}
+/** The handlers that only mean something for a PetSits folder. */
+function folderOnly() {
+  if (using === 'store') throw new Error('The app keeps its own data now, so there is no PetSits folder for this.');
+}
 
 async function load(): Promise<LoadResult> {
+  if (using === 'store') return loadStore();
   const where = settings.getRoot();
   try {
+    if (!using) {
+      const c = choosing(settings.storeActive(), () => where, folderAt);
+      if (c && (isProblem(c) || c.kind === 'store')) {
+        using = 'store';
+        const p = isProblem(c) ? c : await openTheStore(c);
+        return p ? trouble(p) : loadStore();
+      }
+      using = 'folder';
+      useFolder(c as FolderBackend | null);
+    }
     const waiting = await cloud.open(where);
     if (waiting) return { ok: false, reason: 'cloud', where, message: String(waiting) };
+    // As it always has, the folder is looked for again each time, so one moved to where the app looks is found, and
+    // its dated folders are written where they are read from now. A folder backend holds nothing, so one is made
+    // each time from what this load found, and there is none when it found nothing.
     const r = await L.readLibrary(where);
-    library = r && r.library;
+    useFolder(r && new FolderBackend(r.library));
+    fillSmalls();
     return r
       ? {
           ok: true,
@@ -99,11 +150,63 @@ async function load(): Promise<LoadResult> {
           pets: r.pets,
           problems: r.problems,
           cloud: cloud.is && settings.cloudOk() !== where,
+          where: 'folder',
         }
       : { ok: false, reason: settings.chosenRoot() ? 'gone' : 'missing', where, drive: L.missingDrive(where) };
   } catch (e) {
     const { code, message } = e as NodeJS.ErrnoException;
     return { ok: false, reason: code === 'EPERM' || code === 'EACCES' ? 'permission' : 'error', message, where };
+  }
+}
+/**
+ * The first time a ready store opens here, it is marked as the one in use before anything uses it, so losing it
+ * later is a problem. If that can't be saved, the store isn't used, and the problem is said; the next load tries
+ * again.
+ */
+async function useStore(b: Backend): Promise<StoreProblem | null> {
+  const c = await startStore(b, settings.storeActive(), settings.markStoreActive);
+  if (isProblem(c)) return c;
+  backend = c;
+  library = null;
+  fillSmalls();
+  return null;
+}
+let opening: Promise<StoreProblem | null> | null = null;
+/** Opens the store, or uses `b`, one that just opened. One at a time: a load meanwhile waits for the same one. */
+function openTheStore(b?: Backend): Promise<StoreProblem | null> {
+  opening ??= (async () => {
+    const c =
+      b ??
+      choosing(
+        true,
+        () => '',
+        () => null,
+      );
+    if (!c || isProblem(c)) return c || { problem: 'missing', message: 'The app’s data isn’t there.' };
+    return useStore(c);
+  })().finally(() => {
+    opening = null;
+  });
+  return opening;
+}
+/** Only ever the store: one that couldn't be opened is tried again, never the folder. */
+async function loadStore(): Promise<LoadResult> {
+  try {
+    if (!backend) {
+      const p = await openTheStore();
+      if (p) return trouble(p);
+    }
+    const r = await backend!.load();
+    if (!r) return trouble({ problem: 'missing', message: 'The app’s data isn’t there.' });
+    return {
+      ok: true,
+      entries: r.entries.filter((e) => !isGoing(e)),
+      pets: r.pets,
+      problems: r.problems,
+      where: 'store',
+    };
+  } catch (e) {
+    return trouble({ problem: 'damaged', message: (e as Error).message });
   }
 }
 
@@ -122,8 +225,8 @@ function finishDelete(): Promise<void> {
   if (!going) return ending;
   const { was, timer } = going;
   clearTimeout(timer);
-  ending = save
-    .removeEntry(lib(), was, (f) => shell.trashItem(f))
+  ending = data()
+    .removeEntry(was, (f) => shell.trashItem(f))
     .catch((e: Error) => win?.webContents.send('problem', e.message))
     .finally(() => {
       going = null;
@@ -235,6 +338,19 @@ async function thumb(file: string) {
   return out;
 }
 
+/**
+ * What a store is given by the app: small pictures it keeps, the Trash, and whether
+ * Photos on this Mac has a photo now. Asking Photos may fail, which counts as no.
+ */
+export const storeOptions: StoreOptions = {
+  thumb: async (file) => {
+    const out = await thumb(file);
+    return (await L.exists(out)) ? out : null;
+  },
+  resolves: async (cloud) => !!fromPhotos.photos && !!(await fromPhotos.photos.here([cloud])).ids[cloud],
+  trash: (file) => shell.trashItem(file),
+};
+
 async function serveFile(file: string, request: Request) {
   const { size } = await fsp.stat(file);
   const headers: Record<string, string> = {
@@ -264,15 +380,16 @@ async function handle(request: Request) {
     const url = new URL(request.url);
     if (url.host === 'preview') return await previewFile(url, request, online);
     const parts = url.pathname.split('/').slice(1).map(decodeURIComponent);
-    if ((parts[0] === 'media' || parts[0] === 'thumb') && parts.length === 4 && library) {
+    if ((parts[0] === 'media' || parts[0] === 'thumb') && parts.length === 4 && backend) {
       if (parts[2] === PHOTOS) {
         const file =
           parts[0] === 'media'
-            ? await viewable(await fromPhotos.original(library, parts[1], parts[3]))
-            : await fromPhotos.small(library, parts[1], parts[3], EDGE, (f) => cloud.ready(f));
+            ? await viewable(await fromPhotos.original(backend.links, parts[1], parts[3]))
+            : await fromPhotos.small(backend.links, parts[1], parts[3], EDGE, (f) => cloud.ready(f));
         return await serveFile(file, request);
       }
-      const file = L.mediaPath(library, parts[1], parts[2], parts[3]);
+      const file = await backend.mediaFile(parts[1], parts[2] as MediaFolder, parts[3]);
+      if (!file) return new Response(null, { status: 404 });
       await cloud.ready(file);
       return await serveFile(parts[0] === 'media' ? await viewable(file) : await thumb(file), request);
     }
@@ -296,6 +413,7 @@ async function handle(request: Request) {
 // ---------- what the window can ask for ----------
 ipcMain.handle('load', load);
 ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
+  folderOnly();
   const r = await dialog.showOpenDialog(win!, {
     title: 'Choose the PetSits folder',
     properties: ['openDirectory'],
@@ -308,15 +426,23 @@ ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
     if (!root) return { ok: false, reason: 'wrong', where: r.filePaths[0] };
     await settings.setRoot(root);
     fromPhotos.forget();
+    // Before the first load there is no backend yet, and that load chooses one.
+    if (using === 'folder') useFolder(chooseFolder(backend, root, folderAt) as FolderBackend | null);
   } catch (e) {
     return { ok: false, reason: 'permission', message: (e as Error).message, where: r.filePaths[0] };
   }
   return load();
 });
-ipcMain.handle('in-cloud', () => cloud.is);
-ipcMain.handle('let-cloud', () => settings.letCloud(lib().root));
-ipcMain.handle('on-other-drive', () => L.onOtherDrive(lib().root));
-ipcMain.handle('show-root', () => shell.showItemInFolder(lib().root));
+ipcMain.handle('in-cloud', () => using !== 'store' && cloud.is);
+ipcMain.handle('let-cloud', () => {
+  folderOnly();
+  return settings.letCloud(lib().root);
+});
+ipcMain.handle('on-other-drive', () => using !== 'store' && L.onOtherDrive(lib().root));
+ipcMain.handle('show-root', () => {
+  folderOnly();
+  shell.showItemInFolder(lib().root);
+});
 ipcMain.handle('version-since', () => settings.versionSince(app.getVersion()));
 ipcMain.handle('get-prefs', () => settings.getPrefs());
 ipcMain.handle('set-prefs', (_e, prefs) => settings.setPrefs(readPrefs(prefs)));
@@ -338,13 +464,47 @@ async function stoppable<T>(work: (signal: AbortSignal, heard: (done: number, of
     throw e;
   }
 }
+let filling: { for: Backend; stop: AbortController } | null = null;
+let fillAgain = false;
+/**
+ * Keeps a small picture of each new link in the store, so it can be shown without Photos, and picks up what a quit
+ * cut short. Only for a store, never waited for, and one run at a time: asked again while running, it runs again
+ * after. A new backend stops the run for the old one.
+ */
+function fillSmalls() {
+  const b = backend;
+  if (filling && filling.for !== b) {
+    filling.stop.abort();
+    filling = null;
+    fillAgain = false;
+  }
+  if (b?.kind !== 'store' || !fromPhotos.photos) return;
+  if (filling) {
+    fillAgain = true;
+    return;
+  }
+  const run = { for: b, stop: new AbortController() };
+  filling = run;
+  fromPhotos
+    .fillSmalls(b.links, run.stop.signal)
+    .catch((e) => console.info('small pictures:', (e as Error).message))
+    .finally(() => {
+      if (filling !== run) return;
+      filling = null;
+      if (fillAgain) {
+        fillAgain = false;
+        fillSmalls();
+      }
+    });
+}
 const photosApp = () => {
   if (!fromPhotos.photos) throw new Error('This computer can’t show photos from Photos.');
   return fromPhotos.photos;
 };
 async function photosState(ask = false): Promise<PhotosState> {
   const photos = fromPhotos.photos;
-  const [light, counts] = [await isLight(lib()), await connect.linkCounts(lib())];
+  // The store keeps photos as a light folder does: most of them as links into Photos.
+  const [light, counts] = [data().kind === 'store' || (await isLight(lib())), await connect.linkCounts(data().links)];
   // A full folder has no use for Photos, so there it isn't even asked whether it may look.
   const may =
     photos && (light || counts.all) ? await (ask ? photos.askToLook() : photos.may()).catch(() => null) : null;
@@ -355,19 +515,33 @@ ipcMain.handle('photos-ask', () => photosState(true));
 ipcMain.handle('photos-settings', () =>
   shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Photos'),
 );
-ipcMain.handle('photos-match', (_e, only?: number) =>
-  stoppable((signal, heard) => connect.matchAll(lib(), photosApp(), { only, heard, signal })),
-);
-ipcMain.handle('photos-decide', (_e, folder: string, name: string, cloud: string | null) =>
-  connect.decide(lib(), folder, name, cloud),
-);
-ipcMain.handle('photos-undecide', (_e, folder: string, name: string) => connect.undecide(lib(), folder, name));
-ipcMain.handle('photos-ask-again', () => connect.askAgain(lib()));
-ipcMain.handle('photos-suggest', (_e, want: Wanting) => connect.suggest(lib(), photosApp(), want));
-ipcMain.handle('photos-add', (_e, folder: string, some: Suggested[]) => connect.addFromPhotos(lib(), folder, some));
+ipcMain.handle('photos-match', async (_e, only?: number) => {
+  const r = await stoppable((signal, heard) => connect.matchAll(data().links, photosApp(), { only, heard, signal }));
+  if (r?.found) fillSmalls();
+  return r;
+});
+ipcMain.handle('photos-decide', async (_e, folder: string, name: string, cloud: string | null) => {
+  await connect.decide(data().links, folder, name, cloud);
+  if (cloud) fillSmalls();
+});
+ipcMain.handle('photos-undecide', (_e, folder: string, name: string) => connect.undecide(data().links, folder, name));
+ipcMain.handle('photos-ask-again', () => connect.askAgain(data().links));
+ipcMain.handle('photos-suggest', async (_e, want: Wanting) => {
+  const { entries } = (await data().load())!;
+  return connect.suggest(data().links, entries, photosApp(), want);
+});
+ipcMain.handle('photos-add', async (_e, folder: string, some: Suggested[]) => {
+  const added = await connect.addFromPhotos(data().links, folder, some);
+  fillSmalls();
+  return added;
+});
 ipcMain.handle('photos-stop', () => photosWork.abort());
-ipcMain.handle('light-plan', () => planLight(lib()));
+ipcMain.handle('light-plan', () => {
+  folderOnly();
+  return planLight(lib());
+});
 ipcMain.handle('light-make', async () => {
+  folderOnly();
   let to = process.env.PETSITS_LIGHT_TO;
   if (!to) {
     const r = await dialog.showSaveDialog(win!, {
@@ -395,14 +569,19 @@ ipcMain.handle('light-make', async () => {
 });
 ipcMain.handle('photo-trouble', (_e, folder: string, name: string) => fromPhotos.why(folder, name));
 ipcMain.handle('set-selected', (_e, folder: string, name: string, on: boolean) =>
-  save.setSelected(lib(), folder, name, on, () => fromPhotos.original(lib(), folder, name)),
+  data().setSelected(folder, name, on, () => fromPhotos.originalOf(data().links, folder, name)),
 );
 ipcMain.handle('save-thumb', async (_e, folder: string, sub: string, name: string, bytes: Uint8Array) => {
-  const out = await cached('thumbs', L.mediaPath(lib(), folder, sub, name));
+  const file = await data().mediaFile(folder, sub as MediaFolder, name);
+  if (!file) return;
+  const out = await cached('thumbs', file);
   await fsp.mkdir(path.dirname(out), { recursive: true });
   await writeSafely(out, bytes);
 });
-ipcMain.handle('show-folder', (_e, folder: string) => shell.openPath(L.entryDir(lib(), folder)));
+ipcMain.handle('show-folder', (_e, folder: string) => {
+  folderOnly();
+  return shell.openPath(L.entryDir(lib(), folder));
+});
 // Here rather than navigator.clipboard, so the window needs no permissions beyond full screen.
 ipcMain.handle('copy', (_e, text: unknown) => {
   if (typeof text !== 'string') throw new Error('Only words can be copied.');
@@ -410,26 +589,26 @@ ipcMain.handle('copy', (_e, text: unknown) => {
 });
 ipcMain.handle('save-entry', async (_e, request: SaveRequest) => {
   await finishDelete();
-  return save.saveEntry(lib(), request);
+  return data().saveEntry(request);
 });
 ipcMain.handle(
   'set-status',
   async (_e, was: { folder: string | null; row: RowKey | null }, status: Status, on: string) => {
     await finishDelete();
-    return save.setStatus(lib(), was, status, on);
+    return data().setStatus(was, status, on);
   },
 );
-ipcMain.handle('add-photos', (_e, folder: string, files: string[]) => save.addPhotos(lib(), folder, files));
+ipcMain.handle('add-photos', (_e, folder: string, files: string[]) => data().addPhotos(folder, files));
 ipcMain.handle('trash-photos', (_e, folder: string, names: string[], keeper?: string, keepShared?: boolean) =>
-  save.trashPhotos(lib(), folder, names, (f) => shell.trashItem(f), keeper, keepShared === true),
+  data().trashPhotos(folder, names, (f) => shell.trashItem(f), keeper, keepShared === true),
 );
 ipcMain.handle('change-photos', (_e, folder: string, names: string[], change: PhotoChange) =>
-  details.changePhotos(lib(), folder, names, change),
+  data().changePhotos(folder, names, change),
 );
-ipcMain.handle('change-tag', (_e, tag: string, to: string | null) => details.changeTag(lib(), tag, to));
-ipcMain.handle('same-pets', (_e, ids: string[], same: boolean) => details.samePets(lib(), ids, same));
-ipcMain.handle('split-pet', (_e, id: string, entry: string) => details.splitPet(lib(), id, entry));
-ipcMain.handle('compare-files', (_e, folder: string) => save.compareFiles(lib(), folder));
+ipcMain.handle('change-tag', (_e, tag: string, to: string | null) => data().changeTag(tag, to));
+ipcMain.handle('same-pets', (_e, ids: string[], same: boolean) => data().samePets(ids, same));
+ipcMain.handle('split-pet', (_e, id: string, entry: string) => data().splitPet(id, entry));
+ipcMain.handle('compare-files', (_e, folder: string) => data().compareFiles(folder));
 ipcMain.handle('find-places', (_e, text: string) => findPlaces(String(text)));
 ipcMain.on('unsaved', (_e, value: boolean) => {
   unsaved = value;
@@ -455,16 +634,18 @@ ipcMain.handle('share-start', async () => {
   return true;
 });
 ipcMain.handle('share-photo', (_e, name: string, bytes: Uint8Array) => share.addPhoto(name, bytes));
-ipcMain.handle('share-video', (_e, name: string, folder: string, sub: string, original: string) =>
-  share.addVideo(name, L.mediaPath(lib(), folder, sub, original), path.join(app.getPath('temp'), 'our-pet-sits')),
-);
+ipcMain.handle('share-video', async (_e, name: string, folder: string, sub: string, original: string) => {
+  const file = await data().mediaFile(folder, sub as MediaFolder, original);
+  if (!file) throw new Error('This video isn’t on this Mac, so it can’t be shared.');
+  return share.addVideo(name, file, path.join(app.getPath('temp'), 'our-pet-sits'));
+});
 ipcMain.handle('share-finish', async (_e, data: ShareData) => {
   const page = await share.finish(path.join(DIST, 'shared'), data);
   if (!process.env.PETSITS_SHARE_TO) shell.showItemInFolder(page);
 });
 ipcMain.handle('share-cancel', share.cancel);
 
-ipcMain.handle('photo-sizes', (_e, folder: string) => save.photoSizes(lib(), folder));
+ipcMain.handle('photo-sizes', (_e, folder: string) => data().photoSizes(folder));
 ipcMain.handle('book-start', async (_e, title: string, bleed: number) => {
   let to = process.env.PETSITS_BOOK_TO;
   if (!to) {
@@ -497,7 +678,7 @@ ipcMain.handle('book-cancel', async () => {
 
 const online = {
   viewer: path.join(DIST, 'site'),
-  find: (s: Source) => L.mediaPath(lib(), s.folder, s.from, s.name),
+  find: (s: Source) => data().mediaFile(s.folder, s.from as MediaFolder, s.name),
   serve: serveFile,
   viewable,
   thumb,

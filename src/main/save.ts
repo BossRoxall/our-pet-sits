@@ -12,6 +12,7 @@ import {
   type Failure,
   type FieldName,
   type FileInfo,
+  type MediaFolder,
   type RowKey,
   type SaveRequest,
   type SaveResult,
@@ -23,7 +24,7 @@ import * as C from './csv.ts';
 import { headAndTail, pixels, takenAt } from './facts.ts';
 import type { Library } from './library.ts';
 import * as L from './library.ts';
-import { putLinksNow, readLinks } from './links.ts';
+import { PHOTOS, putLinksNow, readLinks } from './links.ts';
 import { backup, oneAtATime, read, writeSafely } from './safely.ts';
 
 export const COLUMNS = [
@@ -416,24 +417,25 @@ async function trashAll(
   return { done, failed };
 }
 
-/** Sizes, and groups of files whose contents are exactly the same. */
-/** How many pixels each photo has, where that can be read without opening it. */
-export async function photoSizes(library: Library, folder: string) {
-  const dir = L.entryDir(library, folder);
+/** How many pixels each photo has, where that can be read without opening it. `files` is name to path. */
+export async function sizesOf(files: Record<string, string>) {
   const sizes: Record<string, { w: number; h: number }> = {};
-  for (const n of await fsp.readdir(path.join(dir, L.SELECTED)).catch((): string[] => [])) {
-    if (L.mediaKind(n) !== 'photo') continue;
-    const size = await pixels(path.join(dir, L.SELECTED, n)).catch(() => null);
-    if (size) sizes[n] = size;
+  for (const [name, file] of Object.entries(files)) {
+    const size = await pixels(file).catch(() => null);
+    if (size) sizes[name] = size;
   }
   return sizes;
 }
-export async function compareFiles(library: Library, folder: string): Promise<Comparison> {
+/** The shared photos' sizes. */
+export async function photoSizes(library: Library, folder: string) {
   const dir = L.entryDir(library, folder);
-  const where: Record<string, string> = {};
-  for (const sub of [L.SELECTED, L.ALL])
-    for (const n of await fsp.readdir(path.join(dir, sub)).catch((): string[] => []))
-      if (L.mediaKind(n)) where[n] = path.join(dir, sub, n);
+  const files: Record<string, string> = {};
+  for (const n of await fsp.readdir(path.join(dir, L.SELECTED)).catch((): string[] => []))
+    if (L.mediaKind(n) === 'photo') files[n] = path.join(dir, L.SELECTED, n);
+  return sizesOf(files);
+}
+/** Sizes, and groups of files whose contents are exactly the same. `where` is name to path. */
+export async function compareOf(where: Record<string, string>): Promise<Comparison> {
   const info: Record<string, FileInfo> = {};
   const bySize = new Map<number, string[]>();
   for (const [name, file] of Object.entries(where)) {
@@ -453,6 +455,14 @@ export async function compareFiles(library: Library, folder: string): Promise<Co
     exact.push(...[...byHash.values()].filter((g) => g.length > 1));
   }
   return { info, exact };
+}
+export async function compareFiles(library: Library, folder: string): Promise<Comparison> {
+  const dir = L.entryDir(library, folder);
+  const where: Record<string, string> = {};
+  for (const sub of [L.SELECTED, L.ALL])
+    for (const n of await fsp.readdir(path.join(dir, sub)).catch((): string[] => []))
+      if (L.mediaKind(n)) where[n] = path.join(dir, sub, n);
+  return compareOf(where);
 }
 
 const pick = (from: object, keys: string[]) =>
@@ -489,7 +499,13 @@ export const setStatus = oneAtATime(setStatusOne);
 export const removeEntry = oneAtATime(removeOne);
 export const addPhotos = oneAtATime(addAll);
 export const trashPhotos = oneAtATime(trashAll);
-const putSelected = oneAtATime(L.setSelected);
+/** Shares or unshares, then says where the photo is shown from now, as listPhysical will. */
+async function selectNow(library: Library, folder: string, name: string, on: boolean, fetched?: string) {
+  await L.setSelected(library, folder, name, on, fetched);
+  const has = (sub: string) => L.exists(L.mediaPath(library, folder, sub, name));
+  return (await has(L.ALL)) ? L.ALL : (await has(L.SELECTED)) ? L.SELECTED : PHOTOS;
+}
+const putSelected = oneAtATime(selectNow);
 /**
  * A photo that is only in Photos is fetched first, outside the queue, so nothing else waits for iCloud.
  * Only putting it in place takes its turn, and by then it may have been taken out of the entry.
@@ -500,7 +516,7 @@ export async function setSelected(
   name: string,
   on: boolean,
   fetch?: () => Promise<string>,
-): Promise<void> {
+): Promise<MediaFolder> {
   const has = (sub: string) => L.exists(L.mediaPath(library, folder, sub, name));
   const needed = on && fetch && !(await has(L.ALL)) && !(await has(L.SELECTED));
   return putSelected(library, folder, name, on, needed ? await fetch() : undefined);

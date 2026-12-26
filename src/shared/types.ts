@@ -237,11 +237,17 @@ export type LoadResult =
       problems: string[];
       /** The folder is in iCloud Drive, and nobody has said yet that it may stay there. */
       cloud?: boolean;
+      /** Whether this came from the PetSits folder or from the app's own store. */
+      where: 'folder' | 'store';
     }
   | {
       ok: false;
-      /** "gone" is a folder that was chosen before, and "wrong" one with no timeline in it. */
-      reason: 'missing' | 'gone' | 'wrong' | 'permission' | 'error' | 'cloud';
+      /**
+       * "gone" is a folder that was chosen before, and "wrong" one with no timeline in it. "store" is the app's own
+       * store, which can't be opened: `problem` says why.
+       */
+      reason: 'missing' | 'gone' | 'wrong' | 'permission' | 'error' | 'cloud' | 'store';
+      problem?: 'newer' | 'damaged' | 'missing' | 'busy';
       message?: string;
       /** Where it was looked for. */
       where?: string;
@@ -293,7 +299,8 @@ export interface Api {
   onPhotosProgress(fn: (done: number, of: number) => void): void;
   /** Why a photo that is kept in Photos couldn't be had, or null. */
   photoTrouble(folder: string, name: string): Promise<PhotoTrouble | null>;
-  setSelected(folder: string, name: string, on: boolean): Promise<void>;
+  /** Shares or unshares a photo. Says where its picture is shown from now. */
+  setSelected(folder: string, name: string, on: boolean): Promise<MediaFolder>;
   saveThumb(folder: string, sub: string, name: string, bytes: Uint8Array): Promise<void>;
   showFolder(folder: string): Promise<string>;
   /** Puts words on the clipboard. */

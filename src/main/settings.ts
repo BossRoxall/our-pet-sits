@@ -5,6 +5,7 @@ import { app } from 'electron';
 import type { Prefs } from '../shared/types.ts';
 import { LIGHT } from './library.ts';
 import { oneAtATime, writeSafely } from './safely.ts';
+import { flush } from './store/files.ts';
 
 declare const TRIAL: string;
 export const trial = !!TRIAL;
@@ -19,6 +20,8 @@ interface Saved {
   cloudOk?: string;
   /** The last version that was opened, and the day it was opened first. */
   opened?: { version: string; on: string };
+  /** A ready store has been opened here, so the folder is never used again, even if the store goes. */
+  storeActive?: boolean;
 }
 const file = () => path.join(app.getPath('userData'), 'settings.json');
 function read(): Saved {
@@ -62,3 +65,9 @@ export async function versionSince(version: string, today = new Date().toLocaleD
 }
 export const mayStay = () => !!read().stay;
 export const letStay = () => change({ stay: true });
+export const storeActive = () => !!read().storeActive;
+/** Written, and flushed with the folder that names it, before the store is used. */
+export async function markStoreActive() {
+  await change({ storeActive: true });
+  await flush(path.dirname(file()));
+}

@@ -1,0 +1,111 @@
+// The store side of the Backend. load(), saving entries, statuses and deletions, adding, sharing and removing
+// photos, their captions, tags and pets, and their Photos library links (links.ts).
+// Nothing here may import electron.
+import type { Status } from '../../shared/status.ts';
+import type {
+  Comparison,
+  DetailsResult,
+  Failure,
+  MediaFolder,
+  PhotoChange,
+  RowKey,
+  SaveRequest,
+  SaveResult,
+  Was,
+} from '../../shared/types.ts';
+import type { Backend, Fetched, LinkBook, Loaded, Trash } from '../data/backend.ts';
+import type { Db } from './db.ts';
+import * as Details from './details.ts';
+import * as E from './entries.ts';
+import { clearIncoming } from './files.ts';
+import { StoreLinks } from './links.ts';
+import { openStore } from './paths.ts';
+import * as P from './photos.ts';
+import { readStore } from './read.ts';
+
+export interface StoreOptions {
+  /** Makes a 560 px small picture of a file, or null when it can't. */
+  thumb?: (file: string) => Promise<string | null>;
+  /** Whether Photos on this Mac has the photo with this cloud id now. */
+  resolves?: (cloud: string) => Promise<boolean>;
+  /**
+   * Where a shared copy goes when unsharing lets it go, and an old small picture when a photo is relinked. Without
+   * one, the copy is kept, and the small picture is left unreferenced.
+   */
+  trash?: Trash;
+}
+
+export class StoreBackend implements Backend {
+  readonly kind = 'store';
+  readonly links: LinkBook;
+  readonly dir: string;
+  /** Makes a 560 px small picture of a file, or null when it can't. */
+  readonly thumb?: (file: string) => Promise<string | null>;
+  private readonly db: Db;
+  private readonly photos: P.Store;
+  constructor(dir: string, opts: StoreOptions = {}) {
+    this.dir = dir;
+    this.thumb = opts.thumb;
+    this.db = openStore(dir);
+    clearIncoming(dir);
+    this.photos = { db: this.db, dir, thumb: opts.thumb, resolves: opts.resolves, trash: opts.trash };
+    this.links = new StoreLinks({ db: this.db, dir, trash: opts.trash });
+  }
+  private closed = false;
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.db.close();
+  }
+  async load(): Promise<Loaded | null> {
+    return readStore(this.db);
+  }
+  saveEntry(req: SaveRequest): Promise<SaveResult> {
+    return E.saveEntry(this.db, req);
+  }
+  setStatus(was: { folder: string | null; row: RowKey | null }, status: Status, on: string): Promise<RowKey> {
+    return E.setStatus(this.db, was, status, on);
+  }
+  removeEntry(was: Was, trash: Trash): Promise<void> {
+    return E.removeEntry(this.db, this.dir, was, trash);
+  }
+  addPhotos(
+    folder: string,
+    files: string[],
+  ): Promise<{ added: string[]; failed: Failure[]; names: (string | null)[] }> {
+    return P.addPhotos(this.photos, folder, files);
+  }
+  trashPhotos(
+    folder: string,
+    names: string[],
+    trash: Trash,
+    keeper?: string,
+    keepShared?: boolean,
+  ): Promise<{ done: string[]; failed: Failure[] }> {
+    return P.trashPhotos(this.photos, folder, names, trash, keeper, keepShared === true);
+  }
+  setSelected(folder: string, name: string, on: boolean, fetch?: () => Promise<Fetched>): Promise<MediaFolder> {
+    return P.setSelected(this.photos, folder, name, on, fetch);
+  }
+  changePhotos(folder: string, names: string[], change: PhotoChange): Promise<DetailsResult> {
+    return Details.changePhotos(this.db, folder, names, change);
+  }
+  changeTag(tag: string, to: string | null): Promise<number> {
+    return Details.changeTag(this.db, tag, to);
+  }
+  samePets(ids: string[], same: boolean): Promise<void> {
+    return Details.samePets(this.db, ids, same);
+  }
+  splitPet(id: string, entry: string): Promise<void> {
+    return Details.splitPet(this.db, id, entry);
+  }
+  photoSizes(folder: string): Promise<Record<string, { w: number; h: number }>> {
+    return P.photoSizes(this.photos, folder);
+  }
+  compareFiles(folder: string): Promise<Comparison> {
+    return P.compareFiles(this.photos, folder);
+  }
+  async mediaFile(folder: string, from: MediaFolder, name: string): Promise<string | null> {
+    return P.mediaFile(this.photos, folder, from, name);
+  }
+}

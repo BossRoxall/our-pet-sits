@@ -85,7 +85,7 @@ export interface Tools {
   /** dist/site */
   viewer: string;
   /** The file itself, wherever the window says it is. */
-  find: (s: Source) => string;
+  find: (s: Source) => Promise<string | null>;
   serve: (file: string, request: Request) => Promise<Response>;
   viewable: (file: string) => Promise<string>;
   thumb: (file: string) => Promise<string>;
@@ -116,7 +116,8 @@ export async function previewFile(url: URL, request: Request, tools: Tools): Pro
   const m = /^photos\/([0-9a-f]{40})(-small)?\.(jpg|mp4)$/.exec(p);
   const from = m && preview?.photos.get(m[1]);
   if (!from) return new Response(null, { status: 404 });
-  const file = tools.find(from);
+  const file = await tools.find(from);
+  if (!file) return new Response(null, { status: 404 });
   return tools.serve(m[2] ? await tools.thumb(file) : await tools.viewable(file), request);
 }
 
@@ -175,7 +176,13 @@ export function startOnline(tools: Tools) {
   /** The name on the site for each photo and video, or null for one that can't be read. */
   ipcMain.handle('site-names', async (_e, list: Source[]) => {
     const out: (string | null)[] = [];
-    for (const s of list) out.push(await names.of(tools.find(s)).catch(() => null));
+    for (const s of list)
+      out.push(
+        await tools
+          .find(s)
+          .then((file) => (file ? names.of(file) : null))
+          .catch(() => null),
+      );
     await names.save();
     return out;
   });
@@ -240,7 +247,9 @@ export function startOnline(tools: Tools) {
   });
   handle('publish-video', async (name: string, from: Source) => {
     if (!/^[0-9a-f]{40}$/.test(name)) throw new Error('Not a video');
-    await now().going.video(name, tools.find(from), tools.tell);
+    const file = await tools.find(from);
+    if (!file) throw new Error('This video isn’t on this Mac, so it can’t be sent.');
+    await now().going.video(name, file, tools.tell);
   });
   handle('publish-finish', async (data: ShareData) => {
     const { site: s, going } = now();

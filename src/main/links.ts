@@ -49,6 +49,21 @@ export const readLinks = async (dir: string) => linkedIn(await D.open(path.join(
 export const smallOf = (dir: string, name: string) => path.join(dir, SMALL, `${name}.jpg`);
 
 /**
+ * Names for new photos: each the one asked for, or "name (2)" and so on where that is taken. Two names that differ
+ * only in how their letters are written are one name, as they are one file on the disk.
+ */
+export function freeNames(taken: Iterable<string>, wanted: string[]): string[] {
+  const used = new Set([...taken].map((n) => n.normalize('NFC')));
+  return wanted.map((want) => {
+    const dot = want.lastIndexOf('.');
+    let name = want;
+    for (let n = 2; used.has(name.normalize('NFC')); n++) name = `${want.slice(0, dot)} (${n})${want.slice(dot)}`;
+    used.add(name.normalize('NFC'));
+    return name;
+  });
+}
+
+/**
  * Changes what is known about some photos, by the folder of their entry, and leaves everything else in
  * the files as it was. One backup holds all of them.
  */

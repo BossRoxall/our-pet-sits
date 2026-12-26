@@ -27,6 +27,9 @@ export const own = (e: Entry) => e as OwnedEntry;
 
 let snapshot = '';
 let told = ''; // about files that couldn't be read
+let where: 'folder' | 'store' = 'folder';
+/** The data is in the app's own store, so there is no PetSits folder to show or change. */
+export const inStore = () => where === 'store';
 /** The screen's own copy has just been brought up to date with the folder. */
 export const remember = () => {
   snapshot = JSON.stringify([app.entries, app.pets]);
@@ -42,6 +45,7 @@ export function accept(r: LoadResult | null) {
     snapshot = '';
     return welcome(r);
   }
+  where = r.where;
   if (r.problems.join() !== told) note(r.problems[0] || '');
   told = r.problems.join();
   if (r.cloud) cloudOnce();
@@ -61,9 +65,10 @@ export const reload = async () => accept(await api.load());
 
 async function toggle(e: Entry, m: MediaItem) {
   const on = !m.selected;
-  await api.setSelected(own(e).folder!, m.name, on);
+  // Unsharing one Photos can give back leaves it in Photos only, so it is shown from there.
+  const from = await api.setSelected(own(e).folder!, m.name, on);
   m.selected = on;
-  if (!on) m.from = 'All images';
+  m.from = from;
   remember();
 }
 export function selectButton(e: Entry, m: MediaItem, changed: () => void) {
@@ -149,7 +154,7 @@ export function startOwner() {
     storyTools: (e) => [
       ...(own(e).ours ? [h('span', { class: 'ours-badge' }, icon('lock'), 'Just for us')] : []),
       h('button', { class: 'btn', onclick: () => go({ page: 'form', id: e.id }) }, 'Edit'),
-      ...(own(e).folder
+      ...(own(e).folder && !inStore()
         ? [h('button', { class: 'btn', onclick: () => api.showFolder(own(e).folder!).catch(problem) }, folderWord)]
         : []),
     ],

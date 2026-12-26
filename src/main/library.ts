@@ -8,7 +8,7 @@ import path from 'node:path';
 import { dateReader, parseFolder } from '../shared/names.ts';
 import { readStatus } from '../shared/status.ts';
 import type { EntryType, MediaFolder, MediaItem, OwnedEntry, PetRecord, Point } from '../shared/types.ts';
-import { follow, identify } from '../shared/who.ts';
+import { follow, identify, type Link } from '../shared/who.ts';
 import * as C from './csv.ts';
 import * as D from './details.ts';
 import { LINKS, type Linked, PHOTOS, readLinks } from './links.ts';
@@ -79,11 +79,13 @@ export function decode(buf: Uint8Array): string {
     return odd(win) < odd(mac) ? win : mac;
   }
 }
-export const decodeText = (buf: Uint8Array) =>
-  decode(buf)
+/** A story as the window shows it: no byte order marks, \n for each line break, and no space around it. */
+export const plainText = (text: string) =>
+  text
     .replace(/\uFEFF/g, '')
     .replace(/\r\n?/g, '\n')
     .trim();
+export const decodeText = (buf: Uint8Array) => plainText(decode(buf));
 
 export const mediaKind = (name: string) => {
   if (name.startsWith('.')) return null;
@@ -156,7 +158,21 @@ export function joinLive(list: MediaItem[]): MediaItem[] {
   });
 }
 
-export async function readMedia(dir: string): Promise<MediaItem[]> {
+/** A photo or video by its name, with the day and time the name gives. */
+export function mediaItem(name: string, selected: boolean, from: MediaFolder): MediaItem {
+  const t = /^(\d{4}-\d\d-\d\d) (\d\d)\.(\d\d)\.\d\d /.exec(name);
+  return {
+    name,
+    kind: mediaKind(name)!,
+    day: t ? t[1] : null,
+    time: t ? `${t[2]}:${t[3]}` : null,
+    selected,
+    from,
+  };
+}
+
+/** Every file of an entry, and every link that has none, in name order. Live Photos are not joined yet. */
+export async function listPhysical(dir: string): Promise<MediaItem[]> {
   const [all, selected, linked] = await Promise.all([
     listMedia(path.join(dir, ALL)),
     listMedia(path.join(dir, SELECTED)),
@@ -167,21 +183,31 @@ export async function readMedia(dir: string): Promise<MediaItem[]> {
   const inAll = new Set(all);
   const here = new Set([...all, ...selected].map((n) => n.normalize('NFC')));
   const away = [...linked].flatMap(([n, l]) => (!l.out && mediaKind(n) && !here.has(n.normalize('NFC')) ? [n] : []));
-  const list = [...all, ...selected.filter((n) => !inAll.has(n)), ...away].sort().map((name): MediaItem => {
-    const t = /^(\d{4}-\d\d-\d\d) (\d\d)\.(\d\d)\.\d\d /.exec(name);
-    return {
-      name,
-      kind: mediaKind(name)!,
-      day: t ? t[1] : null,
-      time: t ? `${t[2]}:${t[3]}` : null,
-      selected: chosen.has(name),
-      from: inAll.has(name) ? ALL : chosen.has(name) ? SELECTED : PHOTOS,
-    };
-  });
-  return joinLive(list);
+  return [...all, ...selected.filter((n) => !inAll.has(n)), ...away]
+    .sort()
+    .map((name) => mediaItem(name, chosen.has(name), inAll.has(name) ? ALL : chosen.has(name) ? SELECTED : PHOTOS));
 }
 
-const petsText = (raw: string) => (/^(none|house only)/i.test(raw) ? 'House only, no pets' : raw);
+export const readMedia = async (dir: string): Promise<MediaItem[]> => joinLive(await listPhysical(dir));
+
+export const petsText = (raw: string) => (/^(none|house only)/i.test(raw) ? 'House only, no pets' : raw);
+
+/**
+ * Gives an entry's pets their ids, from the links kept with it, following "the same as" for them and for the
+ * pets in its photos. An entry with no folder has no links, and its pets are only where they are.
+ */
+export function withPets(entry: OwnedEntry, sitLinks: Link[], known: Map<string, PetRecord>): void {
+  if (!entry.folder) {
+    entry.who = identify(entry.petsRaw, [], entry.id);
+    return;
+  }
+  const same = (ids: string[]) => [...new Set(ids.map((id) => follow(id, known)))];
+  entry.who = identify(entry.petsRaw, sitLinks, entry.id).map((h) => ({ ...h, id: follow(h.id, known) }));
+  for (const m of entry.media) {
+    if (m.pets) m.pets = same(m.pets);
+    if (m.cardFor) m.cardFor = same(m.cardFor);
+  }
+}
 
 /** Anything but a clear no keeps the entry out of what is shared, however it was typed. */
 export const justForUs = (v?: string) => !!v && !/^(no|n|false|0)$/i.test(v);
@@ -284,7 +310,6 @@ export async function readLibrary(root: string): Promise<Read | null> {
   const petsFile = await opened(path.join(root, D.PETS));
   const pets = petsFile ? D.recordsIn(petsFile) : [];
   const known = new Map(pets.map((p) => [p.id, p]));
-  const same = (ids: string[]) => [...new Set(ids.map((id) => follow(id, known)))];
 
   const entries = await Promise.all(
     listed.map(async (c): Promise<OwnedEntry> => {
@@ -297,7 +322,7 @@ export async function readLibrary(root: string): Promise<Read | null> {
         who: [],
       };
       if (!c.folder) {
-        entry.who = identify(c.petsRaw, [], entry.id);
+        withPets(entry, [], known);
         return entry;
       }
       const dir = path.join(timeline, c.folder);
@@ -305,14 +330,7 @@ export async function readLibrary(root: string): Promise<Read | null> {
       await opened(path.join(dir, LINKS));
       const details = await opened(path.join(dir, D.DETAILS));
       if (details) await D.apply(details, entry.media, (m) => path.join(dir, m.from, m.name));
-      entry.who = identify(c.petsRaw, details ? D.linksIn(details) : [], entry.id).map((h) => ({
-        ...h,
-        id: follow(h.id, known),
-      }));
-      for (const m of entry.media) {
-        if (m.pets) m.pets = same(m.pets);
-        if (m.cardFor) m.cardFor = same(m.cardFor);
-      }
+      withPets(entry, details ? D.linksIn(details) : [], known);
       try {
         const buf = await fsp.readFile(path.join(dir, STORY));
         entry.story = decodeText(buf);

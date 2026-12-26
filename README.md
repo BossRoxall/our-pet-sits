@@ -24,6 +24,8 @@ npm run build
 PETSITS_DIR=/tmp/PetSits npx electron . --user-data-dir=/tmp/petsits-settings
 ```
 
+To try the store with your own pictures, `node scripts/seed.ts` makes a few invented sits whose photos are links into your Photos library. It only reads Photos. Run it at the Mac, outside the sandbox, because macOS asks for permission to look at Photos the first time. It needs the Photos helper: set `PETSITS_PHOTOS` to its command as JSON, or run `npm run package` once, which builds one into `dist-photos/`. It writes to `~/Library/Application Support/Our Pet Sits/store`, the folder `npm start` uses, and says so before it starts. Options are `--store <dir>`, `--sits`, `--per-sit`, `--shared`, `--from` and `--until` (as `2025-06-30`). If a store is already there it stops; `--replace` works only while the app is closed, and moves the old store to the Trash. To go back to folder mode, move the dev store to the Trash and remove `storeActive` from the dev `settings.json` beside it.
+
 | Command | What it does |
 | --- | --- |
 | `npm start` | builds and opens the app |

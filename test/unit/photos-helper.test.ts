@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { FolderBackend } from '../../src/main/data/folder.ts';
 import { FromPhotos } from '../../src/main/from-photos.ts';
 import type * as L from '../../src/main/library.ts';
 import { Photos } from '../../src/main/photos.ts';
@@ -72,10 +73,10 @@ test('a HEIC in Photos that has the name of a JPG here is handed over as a JPG',
   });
   stopAtEnd(t, () => from.photos!.stop());
   const lib: L.Library = { root: path.join(dir, 'lib'), timeline: path.join(dir, 'lib', 'Timeline') };
-  const jpg = await from.original(lib, X, 'a.JPG');
+  const jpg = await from.original(new FolderBackend(lib).links, X, 'a.JPG');
   assert.equal(fs.readFileSync(jpg, 'utf8'), 'a jpeg');
   assert.match(jpg, /\.jpg$/);
-  assert.match(await from.original(lib, X, 'a.HEIC'), /\.heic$/);
+  assert.match(await from.original(new FolderBackend(lib).links, X, 'a.HEIC'), /\.heic$/);
   assert.equal(made, 1);
   assert.equal(fs.readdirSync(path.join(dir, 'cache')).length, 2); // nothing left over
 });

@@ -39,6 +39,7 @@
     "@types/topojson-client": "^3.1.5",
     "all-the-cities": "^3.1.0",
     "axe-core": "^4.14.1",
+    "better-sqlite3": "13.2.0",
     "cities.json": "^1.1.67",
     "d3-geo": "^3.1.2",
     "electron": "^45.8.2",
