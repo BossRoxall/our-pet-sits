@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { type Db, openDb } from '../../src/main/store/db.ts';
 import { LATEST, MIGRATIONS } from '../../src/main/store/migrations/index.ts';
-import { inTransaction, migrate } from '../../src/main/store/runner.ts';
+import { inTransaction, migrate, sha256 } from '../../src/main/store/runner.ts';
 import { tempDir } from '../tmp.ts';
 
 function store(t: Parameters<typeof tempDir>[0]) {
@@ -100,4 +100,20 @@ test('no migration drops data without copying it', () => {
       assert.match(m.sql.slice(0, drop.index), copied, `migration ${m.version} drops ${drop[1]} before copying it`);
     }
   }
+});
+
+test('a migration that has shipped never changes', () => {
+  // Each store keeps the SHA-256 of every migration applied to it, and refuses to open if one differs. So a
+  // migration must never be edited once it has shipped: a change goes in a new migration, added after the others.
+  const SHIPPED: Record<number, string> = {
+    1: '0730054e2f1d4e71a6c629419c4e1abcafefa5dbe375753eeb311b56a304b4d8',
+  };
+  assert.deepEqual(
+    Object.fromEntries(MIGRATIONS.filter((m) => m.version in SHIPPED).map((m) => [m.version, sha256(m.sql)])),
+    SHIPPED,
+  );
+  assert.ok(
+    Object.keys(SHIPPED).every((v) => MIGRATIONS.some((m) => m.version === Number(v))),
+    'no shipped migration is gone',
+  );
 });

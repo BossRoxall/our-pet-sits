@@ -14,6 +14,7 @@ import { tempDir } from '../tmp.ts';
 import {
   connected,
   F1,
+  FIXTURES,
   launch,
   makeStore,
   offlineCopy,
@@ -24,6 +25,8 @@ import {
   siteFaults,
   start,
 } from './app.ts';
+
+const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 
 /** Every file under `dir`, with a hash of its bytes. */
 function snapshot(dir: string) {
@@ -362,4 +365,59 @@ test('the preview shows a shared photo from the store', async (t) => {
   await preview.locator('button.row').click();
   await preview.waitForFunction(() => document.querySelector<HTMLImageElement>('.tile img')?.naturalWidth);
   await preview.close();
+});
+
+test('unsharing a photo Photos can give back shows it from Photos at once', async (t) => {
+  const NAME = '2030-02-03 11.05.00 IMG_0105.JPG';
+  const lib = tempDir(t, 'pets-library-');
+  for (const f of ['picture-2.jpg', 'picture-3.jpg']) fs.copyFileSync(path.join(FIXTURES, f), path.join(lib, f));
+  const item = {
+    id: 'h5',
+    cloud: 'c5',
+    name: 'IMG_0105.JPG',
+    kind: 'photo',
+    file: 'picture-3.jpg',
+    small: 'picture-2.jpg',
+  };
+  fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items: [item] }));
+  // Shared from Photos: its only file is the shared copy, and Photos has it.
+  const p = await prepare(t, {
+    store: true,
+    family: (f) => {
+      fs.mkdirSync(path.join(f.dir, 'Selected images'), { recursive: true });
+      fs.copyFileSync(path.join(FIXTURES, 'picture-3.jpg'), path.join(f.dir, 'Selected images', NAME));
+      fs.writeFileSync(
+        path.join(f.dir, 'Photos library.json'),
+        JSON.stringify({ format: 1, photos: { [NAME]: { cloud: 'c5' } } }),
+      );
+    },
+  });
+  const r = await onStore(t, p, { env: { PETSITS_PHOTOS: JSON.stringify([process.execPath, FAKE, lib]) } });
+  const { page } = r;
+  await openStory(r);
+  await r.button(/^All \(/).click();
+  const tile = page.locator('.tile').filter({ has: page.locator('[data-src*="IMG_0105"]') });
+  await tile.locator('.tick[aria-pressed="true"]').click();
+  await tile.locator('.tick[aria-pressed="false"]').waitFor();
+  const m = (await first(r)).media.find((x) => x.name === NAME);
+  assert.deepEqual([m?.from, m?.selected], ['Photos', false], 'the store keeps it in Photos only');
+  // Without a reload, the viewer shows it.
+  await tile.locator('.open').click();
+  await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.stage > img')?.naturalWidth);
+});
+
+test('in folder mode, dated folders that move are read and written where they are now', async (t) => {
+  const r = await start(t);
+  const { family, page } = r;
+  assert.equal((await loaded(r)).where, 'folder');
+  // The dated folders move out of Timeline, into the PetSits folder itself, while the app is open.
+  for (const d of fs.readdirSync(family.timeline))
+    fs.renameSync(path.join(family.timeline, d), path.join(family.root, d));
+  fs.rmdirSync(family.timeline);
+  const photo = (await first(r)).media.find((m) => !m.selected && m.from === 'All images');
+  assert.ok(photo, 'one to share');
+  await page.evaluate(([f, n]) => window.petsits!.setSelected(f, n, true), [F1, photo.name]);
+  assert.ok(fs.existsSync(path.join(family.root, F1, 'Selected images', photo.name)), 'shared where it is now');
+  assert.ok(!fs.existsSync(family.timeline), 'nothing was made where it was');
+  assert.equal((await first(r)).media.find((m) => m.name === photo.name)?.selected, true);
 });

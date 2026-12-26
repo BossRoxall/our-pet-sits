@@ -5,6 +5,7 @@ import { app } from 'electron';
 import type { Prefs } from '../shared/types.ts';
 import { LIGHT } from './library.ts';
 import { oneAtATime, writeSafely } from './safely.ts';
+import { flush } from './store/files.ts';
 
 declare const TRIAL: string;
 export const trial = !!TRIAL;
@@ -65,4 +66,8 @@ export async function versionSince(version: string, today = new Date().toLocaleD
 export const mayStay = () => !!read().stay;
 export const letStay = () => change({ stay: true });
 export const storeActive = () => !!read().storeActive;
-export const markStoreActive = () => change({ storeActive: true });
+/** Written, and flushed with the folder that names it, before the store is used. */
+export async function markStoreActive() {
+  await change({ storeActive: true });
+  await flush(path.dirname(file()));
+}

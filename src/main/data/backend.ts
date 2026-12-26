@@ -18,6 +18,11 @@ import type {
 import type { Linked } from '../links.ts';
 
 export type Trash = (file: string) => Promise<void>;
+/** A full photo fetched from Photos, and the cloud id it was fetched for. */
+export interface Fetched {
+  file: string;
+  cloud: string;
+}
 export type Loaded = { entries: OwnedEntry[]; pets: PetRecord[]; problems: string[] };
 
 /** The links of each entry, by photo name. `Linked` is the type in links.ts. */
@@ -29,6 +34,12 @@ export interface LinkBook {
   names(folder: string): Promise<Set<string>>;
   /** Queued. Keyed by folder, not by path. */
   put(changes: Map<string, Map<string, Linked>>): Promise<void>;
+  /**
+   * Queued. Adds links with no file, each under the name asked for, or the first free one after it (freeNames in
+   * links.ts). Names are given out in the same turn as the links are written, so two at once never share one.
+   * Says the names given, in order.
+   */
+  add(folder: string, links: [name: string, link: Linked][]): Promise<string[]>;
   /** A kept small picture, if any. */
   smallFile(folder: string, name: string): Promise<string | null>;
   /** Queued. Store only. Keeps a small picture, only while the photo still has the cloud id it was fetched for. */
@@ -46,6 +57,8 @@ export interface LinkBook {
 export interface Backend {
   readonly kind: 'folder' | 'store';
   readonly links: LinkBook;
+  /** Lets go of what it holds open. A store has its database; a folder has nothing. */
+  close?(): void;
   load(): Promise<Loaded | null>;
   saveEntry(req: SaveRequest): Promise<SaveResult>;
   setStatus(was: { folder: string | null; row: RowKey | null }, status: Status, on: string): Promise<RowKey>;
@@ -58,7 +71,11 @@ export interface Backend {
     keeper?: string,
     keepShared?: boolean,
   ): Promise<{ done: string[]; failed: Failure[] }>;
-  setSelected(folder: string, name: string, on: boolean, fetch?: () => Promise<string>): Promise<void>;
+  /**
+   * Shares or unshares a photo. `fetch` gets one that is only in Photos. Says where the photo's picture is shown from
+   * now, as the next load() will say.
+   */
+  setSelected(folder: string, name: string, on: boolean, fetch?: () => Promise<Fetched>): Promise<MediaFolder>;
   changePhotos(folder: string, names: string[], change: PhotoChange): Promise<DetailsResult>;
   changeTag(tag: string, to: string | null): Promise<number>;
   samePets(ids: string[], same: boolean): Promise<void>;

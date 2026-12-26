@@ -11,7 +11,7 @@ import { FolderBackend } from '../../src/main/data/folder.ts';
 import { LINKS } from '../../src/main/links.ts';
 import { StoreBackend, type StoreOptions } from '../../src/main/store/backend.ts';
 import { openDb, openReadOnly } from '../../src/main/store/db.ts';
-import { failNextPut } from '../../src/main/store/files.ts';
+import { failNextPut, putFile, watchFlush } from '../../src/main/store/files.ts';
 import { importFolder } from '../../src/main/store/import.ts';
 import { INCOMING } from '../../src/main/store/paths.ts';
 import { join, readDetails } from '../../src/shared/details.ts';
@@ -294,7 +294,7 @@ test('a relink during a share’s fetch never shares the wrong photo', async (t)
   const sharing = s.b.setSelected(F1, R.cloud, true, async () => {
     asked();
     await held;
-    return fetched;
+    return { file: fetched, cloud: 'cloud-1' };
   });
   await fetching;
   // Meanwhile it is put to another photo in Photos.
@@ -320,7 +320,7 @@ both(
     let asked = 0;
     const fetch = async () => {
       asked++;
-      return fetched;
+      return { file: fetched, cloud: 'cloud-1' };
     };
     await b.setSelected(F1, R.cloud, true, fetch);
     assert.equal(asked, 1);
@@ -406,7 +406,7 @@ both(
     const sharing = b.setSelected(F1, R.cloud, true, async () => {
       asked();
       await held;
-      return fetched;
+      return { file: fetched, cloud: 'cloud-1' };
     });
     await fetching;
     const tr = trashIn(t);
@@ -426,7 +426,7 @@ test('a failed write leaves no row pointing at a missing file', async (t) => {
   fs.copyFileSync(fixture('picture-2.jpg'), added);
   const fetched = path.join(from, 'fetched.jpg');
   fs.copyFileSync(fixture('picture-3.jpg'), fetched);
-  const fetch = async () => fetched;
+  const fetch = async () => ({ file: fetched, cloud: 'cloud-1' });
   for (const step of ['copy', 'fsync', 'rename'] as const) {
     const tr = trashIn(t);
     const s = await storeOf(t, withShared, { thumb, resolves: async () => true, trash: tr.trash });
@@ -503,3 +503,130 @@ both(
   },
   { family: rich },
 );
+
+both(
+  'sharing and unsharing say where the photo is now, as load() then shows it',
+  async (t, b) => {
+    const fetched = path.join(tempDir(t, 'pets-fetched-'), R.cloud);
+    fs.copyFileSync(fixture('picture-3.jpg'), fetched);
+    const fetch = async () => ({ file: fetched, cloud: 'cloud-1' });
+    const steps: [string, boolean][] = [
+      [R.light, false],
+      [R.two, false],
+      [R.cloud, true],
+      [R.cafe, true],
+      [R.cafe, false],
+      [R.cloud, false],
+    ];
+    for (const [name, on] of steps) {
+      const from = await b.setSelected(F1, name, on, fetch);
+      assert.equal(from, (await item(b, name)).from, `${on ? 'sharing' : 'unsharing'} ${name}`);
+    }
+  },
+  { family: rich },
+);
+
+test('unsharing a photo Photos has says it is in Photos now', async (t) => {
+  const tr = trashIn(t);
+  const s = await storeOf(t, withShared, {
+    thumb: smallPictures(t),
+    resolves: async (cloud) => cloud === 'cloud-9',
+    trash: tr.trash,
+  });
+  assert.equal(await s.b.setSelected(F1, SHARED, false), 'Photos');
+  assert.equal((await item(s.b, SHARED)).from, 'Photos');
+  assert.deepEqual(tr.sent, [SHARED]);
+});
+
+test('a copy fetched for another cloud id is never shared', async (t) => {
+  const s = await storeOf(t, rich);
+  const fetched = path.join(tempDir(t, 'pets-fetched-'), R.cloud);
+  fs.copyFileSync(fixture('picture-3.jpg'), fetched);
+  await assert.rejects(
+    s.b.setSelected(F1, R.cloud, true, async () => ({ file: fetched, cloud: 'cloud-other' })),
+    /changed while it was being fetched/,
+  );
+  const row = s.rows().get(R.cloud)!;
+  assert.deepEqual([row.copy, row.own, row.shared], [null, null, 0]);
+  await s.b.setSelected(F1, R.cloud, true, async () => ({ file: fetched, cloud: 'cloud-1' }));
+  assert.equal(sha(path.join(s.dir, s.rows().get(R.cloud)!.copy!)), sha(fetched));
+});
+
+test('the last still of a Live Photo and its clip go together, or neither does', async (t) => {
+  const bin = tempDir(t, 'pets-trash-');
+  let refuse = true;
+  const sent: string[] = [];
+  const trash: Trash = async (file) => {
+    if (refuse && path.basename(file) === R.liveClip) throw new Error('The Trash is full');
+    const to = path.join(bin, String(sent.length));
+    fs.mkdirSync(to);
+    await fsp.rename(file, path.join(to, path.basename(file)));
+    sent.push(path.basename(file));
+  };
+  const s = await storeOf(t, rich);
+  const was = s.rows();
+  const files = [was.get(R.live)!.own!, was.get(R.liveClip)!.own!];
+  const r = await s.b.trashPhotos(F1, [R.live], trash);
+  assert.deepEqual(r.done, []);
+  assert.deepEqual(
+    r.failed.map((x) => x.name),
+    [R.live],
+  );
+  const kept = s.rows();
+  assert.ok(kept.has(R.live) && kept.has(R.liveClip), 'both rows are there');
+  for (const f of files) assert.ok(fs.existsSync(path.join(s.dir, f)), `${f} is there`);
+  assert.equal((await item(s.b, R.live)).clip, R.liveClip);
+  s.named();
+
+  refuse = false;
+  sent.length = 0;
+  fs.rmSync(bin, { recursive: true, force: true });
+  fs.mkdirSync(bin);
+  assert.deepEqual(await s.b.trashPhotos(F1, [R.live], trash), { done: [R.live], failed: [] });
+  assert.deepEqual(sent, [R.live, R.liveClip]);
+  const left = s.rows();
+  assert.ok(!left.has(R.live) && !left.has(R.liveClip), 'both rows are gone');
+  for (const f of files) assert.ok(!fs.existsSync(path.join(s.dir, f)), `${f} is gone`);
+  s.named();
+});
+
+test('a small picture made on unsharing never writes over a file that is there', async (t) => {
+  const tr = trashIn(t);
+  const s = await storeOf(t, withShared, {
+    thumb: smallPictures(t),
+    resolves: async () => true,
+    trash: tr.trash,
+  });
+  const { id } = s.rows().get(SHARED)!;
+  const planted = path.join(s.dir, 'small', `${id}.jpg`);
+  fs.mkdirSync(path.dirname(planted), { recursive: true });
+  fs.writeFileSync(planted, 'left behind');
+  await s.b.setSelected(F1, SHARED, false);
+  const row = s.rows().get(SHARED)!;
+  assert.ok(row.small && path.join(s.dir, row.small) !== planted, 'a name of its own');
+  assert.equal(sha(path.join(s.dir, row.small)), sha(fixture('picture-3.jpg')));
+  assert.equal(fs.readFileSync(planted, 'utf8'), 'left behind');
+});
+
+test('a folder made for a file is flushed in the folder that names it', async (t) => {
+  const dir = path.join(tempDir(t, 'pets-store-'), 'store');
+  fs.mkdirSync(dir);
+  const flushed: string[] = [];
+  watchFlush((file) => flushed.push(file));
+  stopAtEnd(t, () => watchFlush());
+  await putFile(dir, fixture('picture-1.jpg'), 'files/1.jpg');
+  assert.ok(flushed.includes(dir), 'the store folder, which now names files/ and .incoming/');
+  assert.ok(flushed.includes(path.join(dir, 'files')), 'files/, which now names 1.jpg');
+  assert.ok(
+    flushed.indexOf(dir) < flushed.indexOf(path.join(dir, 'files')),
+    'the new folder is in place before its file',
+  );
+  flushed.length = 0;
+  await putFile(dir, fixture('picture-2.jpg'), 'files/2.jpg');
+  assert.deepEqual(
+    flushed.filter((f) => f === dir),
+    [],
+    'nothing new to name in the store folder',
+  );
+  assert.ok(flushed.includes(path.join(dir, 'files')));
+});

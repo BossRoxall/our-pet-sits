@@ -37,7 +37,7 @@ import * as book from './book.ts';
 import { Cloud } from './cloud.ts';
 import * as connect from './connect.ts';
 import type { Backend } from './data/backend.ts';
-import { chooseBackend, chooseFolder, isProblem, type StoreProblem } from './data/choose.ts';
+import { chooseBackend, chooseFolder, isProblem, type StoreProblem, startStore } from './data/choose.ts';
 import { FolderBackend } from './data/folder.ts';
 import { FromPhotos } from './from-photos.ts';
 import { heicToJpeg } from './heic.ts';
@@ -129,18 +129,19 @@ async function load(): Promise<LoadResult> {
       const c = choosing(settings.storeActive(), () => where, folderAt);
       if (c && (isProblem(c) || c.kind === 'store')) {
         using = 'store';
-        if (!isProblem(c)) await useStore(c);
-        return isProblem(c) ? trouble(c) : loadStore();
+        const p = isProblem(c) ? c : await openTheStore(c);
+        return p ? trouble(p) : loadStore();
       }
       using = 'folder';
       useFolder(c as FolderBackend | null);
     }
     const waiting = await cloud.open(where);
     if (waiting) return { ok: false, reason: 'cloud', where, message: String(waiting) };
-    // As it always has, the folder is looked for again each time, so one moved to where the app looks is found.
-    if (library?.root !== where) useFolder(null);
-    if (!backend) useFolder(folderAt(where));
-    const r = backend && (await backend.load());
+    // As it always has, the folder is looked for again each time, so one moved to where the app looks is found, and
+    // its dated folders are written where they are read from now. A folder backend holds nothing, so one is made
+    // each time from what this load found, and there is none when it found nothing.
+    const r = await L.readLibrary(where);
+    useFolder(r && new FolderBackend(r.library));
     fillSmalls();
     return r
       ? {
@@ -157,25 +158,43 @@ async function load(): Promise<LoadResult> {
     return { ok: false, reason: code === 'EPERM' || code === 'EACCES' ? 'permission' : 'error', message, where };
   }
 }
-/** The first time a ready store opens here, it is marked as the one in use, so losing it later is a problem. */
-async function useStore(b: Backend) {
-  backend = b;
+/**
+ * The first time a ready store opens here, it is marked as the one in use before anything uses it, so losing it
+ * later is a problem. If that can't be saved, the store isn't used, and the problem is said; the next load tries
+ * again.
+ */
+async function useStore(b: Backend): Promise<StoreProblem | null> {
+  const c = await startStore(b, settings.storeActive(), settings.markStoreActive);
+  if (isProblem(c)) return c;
+  backend = c;
   library = null;
-  if (!settings.storeActive())
-    await settings.markStoreActive().catch((e: Error) => console.info('marking the store:', e.message));
   fillSmalls();
+  return null;
+}
+let opening: Promise<StoreProblem | null> | null = null;
+/** Opens the store, or uses `b`, one that just opened. One at a time: a load meanwhile waits for the same one. */
+function openTheStore(b?: Backend): Promise<StoreProblem | null> {
+  opening ??= (async () => {
+    const c =
+      b ??
+      choosing(
+        true,
+        () => '',
+        () => null,
+      );
+    if (!c || isProblem(c)) return c || { problem: 'missing', message: 'The app’s data isn’t there.' };
+    return useStore(c);
+  })().finally(() => {
+    opening = null;
+  });
+  return opening;
 }
 /** Only ever the store: one that couldn't be opened is tried again, never the folder. */
 async function loadStore(): Promise<LoadResult> {
   try {
     if (!backend) {
-      const c = choosing(
-        true,
-        () => '',
-        () => null,
-      );
-      if (!c || isProblem(c)) return trouble(c || { problem: 'missing', message: 'The app’s data isn’t there.' });
-      await useStore(c);
+      const p = await openTheStore();
+      if (p) return trouble(p);
     }
     const r = await backend!.load();
     if (!r) return trouble({ problem: 'missing', message: 'The app’s data isn’t there.' });
@@ -550,7 +569,7 @@ ipcMain.handle('light-make', async () => {
 });
 ipcMain.handle('photo-trouble', (_e, folder: string, name: string) => fromPhotos.why(folder, name));
 ipcMain.handle('set-selected', (_e, folder: string, name: string, on: boolean) =>
-  data().setSelected(folder, name, on, () => fromPhotos.original(data().links, folder, name)),
+  data().setSelected(folder, name, on, () => fromPhotos.originalOf(data().links, folder, name)),
 );
 ipcMain.handle('save-thumb', async (_e, folder: string, sub: string, name: string, bytes: Uint8Array) => {
   const file = await data().mediaFile(folder, sub as MediaFolder, name);

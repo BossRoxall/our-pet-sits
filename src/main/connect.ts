@@ -204,22 +204,18 @@ export function localName(i: Pick<Item, 'taken' | 'name' | 'kind' | 'at'>) {
   return `${stamp.slice(0, 10)} ${stamp.slice(11, 19).replaceAll(':', '.')} ${name}`;
 }
 
+/** Adds them as links with no file. A name the entry has already gets " (2)" and so on (freeNames in links.ts). */
 export async function addFromPhotos(book: LinkBook, folder: string, some: Suggested[]) {
-  // Two names that differ only in how their letters are written are one name, as they are one file on the disk.
-  const taken = new Set([...(await book.names(folder))].map((n) => n.normalize('NFC')));
-  const add = new Map<string, Linked>();
-  for (const s of some) {
+  const add = some.map((s): [string, Linked] => {
     if (path.basename(s.name) !== s.name || !L.mediaKind(s.name)) throw new Error('Unknown photo');
-    const dot = s.name.lastIndexOf('.');
-    let name = s.name;
-    for (let n = 2; taken.has(name.normalize('NFC')); n++) name = `${s.name.slice(0, dot)} (${n})${s.name.slice(dot)}`;
-    taken.add(name.normalize('NFC'));
-    add.set(name, {
-      cloud: s.cloud,
-      ...(s.size && { size: s.size }),
-      ...(s.at && { at: [Math.round(s.at[0] * 100) / 100, Math.round(s.at[1] * 100) / 100] }),
-    });
-  }
-  await book.put(new Map([[folder, add]]));
-  return [...add.keys()];
+    return [
+      s.name,
+      {
+        cloud: s.cloud,
+        ...(s.size && { size: s.size }),
+        ...(s.at && { at: [Math.round(s.at[0] * 100) / 100, Math.round(s.at[1] * 100) / 100] }),
+      },
+    ];
+  });
+  return book.add(folder, add);
 }

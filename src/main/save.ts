@@ -12,6 +12,7 @@ import {
   type Failure,
   type FieldName,
   type FileInfo,
+  type MediaFolder,
   type RowKey,
   type SaveRequest,
   type SaveResult,
@@ -23,7 +24,7 @@ import * as C from './csv.ts';
 import { headAndTail, pixels, takenAt } from './facts.ts';
 import type { Library } from './library.ts';
 import * as L from './library.ts';
-import { putLinksNow, readLinks } from './links.ts';
+import { PHOTOS, putLinksNow, readLinks } from './links.ts';
 import { backup, oneAtATime, read, writeSafely } from './safely.ts';
 
 export const COLUMNS = [
@@ -498,7 +499,13 @@ export const setStatus = oneAtATime(setStatusOne);
 export const removeEntry = oneAtATime(removeOne);
 export const addPhotos = oneAtATime(addAll);
 export const trashPhotos = oneAtATime(trashAll);
-const putSelected = oneAtATime(L.setSelected);
+/** Shares or unshares, then says where the photo is shown from now, as listPhysical will. */
+async function selectNow(library: Library, folder: string, name: string, on: boolean, fetched?: string) {
+  await L.setSelected(library, folder, name, on, fetched);
+  const has = (sub: string) => L.exists(L.mediaPath(library, folder, sub, name));
+  return (await has(L.ALL)) ? L.ALL : (await has(L.SELECTED)) ? L.SELECTED : PHOTOS;
+}
+const putSelected = oneAtATime(selectNow);
 /**
  * A photo that is only in Photos is fetched first, outside the queue, so nothing else waits for iCloud.
  * Only putting it in place takes its turn, and by then it may have been taken out of the entry.
@@ -509,7 +516,7 @@ export async function setSelected(
   name: string,
   on: boolean,
   fetch?: () => Promise<string>,
-): Promise<void> {
+): Promise<MediaFolder> {
   const has = (sub: string) => L.exists(L.mediaPath(library, folder, sub, name));
   const needed = on && fetch && !(await has(L.ALL)) && !(await has(L.SELECTED));
   return putSelected(library, folder, name, on, needed ? await fetch() : undefined);

@@ -65,9 +65,10 @@ export const reload = async () => accept(await api.load());
 
 async function toggle(e: Entry, m: MediaItem) {
   const on = !m.selected;
-  await api.setSelected(own(e).folder!, m.name, on);
+  // Unsharing one Photos can give back leaves it in Photos only, so it is shown from there.
+  const from = await api.setSelected(own(e).folder!, m.name, on);
   m.selected = on;
-  if (!on) m.from = 'All images';
+  m.from = from;
   remember();
 }
 export function selectButton(e: Entry, m: MediaItem, changed: () => void) {

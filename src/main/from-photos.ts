@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import type { LinkBook } from './data/backend.ts';
+import type { Fetched, LinkBook } from './data/backend.ts';
 import * as L from './library.ts';
 import { Photos, PhotosError, type Trouble } from './photos.ts';
 
@@ -28,7 +28,8 @@ export class FromPhotos {
   private readonly toJpeg: (from: string, to: string) => Promise<void>;
   /** What this Mac calls the ones that were looked up. */
   private local = new Map<string, string>();
-  private coming = new Map<string, Promise<string>>();
+  /** Fetches on their way, by what and the cloud id they are for, never by name: a photo may be relinked meanwhile. */
+  private coming = new Map<string, Promise<Fetched>>();
   private troubles = new Map<string, Trouble | 'unmatched'>();
   constructor(
     command: string[] | null,
@@ -53,16 +54,14 @@ export class FromPhotos {
   }
 
   /** This Mac's id for a photo's cloud id. `fresh` is that Photos was asked for it just now. */
-  private async idOf(book: LinkBook, folder: string, name: string) {
-    const links = await book.links(folder);
-    const cloud = links.get(name)?.cloud;
-    if (!cloud) return null;
+  private async idOf(book: LinkBook, folder: string, cloud: string) {
     if (!this.local.has(cloud)) await this.stored(book, folder);
     let fresh = false;
     if (!this.local.has(cloud)) {
       // The whole entry at once: Apple says that asking is slow, however few it is for.
-      const all = [...links.values()].flatMap((l) => (l.cloud && !this.local.has(l.cloud) ? [l.cloud] : []));
-      await this.ask(book, all);
+      const links = await book.links(folder);
+      const others = [...links.values()].flatMap((l) => (l.cloud && !this.local.has(l.cloud) ? [l.cloud] : []));
+      await this.ask(book, [...new Set([cloud, ...others])]);
       fresh = true;
     }
     const id = this.local.get(cloud);
@@ -86,11 +85,10 @@ export class FromPhotos {
   private async withId<T>(
     book: LinkBook,
     folder: string,
-    name: string,
+    cloud: string,
     use: (found: { id: string; cloud: string }) => Promise<T>,
-  ): Promise<T | null> {
-    const found = await this.idOf(book, folder, name);
-    if (!found) return null;
+  ): Promise<T> {
+    const found = await this.idOf(book, folder, cloud);
     try {
       return await use(found);
     } catch (e) {
@@ -106,25 +104,38 @@ export class FromPhotos {
 
   /** The full photo as it looks in Photos, with any edits, from this app's cache or from there. */
   async original(book: LinkBook, folder: string, name: string): Promise<string> {
-    return this.get(folder, name, 'full', () =>
-      this.withId(book, folder, name, async (found) => {
-        const out = this.place(found.cloud, 'edited', path.extname(name));
-        if (!(await L.exists(out)))
-          await this.fetch(out, async (to) => {
-            await this.photos!.original(found.id, to, true);
-            // A file that came as a JPG may be a HEIC in Photos, which the window can't show under that name.
-            if (/\.jpe?g$/i.test(name) && (await isHeic(to))) {
-              const heic = `${to}.heic`;
-              await fsp.rename(to, heic);
-              try {
-                await this.toJpeg(heic, to);
-              } finally {
-                await fsp.rm(heic, { force: true });
+    return (await this.originalOf(book, folder, name)).file;
+  }
+  /**
+   * The same, with the cloud id it was fetched for: by the time it is here, the photo may have been put to another
+   * one in Photos, so whatever keeps it checks that first.
+   */
+  originalOf(book: LinkBook, folder: string, name: string): Promise<Fetched> {
+    const ext = path.extname(name).toLowerCase();
+    return this.get(
+      book,
+      folder,
+      name,
+      (cloud) => `full${ext} ${cloud}`,
+      (cloud) =>
+        this.withId(book, folder, cloud, async (found) => {
+          const out = this.place(found.cloud, 'edited', ext);
+          if (!(await L.exists(out)))
+            await this.fetch(out, async (to) => {
+              await this.photos!.original(found.id, to, true);
+              // A file that came as a JPG may be a HEIC in Photos, which the window can't show under that name.
+              if (/\.jpe?g$/i.test(name) && (await isHeic(to))) {
+                const heic = `${to}.heic`;
+                await fsp.rename(to, heic);
+                try {
+                  await this.toJpeg(heic, to);
+                } finally {
+                  await fsp.rm(heic, { force: true });
+                }
               }
-            }
-          });
-        return out;
-      }),
+            });
+          return { file: out, cloud: found.cloud };
+        }),
     );
   }
   /**
@@ -143,14 +154,18 @@ export class FromPhotos {
       await ready(kept);
       return kept;
     }
-    return this.get(folder, name, 'small', async () => {
-      const got = await this.smallOf(book, folder, name, edge);
-      if (got && book.keepSmall) book.keepSmall(folder, name, got.cloud, got.file).catch(() => {});
-      return got && got.file;
-    });
+    const got = await this.get(
+      book,
+      folder,
+      name,
+      (cloud) => `small-${edge} ${cloud}`,
+      (cloud) => this.smallOf(book, folder, cloud, edge),
+    );
+    if (book.keepSmall) book.keepSmall(folder, name, got.cloud, got.file).catch(() => {});
+    return got.file;
   }
-  private smallOf(book: LinkBook, folder: string, name: string, edge: number, signal?: AbortSignal) {
-    return this.withId(book, folder, name, async ({ id, cloud }) => {
+  private smallOf(book: LinkBook, folder: string, cloud: string, edge: number, signal?: AbortSignal) {
+    return this.withId(book, folder, cloud, async ({ id, cloud }) => {
       const file = this.place(cloud, `small-${edge}`, '.jpg');
       if (!(await L.exists(file))) await this.fetch(file, (to) => this.photos!.small(id, edge, to, true, signal));
       return { file, cloud };
@@ -175,10 +190,10 @@ export class FromPhotos {
     let next = 0;
     const worker = async () => {
       while (next < todo.length && !signal?.aborted) {
-        const { folder, name } = todo[next++];
+        const { folder, name, cloud } = todo[next++];
         try {
-          const got = await this.smallOf(book, folder, name, edge, signal);
-          if (got) await keep(folder, name, got.cloud, got.file);
+          const got = await this.smallOf(book, folder, cloud, edge, signal);
+          await keep(folder, name, got.cloud, got.file);
         } catch {}
       }
     };
@@ -208,27 +223,37 @@ export class FromPhotos {
     }
     this.fetched();
   }
-  private get(folder: string, name: string, what: string, how: () => Promise<string | null>) {
+  /**
+   * Fetches for a photo's cloud id as it is now, joining a fetch already on its way for that same cloud id. One for
+   * the id it had before is never joined: it would bring the other photo.
+   */
+  private async get(
+    book: LinkBook,
+    folder: string,
+    name: string,
+    keyOf: (cloud: string) => string,
+    how: (cloud: string) => Promise<Fetched>,
+  ): Promise<Fetched> {
     const key = `${folder}/${name}`;
-    let one = this.coming.get(`${what} ${key}`);
-    if (!one) {
-      one = (async () => {
-        try {
-          if (!this.photos) throw new PhotosError('failed');
-          const file = await how();
-          if (!file) {
-            this.troubles.set(key, 'unmatched');
-            throw new Error('unmatched');
-          }
-          this.troubles.delete(key);
-          return file;
-        } catch (e) {
-          if (e instanceof PhotosError) this.troubles.set(key, e.why);
-          throw e;
-        }
-      })().finally(() => this.coming.delete(`${what} ${key}`));
-      this.coming.set(`${what} ${key}`, one);
+    try {
+      if (!this.photos) throw new PhotosError('failed');
+      const cloud = (await book.links(folder)).get(name)?.cloud;
+      if (!cloud) {
+        this.troubles.set(key, 'unmatched');
+        throw new Error('unmatched');
+      }
+      const coming = keyOf(cloud);
+      let one = this.coming.get(coming);
+      if (!one) {
+        one = how(cloud).finally(() => this.coming.delete(coming));
+        this.coming.set(coming, one);
+      }
+      const got = await one;
+      this.troubles.delete(key);
+      return got;
+    } catch (e) {
+      if (e instanceof PhotosError) this.troubles.set(key, e.why);
+      throw e;
     }
-    return one;
   }
 }

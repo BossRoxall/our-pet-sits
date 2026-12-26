@@ -118,10 +118,14 @@ function checkPets(file: string, o: D.Opened): PetRecord[] {
   return records;
 }
 
+/** Whether a file is there. Only one that isn't is no; one that can't be looked at stops the import. */
 const exists = (p: string) =>
   fsp.access(p).then(
     () => true,
-    () => false,
+    (e) => {
+      if (code(e) === 'ENOENT') return false;
+      throw unreadable(p, (e as Error).message);
+    },
   );
 
 /** One row per NFC name: its files, its link and its details. */

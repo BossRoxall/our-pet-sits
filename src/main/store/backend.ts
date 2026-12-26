@@ -13,7 +13,7 @@ import type {
   SaveResult,
   Was,
 } from '../../shared/types.ts';
-import type { Backend, LinkBook, Loaded, Trash } from '../data/backend.ts';
+import type { Backend, Fetched, LinkBook, Loaded, Trash } from '../data/backend.ts';
 import type { Db } from './db.ts';
 import * as Details from './details.ts';
 import * as E from './entries.ts';
@@ -51,7 +51,10 @@ export class StoreBackend implements Backend {
     this.photos = { db: this.db, dir, thumb: opts.thumb, resolves: opts.resolves, trash: opts.trash };
     this.links = new StoreLinks({ db: this.db, dir, trash: opts.trash });
   }
+  private closed = false;
   close() {
+    if (this.closed) return;
+    this.closed = true;
     this.db.close();
   }
   async load(): Promise<Loaded | null> {
@@ -81,7 +84,7 @@ export class StoreBackend implements Backend {
   ): Promise<{ done: string[]; failed: Failure[] }> {
     return P.trashPhotos(this.photos, folder, names, trash, keeper, keepShared === true);
   }
-  setSelected(folder: string, name: string, on: boolean, fetch?: () => Promise<string>): Promise<void> {
+  setSelected(folder: string, name: string, on: boolean, fetch?: () => Promise<Fetched>): Promise<MediaFolder> {
     return P.setSelected(this.photos, folder, name, on, fetch);
   }
   changePhotos(folder: string, names: string[], change: PhotoChange): Promise<DetailsResult> {

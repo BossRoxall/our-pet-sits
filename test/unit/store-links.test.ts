@@ -469,3 +469,52 @@ test('an id that stopped working is asked for again', async (t) => {
   assert.equal(heres().length, n + 2);
   assert.equal((await s.b.links.localIds!(F1)).get('cloud-1'), undefined);
 });
+
+test('a share never takes the original of the photo it was relinked from, even one still coming', async (t) => {
+  const { s, from } = await store(t);
+  const book = s.b.links;
+  const p = from();
+  const photos = p.photos!;
+  const real = photos.original.bind(photos);
+  let reached!: () => void;
+  let release!: () => void;
+  const there = new Promise<void>((r) => {
+    reached = r;
+  });
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  photos.original = async (...args) => {
+    await real(...args);
+    reached();
+    await held;
+  };
+  // Opened in the viewer: its original is on its way from Photos.
+  const viewing = p.original(book, F1, R.cloud);
+  await there;
+  photos.original = real;
+  // Meanwhile it is put to another photo, and shared.
+  await decide(book, F1, R.cloud, 'new-2');
+  const sharing = s.b.setSelected(F1, R.cloud, true, () => p.originalOf(book, F1, R.cloud));
+  release();
+  assert.equal(text(await viewing), 'the whole of c1');
+  await sharing;
+  const row = s.rows().find((r) => r.name === R.cloud)!;
+  assert.equal(row.cloud, 'new-2');
+  assert.equal(text(path.join(s.dir, row.copy as string)), 'the whole of new-2');
+});
+
+test('two adds at once under one name both keep their photo, under names of their own', async (t) => {
+  const { s } = await store(t);
+  const name = '2030-02-03 12.09.00 SAME.JPG';
+  for (const book of [s.b.links, new FolderBackend(s.f.library).links]) {
+    const [[a], [b]] = await Promise.all([
+      addFromPhotos(book, F1, [suggestion(newOnes[0], name)]),
+      addFromPhotos(book, F1, [suggestion(newOnes[1], name)]),
+    ]);
+    assert.notEqual(a, b, 'two names');
+    const links = await book.links(F1);
+    assert.equal(links.get(a)?.cloud, 'new-1');
+    assert.equal(links.get(b)?.cloud, 'new-2');
+  }
+});

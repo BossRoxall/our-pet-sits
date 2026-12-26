@@ -5,15 +5,12 @@
 // A small picture fetched from Photos belongs to the cloud id it was fetched for (small_for). When a photo's cloud id
 // changes, such a picture and this Mac's id for it are let go in the same commit, so a relinked photo never shows the
 // old one. A small picture made from the family's own file (small_for null) is the photo itself, and is always kept.
-import crypto from 'node:crypto';
-import fs from 'node:fs';
 import type { LinkBook, Trash } from '../data/backend.ts';
 import * as L from '../library.ts';
-import type { Linked } from '../links.ts';
+import { freeNames, type Linked } from '../links.ts';
 import { oneAtATime } from '../safely.ts';
 import type { Db } from './db.ts';
-import { inside, putFile, trashFile } from './files.ts';
-import { SMALL } from './paths.ts';
+import { inside, newSmall, putFile, trashFile } from './files.ts';
 import { freshIds } from './photos.ts';
 import { type PhotoRow, photoRow } from './rows.ts';
 import { inTransaction } from './runner.ts';
@@ -106,6 +103,19 @@ async function putNow(s: LinkStore, all: Map<string, Map<string, Linked>>) {
       } catch {}
 }
 
+/** Names and links in one turn of the queue, so two adds at once never take one name. */
+async function addNow(s: LinkStore, folder: string, links: [string, Linked][]) {
+  const taken = s.db
+    .all<{ name: string }>('SELECT p.name FROM photos p JOIN sits s ON s.id = p.sit_id WHERE s.key = ?', [folder])
+    .map((r) => r.name);
+  const names = freeNames(
+    taken,
+    links.map(([n]) => n),
+  );
+  await putNow(s, new Map([[folder, new Map(links.map(([, l], i) => [names[i], l]))]]));
+  return names;
+}
+
 /**
  * Keeps a small picture of a photo, but only while it is still linked to the cloud id it was fetched for. It goes
  * under a name of its own, never over a file that is there: one let go of earlier may still be, unreferenced.
@@ -113,9 +123,7 @@ async function putNow(s: LinkStore, all: Map<string, Map<string, Linked>>) {
 async function keepNow(s: LinkStore, folder: string, name: string, cloud: string, file: string) {
   const r = photoRow(s.db, folder, name);
   if (!r || !r.linked || r.cloud !== cloud || r.small) return;
-  let small: string;
-  do small = `${SMALL}/${r.id}-${crypto.randomBytes(4).toString('hex')}.jpg`;
-  while (fs.existsSync(inside(s.dir, small)));
+  const small = newSmall(s.dir, r.id);
   await putFile(s.dir, file, small);
   inTransaction(
     s.db,
@@ -149,6 +157,7 @@ async function forgetNow(s: LinkStore, cloud: string) {
 }
 
 const putLinks = oneAtATime(putNow);
+const addLinks = oneAtATime(addNow);
 const keepSmall = oneAtATime(keepNow);
 const rememberLocal = oneAtATime(rememberNow);
 const forgetLocal = oneAtATime(forgetNow);
@@ -178,6 +187,9 @@ export class StoreLinks implements LinkBook {
   }
   put(changes: Map<string, Map<string, Linked>>) {
     return putLinks(this.s, changes);
+  }
+  add(folder: string, links: [string, Linked][]) {
+    return addLinks(this.s, folder, links);
   }
   async smallFile(folder: string, name: string) {
     const small = photoRow(this.s.db, folder, name)?.small;

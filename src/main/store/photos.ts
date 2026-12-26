@@ -13,7 +13,7 @@ import path from 'node:path';
 import { join } from '../../shared/details.ts';
 import * as N from '../../shared/names.ts';
 import { type Comparison, type Failure, type MediaFolder, type MediaItem, SHARED_NOW } from '../../shared/types.ts';
-import type { Trash } from '../data/backend.ts';
+import type { Fetched, Trash } from '../data/backend.ts';
 import { headAndTail, takenAt } from '../facts.ts';
 import * as L from '../library.ts';
 import { PHOTOS } from '../links.ts';
@@ -21,7 +21,7 @@ import { oneAtATime } from '../safely.ts';
 import { compareOf, sizesOf } from '../save.ts';
 import type { Db } from './db.ts';
 import { plainName } from './entries.ts';
-import { flush, inside, putFile, sameBytes } from './files.ts';
+import { flush, inside, newSmall, putFile, sameBytes } from './files.ts';
 import { FILES, INCOMING, SMALL } from './paths.ts';
 import { detailsOf, type PhotoRow, photoRow, setDetails } from './rows.ts';
 import { inTransaction } from './runner.ts';
@@ -100,15 +100,17 @@ async function letGo(dir: string, files: (string | null)[]) {
       } catch {}
 }
 
+/** Where load() shows a photo from, as read.ts says. One that has gone is said to be in All images. */
+const fromOf = (r: PhotoRow | undefined): MediaFolder =>
+  !r || r.own ? L.ALL : r.shared && r.copy ? L.SELECTED : PHOTOS;
+
 /** What the window is shown of an entry's photos, as read.ts gives it, with Live Photos joined. */
 export function shownOf(db: Db, sit: number): MediaItem[] {
   const rows = db
     .all<PhotoRow>('SELECT * FROM photos WHERE sit_id = ?', [sit])
     .filter((r) => !(r.is_out && !r.own && !r.copy))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return L.joinLive(
-    rows.map((r) => L.mediaItem(r.name, !!r.shared, r.own ? L.ALL : r.shared && r.copy ? L.SELECTED : PHOTOS)),
-  );
+  return L.joinLive(rows.map((r) => L.mediaItem(r.name, !!r.shared, fromOf(r))));
 }
 
 // ---------- adding ----------
@@ -164,7 +166,7 @@ async function addAll(s: Store, folder: string, files: string[]) {
 /** What was found out before the change took its turn: a fetched copy, and whether Photos has the photo now. */
 interface Before {
   noted?: { id: number; cloud: string | null };
-  fetched?: string;
+  fetched?: Fetched;
   resolvable: boolean;
 }
 
@@ -174,14 +176,15 @@ async function shareOne(s: Store, r: PhotoRow | undefined, before: Before, uncha
     if (!r.shared) inTransaction(s.db, () => void s.db.run('UPDATE photos SET shared = 1 WHERE id = ?', [r.id]));
     return;
   }
-  // Only in Photos, and fetched before its turn came: it may have been put to another photo meanwhile.
+  // Only in Photos, and fetched before its turn came: it may have been put to another photo meanwhile, and a fetch
+  // already on its way when it was may be for the one it was before.
   if (!before.fetched) throw new Error(MOVED);
-  if (!unchanged)
+  if (!unchanged || before.fetched.cloud !== r.cloud)
     throw new Error(
       'This photo changed while it was being fetched, so it wasn’t shared. Press Share again if it should be.',
     );
   const copy = `${FILES}/${r.id}-shared${extOf(r.name)}`;
-  await putFile(s.dir, before.fetched, copy);
+  await putFile(s.dir, before.fetched.file, copy);
   inTransaction(s.db, () => void s.db.run('UPDATE photos SET copy = ?, shared = 1 WHERE id = ?', [copy, r.id]));
 }
 
@@ -193,7 +196,8 @@ async function smallOf(s: Store, r: PhotoRow, file: string): Promise<string | nu
     made = (await s.thumb?.(file)) ?? null;
   } catch {}
   if (!made) return null;
-  const small = `${SMALL}/${r.id}.jpg`;
+  // Under a name of its own: one let go of earlier may still be at small/<id>.jpg, unreferenced.
+  const small = newSmall(s.dir, r.id);
   await putFile(s.dir, made, small);
   return small;
 }
@@ -242,11 +246,13 @@ async function unshareOne(s: Store, r: PhotoRow | undefined, resolvable: boolean
   );
 }
 
-async function selectOne(s: Store, folder: string, name: string, on: boolean, before: Before) {
+/** Shares or unshares, and says where the photo's picture is shown from now. */
+async function selectOne(s: Store, folder: string, name: string, on: boolean, before: Before): Promise<MediaFolder> {
   const r = photoRow(s.db, folder, name);
   const unchanged = !!r && !!before.noted && r.id === before.noted.id && r.cloud === before.noted.cloud;
   if (on) await shareOne(s, r, before, unchanged);
   else await unshareOne(s, r, before.resolvable && unchanged);
+  return fromOf(photoRow(s.db, folder, name));
 }
 const putSelected = oneAtATime(selectOne);
 
@@ -260,8 +266,8 @@ export async function setSelected(
   folder: string,
   name: string,
   on: boolean,
-  fetch?: () => Promise<string>,
-): Promise<void> {
+  fetch?: () => Promise<Fetched>,
+): Promise<MediaFolder> {
   const r = photoRow(s.db, folder, name);
   const before: Before = { noted: r && { id: r.id, cloud: r.cloud }, resolvable: false };
   if (on && fetch && r && !r.own && !r.copy && !r.is_out) before.fetched = await fetch();
@@ -280,23 +286,28 @@ export async function setSelected(
 
 // ---------- removing ----------
 /**
- * Takes a photo out of the entry. Its files go to the Trash, then the row goes, or for a linked one is marked out
- * so it doesn't come back from Photos at once. `also` runs in the same transaction.
+ * Takes photos out of the entry, all or none of them: the still of a Live Photo and its clip go together. Every
+ * file goes to the Trash first, then in one transaction each row goes, or for a linked one is marked out so it
+ * doesn't come back from Photos at once. `also` runs in the same transaction.
  */
-async function removeOne(s: Store, r: PhotoRow, trash: Trash, also?: () => void) {
-  const files = [r.own, r.copy].filter((f): f is string => !!f);
+async function removeAll(s: Store, rows: PhotoRow[], trash: Trash, also?: () => void) {
+  const filesOf = (r: PhotoRow) => [r.own, r.copy].filter((f): f is string => !!f);
   await toTrash(
     s.dir,
-    files.map((f) => [f, r.name]),
+    rows.flatMap((r) => filesOf(r).map((f): [string, string] => [f, r.name])),
     trash,
   );
   inTransaction(s.db, () => {
     also?.();
-    if (r.linked) s.db.run('UPDATE photos SET is_out = 1, own = NULL, copy = NULL, shared = 0 WHERE id = ?', [r.id]);
-    else s.db.run('DELETE FROM photos WHERE id = ?', [r.id]);
+    for (const r of rows)
+      if (r.linked) s.db.run('UPDATE photos SET is_out = 1, own = NULL, copy = NULL, shared = 0 WHERE id = ?', [r.id]);
+      else s.db.run('DELETE FROM photos WHERE id = ?', [r.id]);
   });
   // A linked one keeps its small picture, as the folder keeps it, to show it if it is put back.
-  await letGo(s.dir, r.linked ? files : [...files, r.small]);
+  await letGo(
+    s.dir,
+    rows.flatMap((r) => (r.linked ? filesOf(r) : [...filesOf(r), r.small])),
+  );
 }
 
 /**
@@ -317,6 +328,13 @@ async function trashAll(
   const done: string[] = [],
     failed: Failure[] = [];
   const before = shownOf(db, sit.id);
+  /** The moving part of a Live Photo, when `name` is the last picture left that it belongs to. */
+  const clipLeft = (name: string) => {
+    const clip = before.find((m) => m.name === name)?.clip;
+    if (!clip) return undefined;
+    const left = before.filter((m) => m.name !== name && !done.includes(m.name));
+    return left.some((m) => m.clip === clip || m.name === clip) ? undefined : photoRow(db, folder, clip);
+  };
   for (const name of names) {
     try {
       if (keeper === name) throw new Error('This is the one to keep.');
@@ -329,7 +347,10 @@ async function trashAll(
       if (keepShared && r.shared) throw new Error(SHARED_NOW);
       const k = keeper === undefined ? undefined : photoRow(db, folder, keeper);
       if (keeper !== undefined && r.shared && !(k?.own || k?.copy)) throw new Error(MOVED);
-      await removeOne(s, r, trash, () => {
+      // The moving part of a Live Photo goes with the last picture it belongs to, in the same commit, so a quit or
+      // a Trash that refuses it never leaves the clip on its own as a video.
+      const clip = clipLeft(name);
+      await removeAll(s, clip ? [r, clip] : [r], trash, () => {
         if (!k) return;
         if (r.shared) db.run('UPDATE photos SET shared = 1 WHERE id = ?', [k.id]);
         const theirs = detailsOf(db, r.id);
@@ -342,13 +363,6 @@ async function trashAll(
       failed.push({ name, why: (e as Error).message });
     }
   }
-  // The moving part of a Live Photo goes with the last picture it belongs to.
-  const left = before.filter((m) => !done.includes(m.name));
-  for (const clip of new Set(before.filter((m) => done.includes(m.name) && m.clip).map((m) => m.clip!)))
-    if (!left.some((m) => m.clip === clip || m.name === clip)) {
-      const r = photoRow(db, folder, clip);
-      if (r) await removeOne(s, r, trash).catch((e: Error) => failed.push({ name: clip, why: e.message }));
-    }
   return { done, failed };
 }
 

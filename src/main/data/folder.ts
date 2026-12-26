@@ -3,12 +3,26 @@ import type { Status } from '../../shared/status.ts';
 import type { MediaFolder, PhotoChange, RowKey, SaveRequest, Was } from '../../shared/types.ts';
 import * as details from '../change-details.ts';
 import * as L from '../library.ts';
-import { type Linked, PHOTOS, putLinks, readLinks, smallOf } from '../links.ts';
+import { freeNames, type Linked, PHOTOS, putLinks, putLinksNow, readLinks, smallOf } from '../links.ts';
+import { oneAtATime } from '../safely.ts';
 import * as save from '../save.ts';
-import type { Backend, LinkBook, Loaded, Trash } from './backend.ts';
+import type { Backend, Fetched, LinkBook, Loaded, Trash } from './backend.ts';
+
+/** Names and links in one turn of the queue, so two adds at once never take one name. */
+const addLinks = oneAtATime(async (book: FolderLinks, folder: string, links: [string, Linked][]) => {
+  const names = freeNames(
+    await book.names(folder),
+    links.map(([n]) => n),
+  );
+  await putLinksNow(
+    book.library.root,
+    new Map([[L.entryDir(book.library, folder), new Map(links.map(([, l], i) => [names[i], l]))]]),
+  );
+  return names;
+});
 
 class FolderLinks implements LinkBook {
-  private readonly library: L.Library;
+  readonly library: L.Library;
   constructor(library: L.Library) {
     this.library = library;
   }
@@ -28,6 +42,9 @@ class FolderLinks implements LinkBook {
       this.library.root,
       new Map([...changes].map(([folder, c]) => [L.entryDir(this.library, folder), c])),
     );
+  }
+  add(folder: string, links: [string, Linked][]) {
+    return addLinks(this, folder, links);
   }
   async smallFile(folder: string, name: string) {
     const file = smallOf(L.entryDir(this.library, folder), name);
@@ -62,8 +79,8 @@ export class FolderBackend implements Backend {
   trashPhotos(folder: string, names: string[], trash: Trash, keeper?: string, keepShared?: boolean) {
     return save.trashPhotos(this.library, folder, names, trash, keeper, keepShared === true);
   }
-  setSelected(folder: string, name: string, on: boolean, fetch?: () => Promise<string>) {
-    return save.setSelected(this.library, folder, name, on, fetch);
+  setSelected(folder: string, name: string, on: boolean, fetch?: () => Promise<Fetched>) {
+    return save.setSelected(this.library, folder, name, on, fetch && (async () => (await fetch()).file));
   }
   changePhotos(folder: string, names: string[], change: PhotoChange) {
     return details.changePhotos(this.library, folder, names, change);

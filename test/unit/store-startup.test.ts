@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import type { Backend } from '../../src/main/data/backend.ts';
-import { chooseBackend, chooseFolder } from '../../src/main/data/choose.ts';
+import { chooseBackend, chooseFolder, type StoreProblem, startStore } from '../../src/main/data/choose.ts';
 import { FolderBackend } from '../../src/main/data/folder.ts';
 import * as L from '../../src/main/library.ts';
 import { StoreBackend } from '../../src/main/store/backend.ts';
@@ -126,4 +126,23 @@ test('choosing another folder in folder mode reads and writes the new one', asyn
   await importFolder(s.f.root, s.store, { ready: true });
   const store = s.choose(false) as Backend;
   assert.throws(() => chooseFolder(store, other.root, s.folder));
+});
+
+test('a store is used only once the app’s settings say it is the one in use', async (t) => {
+  const s = setUp(t);
+  await importFolder(s.f.root, s.store, { ready: true });
+  let marks = 0;
+  const mark = async () => {
+    marks++;
+  };
+  const refused = await startStore(s.choose(false) as Backend, false, async () => {
+    throw new Error('The disk is full');
+  });
+  assert.equal(problem(refused), 'damaged');
+  assert.match((refused as StoreProblem).message, /settings couldn’t be saved.*The disk is full/);
+
+  assert.equal(kind(await startStore(s.choose(false) as Backend, false, mark)), 'store');
+  assert.equal(marks, 1);
+  assert.equal(kind(await startStore(s.choose(true) as Backend, true, mark)), 'store');
+  assert.equal(marks, 1, 'once it is marked, it isn’t marked again');
 });

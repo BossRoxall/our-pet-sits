@@ -444,3 +444,15 @@ both(
   },
   { family: rich },
 );
+
+test('a small picture that can’t be read stops the import', async (t) => {
+  if (process.getuid?.() === 0) return t.skip('nothing is unreadable to root');
+  const f = makeFamily(t);
+  await rich(f);
+  const small = path.join(f.dir, 'Small pictures');
+  fs.chmodSync(small, 0o000);
+  stopAtEnd(t, () => fs.chmodSync(small, 0o755));
+  const dir = where(t);
+  await assert.rejects(importFolder(f.root, dir, { ready: true }), (e: Error) => /Small pictures/.test(e.message));
+  assert.equal(storeState(dir), 'not-ready');
+});

@@ -299,7 +299,8 @@ export interface Api {
   onPhotosProgress(fn: (done: number, of: number) => void): void;
   /** Why a photo that is kept in Photos couldn't be had, or null. */
   photoTrouble(folder: string, name: string): Promise<PhotoTrouble | null>;
-  setSelected(folder: string, name: string, on: boolean): Promise<void>;
+  /** Shares or unshares a photo. Says where its picture is shown from now. */
+  setSelected(folder: string, name: string, on: boolean): Promise<MediaFolder>;
   saveThumb(folder: string, sub: string, name: string, bytes: Uint8Array): Promise<void>;
   showFolder(folder: string): Promise<string>;
   /** Puts words on the clipboard. */
