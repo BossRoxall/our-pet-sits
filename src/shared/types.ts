@@ -318,6 +318,10 @@ export interface Api {
   onOtherDrive(): Promise<boolean>;
   /** Shows the whole folder in Finder. */
   showRoot(): Promise<void>;
+  /** The folder the app's store was moved from, if it is still there, and the day it was moved. */
+  oldFolder(): Promise<{ where: string; on: string } | null>;
+  /** Shows the old folder in Finder. It is never opened or changed. */
+  showOldFolder(): Promise<void>;
   /** The day this version was first opened on this computer, as 2030-02-01. */
   versionSince(): Promise<string>;
   getPrefs(): Promise<Partial<Prefs>>;

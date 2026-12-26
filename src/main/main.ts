@@ -102,11 +102,13 @@ let unsaved = false;
 /** Photos marked for removing on the page, which closing the window would forget. */
 let marked = 0;
 const lib = () => {
-  if (!library) throw new Error('The PetSits folder isn’t open.');
+  if (!library)
+    throw new Error(using === 'store' ? 'The app’s data isn’t open yet.' : 'The PetSits folder isn’t open.');
   return library;
 };
 const data = () => {
-  if (!backend) throw new Error('The PetSits folder isn’t open.');
+  if (!backend)
+    throw new Error(using === 'store' ? 'The app’s data isn’t open yet.' : 'The PetSits folder isn’t open.');
   return backend;
 };
 
@@ -757,6 +759,21 @@ ipcMain.handle('on-other-drive', () => using !== 'store' && L.onOtherDrive(lib()
 ipcMain.handle('show-root', () => {
   folderOnly();
   shell.showItemInFolder(lib().root);
+});
+/** The folder the store was moved from, if it is still there. */
+const oldFolder = () => {
+  const m = backend instanceof StoreBackend ? backend.moved() : null;
+  return m && fs.existsSync(m.from) ? m : null;
+};
+ipcMain.handle('old-folder', () => {
+  const m = oldFolder();
+  return m ? { where: m.from, on: m.on } : null;
+});
+// Only shown in Finder: the old folder is never opened or written to.
+ipcMain.handle('show-old-folder', () => {
+  const m = oldFolder();
+  if (!m) throw new Error('The old PetSits folder isn’t there any more.');
+  shell.showItemInFolder(m.from);
 });
 ipcMain.handle('version-since', () => settings.versionSince(app.getVersion()));
 ipcMain.handle('get-prefs', () => settings.getPrefs());

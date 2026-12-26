@@ -21,6 +21,7 @@ import {
   openStory,
   type Prepared,
   prepare,
+  prepareLight,
   type Running,
   siteFaults,
   start,
@@ -222,12 +223,57 @@ test('Show folder isn’t offered', async (t) => {
     ),
   );
   assert.ok(refused, 'and the app refuses to show one');
+});
+
+test('Advanced in store mode explains moving and shows the old folder', async (t) => {
+  const p = await prepareLight(t);
+  const r = await launch(t, p, { expect: 'main.welcome' });
+  const { page, button } = r;
+  await r.app.evaluate(({ shell }) => {
+    const g = globalThis as unknown as { shown: string[] };
+    g.shown = [];
+    shell.showItemInFolder = (f) => {
+      g.shown.push(f);
+    };
+  });
+  await button('Move my sits').click();
+  await page.getByText('Your sits have moved.').waitFor();
+  await button('Carry on').click();
+  await page.waitForSelector('main.globe-page');
   await button('Settings').click();
-  await page.locator('dialog.settings').waitFor();
-  assert.equal(await page.locator('dialog summary').filter({ hasText: 'Advanced' }).count(), 0);
-  assert.equal(await page.getByText('Moving to a new Mac').count(), 0);
+  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
+  await page.getByRole('heading', { name: 'Moving to a new Mac', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Your old PetSits folder', exact: true }).waitFor();
+  const text = (await page.locator('dialog.settings').innerText()).replace(/\s+/g, ' ');
+  assert.match(
+    text,
+    /If you use Apple’s Migration Assistant, your stories and photos come across with everything else/,
+  );
+  assert.match(
+    text,
+    /The app doesn’t use it any more\. It is kept as it was on \d{4}-\d{2}-\d{2}, in case you need it\./,
+  );
   assert.equal(await button('Make a light folder').count(), 0);
   assert.equal(await button('Show the PetSits folder').count(), 0);
+  await button('Show it in Finder').click();
+  const shown = await r.app.evaluate(() => (globalThis as unknown as { shown: string[] }).shown);
+  assert.deepEqual(shown, [fs.realpathSync(p.family.root)]);
+});
+
+test('the Photos card speaks of the app, not a folder', async (t) => {
+  const r = await onStore(t, await prepare(t, { store: true }));
+  const { page, button } = r;
+  await button('Settings').click();
+  const card = page.locator('dialog.settings .setting', {
+    has: page.getByRole('heading', { name: 'Your Photos library' }),
+  });
+  await card.waitFor();
+  const said = (await card.locator('.hint').innerText()).replace(/\s+/g, ' ');
+  assert.match(
+    said,
+    /^The app keeps a small picture of every photo\. (The full photos come from the Photos app on this Mac|Connect to Photos to see them in full)\.$/,
+  );
+  assert.doesNotMatch(said, /folder/);
 });
 
 test('the book is made from the store', async (t) => {

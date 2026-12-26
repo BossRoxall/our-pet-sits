@@ -5,7 +5,7 @@ import { h, problem, reason } from '../core/dom.ts';
 import { ask, buttons, type Dialog, dialog } from '../core/overlay.ts';
 import { app } from '../core/state.ts';
 import { dates, longDay, plural } from '../core/words.ts';
-import { api, own, reload } from './owner.ts';
+import { api, inStore, own, reload } from './owner.ts';
 
 const btn = (text: string, run: () => unknown, kind = '') =>
   h('button', { type: 'button', class: `btn ${kind}`, onclick: () => run() }, text);
@@ -200,7 +200,7 @@ export async function connectDialog(then?: () => void, closed?: () => void) {
             ? s.none
               ? 'There is nothing else to look for.'
               : 'Everything has been found.'
-            : 'There is nothing to look for in this folder. Check for photos, beside the dates of an entry, finds ones to add.',
+            : `There is nothing to look for ${inStore() ? 'yet' : 'in this folder'}. Check for photos, beside the dates of an entry, finds ones to add.`,
         s.none > 0 &&
           h(
             'p',
@@ -624,11 +624,15 @@ export function photosSettings(shown: () => void) {
       .then((s) => {
         const connect = s.may && (s.light || s.all > 0);
         if (connect) row.append(btn(TITLE, () => connectDialog()));
-        hint.textContent = s.light
+        hint.textContent = inStore()
           ? connect
-            ? 'This folder has small pictures. The full photos come from the Photos app on this Mac.'
-            : 'This folder has small pictures only. The full photos are in the folder it was made from.'
-          : 'Shows the full photos from the Photos app on this Mac.';
+            ? 'The app keeps a small picture of every photo. The full photos come from the Photos app on this Mac.'
+            : 'The app keeps a small picture of every photo. Connect to Photos to see them in full.'
+          : s.light
+            ? connect
+              ? 'This folder has small pictures. The full photos come from the Photos app on this Mac.'
+              : 'This folder has small pictures only. The full photos are in the folder it was made from.'
+            : 'Shows the full photos from the Photos app on this Mac.';
         box.hidden = !connect && !s.light;
         if (!box.hidden) shown();
       })

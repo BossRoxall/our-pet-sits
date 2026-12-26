@@ -56,6 +56,13 @@ export class StoreBackend implements Backend {
     this.photos = { db: this.db, dir, thumb: opts.thumb, resolves: opts.resolves, trash: opts.trash };
     this.links = new StoreLinks({ db: this.db, dir, trash: opts.trash });
   }
+  /** Where the folder this store was moved from was, and the day, when it was made by a move. */
+  moved(): { from: string; on: string } | null {
+    const row = (key: string) => this.db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', [key])?.value;
+    const from = row('moved_from');
+    const on = row('moved_on');
+    return from && on ? { from, on } : null;
+  }
   private closed = false;
   close() {
     if (this.closed) return;
