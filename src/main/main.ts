@@ -100,6 +100,7 @@ async function load(): Promise<LoadResult> {
     const r = await L.readLibrary(where);
     library = r && r.library;
     backend = r && new FolderBackend(r.library);
+    fillSmalls();
     return r
       ? {
           ok: true,
@@ -360,6 +361,39 @@ async function stoppable<T>(work: (signal: AbortSignal, heard: (done: number, of
     throw e;
   }
 }
+let filling: { for: Backend; stop: AbortController } | null = null;
+let fillAgain = false;
+/**
+ * Keeps a small picture of each new link in the store, so it can be shown without Photos, and picks up what a quit
+ * cut short. Only for a store, never waited for, and one run at a time: asked again while running, it runs again
+ * after. A new backend stops the run for the old one.
+ */
+function fillSmalls() {
+  const b = backend;
+  if (filling && filling.for !== b) {
+    filling.stop.abort();
+    filling = null;
+    fillAgain = false;
+  }
+  if (b?.kind !== 'store' || !fromPhotos.photos) return;
+  if (filling) {
+    fillAgain = true;
+    return;
+  }
+  const run = { for: b, stop: new AbortController() };
+  filling = run;
+  fromPhotos
+    .fillSmalls(b.links, run.stop.signal)
+    .catch((e) => console.info('small pictures:', (e as Error).message))
+    .finally(() => {
+      if (filling !== run) return;
+      filling = null;
+      if (fillAgain) {
+        fillAgain = false;
+        fillSmalls();
+      }
+    });
+}
 const photosApp = () => {
   if (!fromPhotos.photos) throw new Error('This computer can’t show photos from Photos.');
   return fromPhotos.photos;
@@ -377,21 +411,26 @@ ipcMain.handle('photos-ask', () => photosState(true));
 ipcMain.handle('photos-settings', () =>
   shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Photos'),
 );
-ipcMain.handle('photos-match', (_e, only?: number) =>
-  stoppable((signal, heard) => connect.matchAll(data().links, photosApp(), { only, heard, signal })),
-);
-ipcMain.handle('photos-decide', (_e, folder: string, name: string, cloud: string | null) =>
-  connect.decide(data().links, folder, name, cloud),
-);
+ipcMain.handle('photos-match', async (_e, only?: number) => {
+  const r = await stoppable((signal, heard) => connect.matchAll(data().links, photosApp(), { only, heard, signal }));
+  if (r?.found) fillSmalls();
+  return r;
+});
+ipcMain.handle('photos-decide', async (_e, folder: string, name: string, cloud: string | null) => {
+  await connect.decide(data().links, folder, name, cloud);
+  if (cloud) fillSmalls();
+});
 ipcMain.handle('photos-undecide', (_e, folder: string, name: string) => connect.undecide(data().links, folder, name));
 ipcMain.handle('photos-ask-again', () => connect.askAgain(data().links));
 ipcMain.handle('photos-suggest', async (_e, want: Wanting) => {
   const { entries } = (await data().load())!;
   return connect.suggest(data().links, entries, photosApp(), want);
 });
-ipcMain.handle('photos-add', (_e, folder: string, some: Suggested[]) =>
-  connect.addFromPhotos(data().links, folder, some),
-);
+ipcMain.handle('photos-add', async (_e, folder: string, some: Suggested[]) => {
+  const added = await connect.addFromPhotos(data().links, folder, some);
+  fillSmalls();
+  return added;
+});
 ipcMain.handle('photos-stop', () => photosWork.abort());
 ipcMain.handle('light-plan', () => planLight(lib()));
 ipcMain.handle('light-make', async () => {

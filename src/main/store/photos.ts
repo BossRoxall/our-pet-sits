@@ -60,7 +60,7 @@ const listed = (dir: string) => {
  * Hands out photo ids that no row has and no file is named by, so a file left behind by a failure is never written
  * over by a new photo's.
  */
-function freshIds(s: Store) {
+export function freshIds(s: Pick<Store, 'db' | 'dir'>) {
   let top = s.db.get<{ n: number | null }>('SELECT MAX(id) AS n FROM photos')?.n ?? 0;
   for (const sub of [FILES, SMALL])
     for (const n of listed(path.join(s.dir, sub))) {

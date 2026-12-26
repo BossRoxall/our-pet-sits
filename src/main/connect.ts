@@ -205,14 +205,15 @@ export function localName(i: Pick<Item, 'taken' | 'name' | 'kind' | 'at'>) {
 }
 
 export async function addFromPhotos(book: LinkBook, folder: string, some: Suggested[]) {
-  const taken = new Set(await book.names(folder));
+  // Two names that differ only in how their letters are written are one name, as they are one file on the disk.
+  const taken = new Set([...(await book.names(folder))].map((n) => n.normalize('NFC')));
   const add = new Map<string, Linked>();
   for (const s of some) {
     if (path.basename(s.name) !== s.name || !L.mediaKind(s.name)) throw new Error('Unknown photo');
     const dot = s.name.lastIndexOf('.');
     let name = s.name;
-    for (let n = 2; taken.has(name); n++) name = `${s.name.slice(0, dot)} (${n})${s.name.slice(dot)}`;
-    taken.add(name);
+    for (let n = 2; taken.has(name.normalize('NFC')); n++) name = `${s.name.slice(0, dot)} (${n})${s.name.slice(dot)}`;
+    taken.add(name.normalize('NFC'));
     add.set(name, {
       cloud: s.cloud,
       ...(s.size && { size: s.size }),

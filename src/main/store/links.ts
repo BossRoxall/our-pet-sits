@@ -1,0 +1,201 @@
+// The store's Photos library links: which photos are kept in Photos and not here, what this Mac calls them, and
+// the small picture kept of each. It does on rows what links.ts does to "Photos library.json", by the same patch
+// rules, so connect.ts and FromPhotos work the same on either. Nothing here may import electron.
+//
+// A small picture belongs to the cloud id it was fetched for. When a photo's cloud id changes, its small picture
+// and this Mac's id for it are let go in the same commit, so a relinked photo never shows the old one.
+import type { LinkBook, Trash } from '../data/backend.ts';
+import * as L from '../library.ts';
+import type { Linked } from '../links.ts';
+import { oneAtATime } from '../safely.ts';
+import type { Db } from './db.ts';
+import { inside, putFile, trashFile } from './files.ts';
+import { SMALL } from './paths.ts';
+import { freshIds } from './photos.ts';
+import { type PhotoRow, photoRow } from './rows.ts';
+import { inTransaction } from './runner.ts';
+
+/** The store, and where a small picture it lets go of is sent. Without a Trash, the file is left unreferenced. */
+export interface LinkStore {
+  db: Db;
+  dir: string;
+  trash?: Trash;
+}
+
+interface LinkRow extends PhotoRow {
+  width: number | null;
+  height: number | null;
+  lat: number | null;
+  lng: number | null;
+  local: string | null;
+  local_for: string | null;
+}
+
+const MISSING = 'This entry’s folder could not be found.';
+const sitOf = (db: Db, key: string) => db.get<{ id: number }>('SELECT id FROM sits WHERE key = ?', [key]);
+const pair = (v: unknown): v is [number, number] =>
+  Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+/** A row's link, with only the fields it has, as linkedIn reads them from the file. */
+function linkOf(r: LinkRow): Linked {
+  return {
+    ...(r.cloud && { cloud: r.cloud }),
+    ...(r.width !== null && r.height !== null && { size: [r.width, r.height] as [number, number] }),
+    ...(r.lat !== null && r.lng !== null && { at: [r.lat, r.lng] as [number, number] }),
+    ...(r.is_out ? { out: true } : {}),
+    ...(r.is_none ? { none: true } : {}),
+  };
+}
+
+/**
+ * putLinksNow's rules: a field given a value sets it, a field given as undefined clears it, and one left out is
+ * kept. A name the entry hasn't got becomes a link with no file. All of it is one transaction.
+ */
+async function putNow(s: LinkStore, all: Map<string, Map<string, Linked>>) {
+  const { db } = s;
+  const work: { sit: number; name: string; row: LinkRow | undefined; link: Linked }[] = [];
+  for (const [folder, changes] of all) {
+    const sit = sitOf(db, folder);
+    if (!sit) throw new Error(MISSING);
+    for (const [name, change] of changes) {
+      const nfc = name.normalize('NFC');
+      const row = photoRow(db, folder, nfc) as LinkRow | undefined;
+      if (!row && !L.mediaKind(nfc)) throw new Error('Unknown photo');
+      work.push({ sit: sit.id, name: nfc, row, link: { ...(row?.linked ? linkOf(row) : {}), ...change } });
+    }
+  }
+  const letGo: string[] = [];
+  const next = freshIds(s);
+  inTransaction(db, () => {
+    for (const { sit, name, row, link } of work) {
+      const cloud = link.cloud || null;
+      const size = pair(link.size) ? link.size : null;
+      const at = pair(link.at) ? link.at : null;
+      const cols = [cloud, size?.[0] ?? null, size?.[1] ?? null, at?.[0] ?? null, at?.[1] ?? null];
+      const flags = [link.out === true ? 1 : 0, link.none === true ? 1 : 0];
+      if (!row) {
+        db.run(
+          `INSERT INTO photos(id, sit_id, name, kind, linked, cloud, width, height, lat, lng, is_out, is_none)
+             VALUES(?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+          [next(), sit, name, L.mediaKind(name)!, ...cols, ...flags],
+        );
+        continue;
+      }
+      const moved = row.cloud !== cloud;
+      // One that had no cloud id kept a small picture of its own file, which is still the photo.
+      const stale = moved && row.cloud !== null && row.small ? row.small : null;
+      if (stale) letGo.push(stale);
+      db.run(
+        `UPDATE photos SET linked = 1, cloud = ?, width = ?, height = ?, lat = ?, lng = ?, is_out = ?, is_none = ?,
+           local = CASE WHEN ? THEN NULL ELSE local END, local_for = CASE WHEN ? THEN NULL ELSE local_for END,
+           small = CASE WHEN ? THEN NULL ELSE small END
+         WHERE id = ?`,
+        [...cols, ...flags, moved ? 1 : 0, moved ? 1 : 0, stale ? 1 : 0, row.id],
+      );
+    }
+  });
+  // Nothing names them now. Each goes to the Trash; one that can't stays where it is, unreferenced.
+  if (s.trash)
+    for (const f of letGo)
+      try {
+        await trashFile(s.dir, f, s.trash);
+      } catch {}
+}
+
+/** Keeps a small picture of a photo, but only while it is still linked to the cloud id it was fetched for. */
+async function keepNow(s: LinkStore, folder: string, name: string, cloud: string, file: string) {
+  const r = photoRow(s.db, folder, name);
+  if (!r || !r.linked || r.cloud !== cloud || r.small) return;
+  const small = `${SMALL}/${r.id}.jpg`;
+  await putFile(s.dir, file, small);
+  inTransaction(
+    s.db,
+    () =>
+      void s.db.run('UPDATE photos SET small = ? WHERE id = ? AND cloud = ? AND small IS NULL', [small, r.id, cloud]),
+  );
+}
+
+/** This Mac's ids, each only for a row that still has the cloud id it was found for. */
+async function rememberNow(s: LinkStore, pairs: [cloud: string, local: string][]) {
+  inTransaction(s.db, () => {
+    for (const [cloud, local] of pairs)
+      s.db.run('UPDATE photos SET local = ?, local_for = cloud WHERE cloud = ?', [local, cloud]);
+  });
+}
+
+async function forgetNow(s: LinkStore, cloud: string) {
+  inTransaction(
+    s.db,
+    () =>
+      void s.db.run('UPDATE photos SET local = NULL, local_for = NULL WHERE cloud = ? OR local_for = ?', [
+        cloud,
+        cloud,
+      ]),
+  );
+}
+
+const putLinks = oneAtATime(putNow);
+const keepSmall = oneAtATime(keepNow);
+const rememberLocal = oneAtATime(rememberNow);
+const forgetLocal = oneAtATime(forgetNow);
+
+export class StoreLinks implements LinkBook {
+  private readonly s: LinkStore;
+  constructor(s: LinkStore) {
+    this.s = s;
+  }
+  /** Every entry's key, in the order the window lists them. */
+  async folders() {
+    return this.s.db.all<{ key: string }>('SELECT key FROM sits ORDER BY start_day, end_day, id').map((r) => r.key);
+  }
+  async links(folder: string) {
+    const rows = this.s.db.all<LinkRow>(
+      'SELECT p.* FROM photos p JOIN sits s ON s.id = p.sit_id WHERE s.key = ? AND p.linked = 1 ORDER BY p.id',
+      [folder],
+    );
+    return new Map(rows.map((r) => [r.name, linkOf(r)]));
+  }
+  async names(folder: string) {
+    const rows = this.s.db.all<{ name: string }>(
+      'SELECT p.name FROM photos p JOIN sits s ON s.id = p.sit_id WHERE s.key = ?',
+      [folder],
+    );
+    return new Set(rows.map((r) => r.name));
+  }
+  put(changes: Map<string, Map<string, Linked>>) {
+    return putLinks(this.s, changes);
+  }
+  async smallFile(folder: string, name: string) {
+    const small = photoRow(this.s.db, folder, name)?.small;
+    return small ? inside(this.s.dir, small) : null;
+  }
+  keepSmall(folder: string, name: string, cloud: string, file: string) {
+    return keepSmall(this.s, folder, name, cloud, file);
+  }
+  /**
+   * The photos shown from Photos that have no small picture kept: the work still to do. One with a file of its own,
+   * or taken out of its entry, is shown from that file or not at all.
+   */
+  async missingSmalls() {
+    return this.s.db.all<{ folder: string; name: string; cloud: string }>(
+      `SELECT s.key AS folder, p.name, p.cloud FROM photos p JOIN sits s ON s.id = p.sit_id
+       WHERE p.linked = 1 AND p.cloud IS NOT NULL AND p.small IS NULL AND p.is_out = 0
+         AND p.own IS NULL AND p.copy IS NULL
+       ORDER BY p.id`,
+    );
+  }
+  async localIds(folder: string) {
+    const rows = this.s.db.all<{ cloud: string; local: string }>(
+      `SELECT p.cloud, p.local FROM photos p JOIN sits s ON s.id = p.sit_id
+       WHERE s.key = ? AND p.local IS NOT NULL AND p.local_for = p.cloud`,
+      [folder],
+    );
+    return new Map(rows.map((r) => [r.cloud, r.local]));
+  }
+  rememberLocal(pairs: [cloud: string, local: string][]) {
+    return rememberLocal(this.s, pairs);
+  }
+  forgetLocal(cloud: string) {
+    return forgetLocal(this.s, cloud);
+  }
+}

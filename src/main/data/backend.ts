@@ -31,8 +31,10 @@ export interface LinkBook {
   put(changes: Map<string, Map<string, Linked>>): Promise<void>;
   /** A kept small picture, if any. */
   smallFile(folder: string, name: string): Promise<string | null>;
-  /** Queued. Store only. */
-  keepSmall?(folder: string, name: string, file: string): Promise<void>;
+  /** Queued. Store only. Keeps a small picture, only while the photo still has the cloud id it was fetched for. */
+  keepSmall?(folder: string, name: string, cloud: string, file: string): Promise<void>;
+  /** The photos shown from Photos that have no small picture kept yet. Store only. */
+  missingSmalls?(): Promise<{ folder: string; name: string; cloud: string }[]>;
   /** Cloud id to local id. Store only. */
   localIds?(folder: string): Promise<Map<string, string>>;
   /** Queued. Store only. */

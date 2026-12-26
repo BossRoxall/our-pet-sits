@@ -16,6 +16,11 @@ async function isHeic(file: string) {
   }
 }
 
+/** The size of a small picture that is kept. */
+const SMALL_EDGE = 560;
+/** How many small pictures fillSmalls fetches at once. */
+const AT_ONCE = 3;
+
 export class FromPhotos {
   readonly photos: Photos | null;
   private readonly cache: string;
@@ -47,48 +52,85 @@ export class FromPhotos {
     return this.troubles.get(`${folder}/${name}`) || null;
   }
 
+  /** This Mac's id for a photo's cloud id. `fresh` is that Photos was asked for it just now. */
   private async idOf(book: LinkBook, folder: string, name: string) {
     const links = await book.links(folder);
     const cloud = links.get(name)?.cloud;
     if (!cloud) return null;
-    if (!this.local.has(cloud) && book.localIds)
-      for (const [c, id] of await book.localIds(folder)) if (!this.local.has(c)) this.local.set(c, id);
+    if (!this.local.has(cloud)) await this.stored(book, folder);
+    let fresh = false;
     if (!this.local.has(cloud)) {
       // The whole entry at once: Apple says that asking is slow, however few it is for.
       const all = [...links.values()].flatMap((l) => (l.cloud && !this.local.has(l.cloud) ? [l.cloud] : []));
-      const { ids } = await this.photos!.here(all);
-      for (const [c, id] of Object.entries(ids)) this.local.set(c, id);
-      if (book.rememberLocal && Object.keys(ids).length) await book.rememberLocal(Object.entries(ids));
+      await this.ask(book, all);
+      fresh = true;
     }
     const id = this.local.get(cloud);
     if (!id) throw new PhotosError('gone');
-    return { id, cloud };
+    return { id, cloud, fresh };
+  }
+  /** The ids the book remembers for an entry, for any cloud id this doesn't know yet. */
+  private async stored(book: LinkBook, folder: string) {
+    if (book.localIds) for (const [c, id] of await book.localIds(folder)) if (!this.local.has(c)) this.local.set(c, id);
+  }
+  /** Asks Photos what this Mac calls some, and has the book remember them. */
+  private async ask(book: LinkBook, clouds: string[]) {
+    const { ids } = await this.photos!.here(clouds);
+    for (const [c, id] of Object.entries(ids)) this.local.set(c, id);
+    if (book.rememberLocal && Object.keys(ids).length) await book.rememberLocal(Object.entries(ids));
+  }
+  /**
+   * Does `use` with a photo's id. An id the book remembered may have stopped working, as after a restore: then it is
+   * forgotten, Photos is asked once more, and `use` is tried once again before giving up.
+   */
+  private async withId<T>(
+    book: LinkBook,
+    folder: string,
+    name: string,
+    use: (found: { id: string; cloud: string }) => Promise<T>,
+  ): Promise<T | null> {
+    const found = await this.idOf(book, folder, name);
+    if (!found) return null;
+    try {
+      return await use(found);
+    } catch (e) {
+      if (!(e instanceof PhotosError && e.why === 'gone') || found.fresh || !book.forgetLocal) throw e;
+      this.local.delete(found.cloud);
+      await book.forgetLocal(found.cloud);
+      await this.ask(book, [found.cloud]);
+      const id = this.local.get(found.cloud);
+      if (!id) throw e;
+      return use({ id, cloud: found.cloud });
+    }
   }
 
   /** The full photo as it looks in Photos, with any edits, from this app's cache or from there. */
   async original(book: LinkBook, folder: string, name: string): Promise<string> {
-    return this.get(folder, name, 'full', async () => {
-      const found = await this.idOf(book, folder, name);
-      if (!found) return null;
-      const out = this.place(found.cloud, 'edited', path.extname(name));
-      if (!(await L.exists(out)))
-        await this.fetch(out, async (to) => {
-          await this.photos!.original(found.id, to, true);
-          // A file that came as a JPG may be a HEIC in Photos, which the window can't show under that name.
-          if (/\.jpe?g$/i.test(name) && (await isHeic(to))) {
-            const heic = `${to}.heic`;
-            await fsp.rename(to, heic);
-            try {
-              await this.toJpeg(heic, to);
-            } finally {
-              await fsp.rm(heic, { force: true });
+    return this.get(folder, name, 'full', () =>
+      this.withId(book, folder, name, async (found) => {
+        const out = this.place(found.cloud, 'edited', path.extname(name));
+        if (!(await L.exists(out)))
+          await this.fetch(out, async (to) => {
+            await this.photos!.original(found.id, to, true);
+            // A file that came as a JPG may be a HEIC in Photos, which the window can't show under that name.
+            if (/\.jpe?g$/i.test(name) && (await isHeic(to))) {
+              const heic = `${to}.heic`;
+              await fsp.rename(to, heic);
+              try {
+                await this.toJpeg(heic, to);
+              } finally {
+                await fsp.rm(heic, { force: true });
+              }
             }
-          }
-        });
-      return out;
-    });
+          });
+        return out;
+      }),
+    );
   }
-  /** A small picture: the one in the folder, or else one from Photos. */
+  /**
+   * A small picture: the one kept in the folder or the store, or else one from Photos. One from Photos is given to
+   * the book to keep as well, without waiting for it, for the cloud id it was fetched for.
+   */
   async small(
     book: LinkBook,
     folder: string,
@@ -102,12 +144,45 @@ export class FromPhotos {
       return kept;
     }
     return this.get(folder, name, 'small', async () => {
-      const found = await this.idOf(book, folder, name);
-      if (!found) return null;
-      const out = this.place(found.cloud, `small-${edge}`, '.jpg');
-      if (!(await L.exists(out))) await this.fetch(out, (to) => this.photos!.small(found.id, edge, to, true));
-      return out;
+      const got = await this.smallOf(book, folder, name, edge);
+      if (got && book.keepSmall) book.keepSmall(folder, name, got.cloud, got.file).catch(() => {});
+      return got && got.file;
     });
+  }
+  private smallOf(book: LinkBook, folder: string, name: string, edge: number, signal?: AbortSignal) {
+    return this.withId(book, folder, name, async ({ id, cloud }) => {
+      const file = this.place(cloud, `small-${edge}`, '.jpg');
+      if (!(await L.exists(file))) await this.fetch(file, (to) => this.photos!.small(id, edge, to, true, signal));
+      return { file, cloud };
+    });
+  }
+
+  /**
+   * Fetches and keeps a small picture of every photo the book is missing one for, a few at a time, so that new
+   * links have one before they are ever shown. One that can't be had now is tried again next time.
+   */
+  async fillSmalls(book: LinkBook, signal?: AbortSignal, edge = SMALL_EDGE) {
+    if (!this.photos || !book.missingSmalls || !book.keepSmall) return;
+    const keep = book.keepSmall.bind(book);
+    const missing = await book.missingSmalls();
+    if (!missing.length) return;
+    // What this Mac calls them, asked all at once rather than one entry at a time. One that isn't on this Mac yet
+    // waits for the next run.
+    for (const folder of new Set(missing.map((m) => m.folder))) await this.stored(book, folder);
+    const unknown = [...new Set(missing.map((m) => m.cloud))].filter((c) => !this.local.has(c));
+    if (unknown.length) await this.ask(book, unknown);
+    const todo = missing.filter((m) => this.local.has(m.cloud));
+    let next = 0;
+    const worker = async () => {
+      while (next < todo.length && !signal?.aborted) {
+        const { folder, name } = todo[next++];
+        try {
+          const got = await this.smallOf(book, folder, name, edge, signal);
+          if (got) await keep(folder, name, got.cloud, got.file);
+        } catch {}
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(AT_ONCE, todo.length) }, worker));
   }
 
   /** A small picture of anything in the library, for choosing between likely ones. */
