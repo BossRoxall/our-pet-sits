@@ -38,6 +38,7 @@ const api: Api = {
     ipcRenderer.on('photos-progress', (_e, done: number, of: number) => fn(done, of));
   },
   moveStart: call('move-start'),
+  moveJoin: call('move-join'),
   moveLater: call('move-later'),
   movePlanAgain: call('move-plan-again'),
   moveSeen: call('move-seen'),

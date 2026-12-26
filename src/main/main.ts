@@ -417,6 +417,10 @@ async function moveAnswer(from: { root: string; plan: Promise<MovePlan | Shown> 
  * the folder in charge; from it, the app uses the store and never the folder again, and anything that then fails is
  * the store's problem page with Try again.
  */
+/** The move that runs, if one does; it never starts one. */
+function moveJoin(): Promise<MoveResult | null> {
+  return Promise.resolve(moving);
+}
 function moveStart(): Promise<MoveResult> {
   if (moving) return moving;
   if (using === 'store')
@@ -486,6 +490,7 @@ function moveStart(): Promise<MoveResult> {
   return run;
 }
 ipcMain.handle('move-start', moveStart);
+ipcMain.handle('move-join', moveJoin);
 ipcMain.handle('move-later', () => {
   notWhileMoving();
   // Only a launch that was offered the move, and never once there is a store to use.

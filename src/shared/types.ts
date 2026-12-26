@@ -346,6 +346,8 @@ export interface Api {
    * again while it runs, this is the same move.
    */
   moveStart(): Promise<MoveResult>;
+  /** The move that runs, to wait for its end, or null if none does. It never starts one. */
+  moveJoin(): Promise<MoveResult | null>;
   /** Not now: the folder is used for this launch, and the move is offered again next time. */
   moveLater(): Promise<LoadResult>;
   /** Looks at the folder again, for a new plan. */

@@ -156,15 +156,7 @@ test('a folder that changes during the move stops it, and nothing has changed', 
   await r.held;
   fs.writeFileSync(path.join(p.family.timeline, F1, 'Our story.txt'), 'Changed while it moved.\r\n');
   await page.getByText('The move didn’t finish, so nothing has changed.').waitFor();
-  assert.equal(
-    await page
-      .locator('main.welcome p')
-      .nth(1)
-      .innerText()
-      .then((x) => x.length > 0),
-    true,
-    'a reason',
-  );
+  await page.getByText('The PetSits folder changed during the move, so the app didn’t switch.').waitFor();
   assert.equal(await r.button('Try again').count(), 1);
   assert.equal(await r.button('Not now').count(), 1);
   assert.equal(fs.existsSync(p.store), false, 'no store');

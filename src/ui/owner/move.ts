@@ -72,10 +72,18 @@ function focused<T extends HTMLElement>(page: T): T {
 }
 
 /** Shows how a move ended, once it has, unless the page has moved on. */
-function follow(running: Promise<MoveResult>, page: HTMLElement) {
-  running.catch(failed).then((result) => {
-    if (page.isConnected) app.root.replaceChildren(finished(result));
-  });
+function follow(running: Promise<MoveResult | null>, page: HTMLElement) {
+  running
+    .catch(failed)
+    .then((result) => {
+      if (!page.isConnected) return;
+      // No move runs any more: the look at the folder says how it ended.
+      if (!result) return void api.load().then(accept);
+      app.root.replaceChildren(finished(result));
+    })
+    .catch((e) => {
+      if (page.isConnected) app.root.replaceChildren(finished(failed(e)));
+    });
 }
 
 /** The move is running: no buttons, only how far it has come. */
@@ -126,7 +134,7 @@ export function movePage(r: Move): HTMLElement {
   if (r.moving) {
     const page = moving(r.moving);
     // Main answers with the move that is running.
-    follow(api.moveStart(), page);
+    follow(api.moveJoin(), page);
     return page;
   }
   const { plan } = r;
