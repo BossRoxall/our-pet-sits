@@ -1,5 +1,5 @@
-// The store side of the Backend. load(), saving entries, statuses and deletions, and adding, sharing and removing
-// photos so far; the other methods come with the tasks that write the store.
+// The store side of the Backend. load(), saving entries, statuses and deletions, adding, sharing and removing
+// photos, and their captions, tags and pets so far; the links come with the tasks that write them.
 // Nothing here may import electron.
 import type { Status } from '../../shared/status.ts';
 import type {
@@ -16,6 +16,7 @@ import type {
 import type { Backend, LinkBook, Loaded, Trash } from '../data/backend.ts';
 import type { Linked } from '../links.ts';
 import type { Db } from './db.ts';
+import * as Details from './details.ts';
 import * as E from './entries.ts';
 import { clearIncoming } from './files.ts';
 import { openStore } from './paths.ts';
@@ -99,17 +100,17 @@ export class StoreBackend implements Backend {
   setSelected(folder: string, name: string, on: boolean, fetch?: () => Promise<string>): Promise<void> {
     return P.setSelected(this.photos, folder, name, on, fetch);
   }
-  async changePhotos(_folder: string, _names: string[], _change: PhotoChange): Promise<DetailsResult> {
-    throw notYet();
+  changePhotos(folder: string, names: string[], change: PhotoChange): Promise<DetailsResult> {
+    return Details.changePhotos(this.db, folder, names, change);
   }
-  async changeTag(_tag: string, _to: string | null): Promise<number> {
-    throw notYet();
+  changeTag(tag: string, to: string | null): Promise<number> {
+    return Details.changeTag(this.db, tag, to);
   }
-  async samePets(_ids: string[], _same: boolean): Promise<void> {
-    throw notYet();
+  samePets(ids: string[], same: boolean): Promise<void> {
+    return Details.samePets(this.db, ids, same);
   }
-  async splitPet(_id: string, _entry: string): Promise<void> {
-    throw notYet();
+  splitPet(id: string, entry: string): Promise<void> {
+    return Details.splitPet(this.db, id, entry);
   }
   photoSizes(folder: string): Promise<Record<string, { w: number; h: number }>> {
     return P.photoSizes(this.photos, folder);

@@ -53,12 +53,96 @@ async function write(library: Library, files: D.Opened[]) {
 }
 
 const all = async (library: Library) => (await L.readLibrary(library.root))!;
-const makeId = (taken: Set<string>) => {
+/** A new pet record's id. Both the folder and the store use it. */
+export const makeId = (taken: Set<string>) => {
   for (;;) {
     const id = `pet-${crypto.randomBytes(4).toString('hex')}`;
     if (!taken.has(id)) return id;
   }
 };
+
+/**
+ * How a change to photos reads at one sit, once any new pets in it have records (`ids`). The window sends pets by
+ * the ids it was shown, and each is taken to the record that stands for it now. Both the folder and the store use it.
+ */
+export function readChange(
+  asked: PhotoChange,
+  root: (id: string) => string,
+  ids: Record<string, string>,
+  links: Link[],
+) {
+  const real = (list?: string[]) => (list || []).map((id) => root(ids[id] || id));
+  // A pet that was at this sit is written with its own id from here, so that if two pets turn
+  // out not to be one after all, each keeps its photos.
+  const own = (id: string) => links.find((l) => root(l.id) === id)?.id || id;
+  const every = (list: string[] | undefined, out: string[]) => (list || []).filter((id) => out.includes(root(id)));
+  const cards = real(asked.addCard);
+  return {
+    /** The pets this photo is the card for now. */
+    cards,
+    /** The caption there now, if someone changed it since this change was begun. */
+    clash(d: PhotoDetails): string | null {
+      if (asked.caption === undefined || asked.captionWas === undefined) return null;
+      const there = d.caption || '';
+      return there !== asked.captionWas && there !== asked.caption ? there : null;
+    },
+    /** What the change makes of one photo's details. */
+    apply: (d: PhotoDetails) =>
+      change(d, {
+        ...asked,
+        addPets: real(asked.addPets)
+          .filter((id) => !d.pets?.some((p) => root(p) === id))
+          .map(own),
+        removePets: every(d.pets, real(asked.removePets)),
+        addCard: real(asked.addCard).filter((id) => !d.cardFor?.some((p) => root(p) === id)),
+        removeCard: every(d.cardFor, real(asked.removeCard)),
+      }),
+    /** Whether another photo was the card for one of these pets. A pet has one card photo. */
+    wasCard: (cardFor?: string[]) => every(cardFor, cards).length > 0,
+    /** What that other photo keeps. */
+    letGo: (d: PhotoDetails) => change(d, { removeCard: every(d.cardFor, cards) }),
+    /** One photo's details as the window is sent them: each pet by the record that stands for it. */
+    shown(d: PhotoDetails): PhotoDetails {
+      const roots = (list: string[]) => [...new Set(list.map(root))];
+      return { ...d, ...(d.pets && { pets: roots(d.pets) }), ...(d.cardFor && { cardFor: roots(d.cardFor) }) };
+    },
+  };
+}
+
+/** The name a tag is changed to: `to` made tidy, in the spelling of a tag it joins. Null takes it off. */
+export function tagTo(known: string[], tag: string, to: string | null): string | null {
+  const next = to === null ? null : cleanTag(to);
+  if (next === '') throw new Error('Type a name for the tag.');
+  return next && tagKey(next) !== tagKey(tag) ? known.find((t) => tagKey(t) === tagKey(next)) || next : next;
+}
+
+/** Says that the pets with these record ids, each the one that stands for others, are one pet or are not. */
+export function joinRecords(records: PetRecord[], ids: string[], yes: boolean) {
+  const of = (id: string) => records.find((r) => r.id === id)!;
+  for (const id of ids) {
+    const r = of(id);
+    const others = ids.filter((x) => x !== id);
+    if (yes) {
+      r.notSameAs = r.notSameAs?.filter((x) => !others.includes(x));
+      if (!r.notSameAs?.length) delete r.notSameAs;
+      if (id !== ids[0]) r.sameAs = ids[0];
+    } else r.notSameAs = [...new Set([...(r.notSameAs || []), ...others])];
+  }
+}
+
+/** The pet `id` at the sit whose link to it is `linked` is a different one from the rest after all. */
+export function splitRecords(records: PetRecord[], root: (id: string) => string, id: string, linked?: string) {
+  const members = records.filter((r) => root(r.id) === id);
+  const mine = members.find((r) => r.id === linked);
+  const rest = members.filter((r) => r !== mine);
+  if (!mine || !rest.length) throw new Error('This is the only sit this pet was at.');
+  const head = rest.find((r) => r.id === id) || rest[0];
+  delete mine.sameAs;
+  delete head.sameAs;
+  for (const r of rest) if (r !== head) r.sameAs = head.id;
+  mine.notSameAs = [...new Set([...(mine.notSameAs || []), head.id])];
+  head.notSameAs = [...new Set([...(head.notSameAs || []), mine.id])];
+}
 
 /** A piece of work on several files at once, all of them read before any is written. */
 async function work(library: Library) {
@@ -134,11 +218,7 @@ async function changeOne(
   const photos = D.photosIn(o);
   const at = await D.match(o, media, fileOf);
 
-  const real = (list?: string[]) => (list || []).map((id) => w.root(w.ids[id] || id));
-  // A pet that was at this sit is written with its own id from here, so that if two pets turn
-  // out not to be one after all, each keeps its photos.
-  const own = (id: string) => D.linksIn(o).find((l) => w.root(l.id) === id)?.id || id;
-  const every = (list: string[] | undefined, out: string[]) => (list || []).filter((id) => out.includes(w.root(id)));
+  const c = readChange(asked, w.root, w.ids, D.linksIn(o));
 
   const now = new Map<string, PhotoDetails>();
   for (const name of names) {
@@ -146,22 +226,9 @@ async function changeOne(
     if (!m) throw new Error('That photo isn’t in the folder any more.');
     const key = at.get(name);
     const d = readDetails(key ? photos[key] : {});
-    if (asked.caption !== undefined && asked.captionWas !== undefined) {
-      const there = d.caption || '';
-      if (there !== asked.captionWas && there !== asked.caption) return { conflict: { name, caption: there } };
-    }
-    now.set(
-      name,
-      change(d, {
-        ...asked,
-        addPets: real(asked.addPets)
-          .filter((id) => !d.pets?.some((p) => w.root(p) === id))
-          .map(own),
-        removePets: every(d.pets, real(asked.removePets)),
-        addCard: real(asked.addCard).filter((id) => !d.cardFor?.some((p) => w.root(p) === id)),
-        removeCard: every(d.cardFor, real(asked.removeCard)),
-      }),
-    );
+    const there = c.clash(d);
+    if (there !== null) return { conflict: { name, caption: there } };
+    now.set(name, c.apply(d));
   }
   const put = async (into: D.Opened, name: string, key: string | undefined, d: PhotoDetails, m: MediaItem) => {
     const records = D.photosIn(into);
@@ -177,32 +244,20 @@ async function changeOne(
   for (const [name, d] of now) await put(o, name, at.get(name), d, media.find((m) => m.name === name)!);
 
   // A pet has one card photo, so choosing one lets go of the one before.
-  const cards = real(asked.addCard);
-  if (cards.length)
+  if (c.cards.length)
     for (const e of entries)
       for (const m of e.media) {
-        const old = m.cardFor?.filter((id) => cards.includes(w.root(id)));
-        if (!old?.length || !e.folder || (e.folder === folder && names.includes(m.name))) continue;
+        if (!c.wasCard(m.cardFor) || !e.folder || (e.folder === folder && names.includes(m.name))) continue;
         const other = await w.file(e.folder);
         const key = (await D.match(other, e.media, (x) => path.join(library.timeline, e.folder!, x.from, x.name))).get(
           m.name,
         );
         if (!key) continue;
-        const d = readDetails(D.photosIn(other)[key]);
-        writeDetails(D.photosIn(other)[key], change(d, { removeCard: every(d.cardFor, cards) }));
+        writeDetails(D.photosIn(other)[key], c.letGo(readDetails(D.photosIn(other)[key])));
       }
   await w.save();
   return {
-    photos: Object.fromEntries(
-      [...now.keys()].map((name) => {
-        const d = readDetails(D.photosIn(o)[name]);
-        const roots = (list?: string[]) => (list ? { list: [...new Set(list.map(w.root))] } : {}).list;
-        return [
-          name,
-          { ...d, ...(d.pets && { pets: roots(d.pets) }), ...(d.cardFor && { cardFor: roots(d.cardFor) }) },
-        ];
-      }),
-    ),
+    photos: Object.fromEntries([...now.keys()].map((name) => [name, c.shown(readDetails(D.photosIn(o)[name]))])),
     ids: w.ids,
     pets: w.records,
   };
@@ -210,11 +265,12 @@ async function changeOne(
 
 async function changeTagEverywhere(library: Library, tag: string, to: string | null) {
   const { entries } = await all(library);
-  const next = to === null ? null : cleanTag(to);
-  if (next === '') throw new Error('Type a name for the tag.');
   // Joining an existing tag takes on its spelling.
-  const known = entries.flatMap((e) => e.media.flatMap((m) => m.tags || []));
-  const name = next && tagKey(next) !== tagKey(tag) ? known.find((t) => tagKey(t) === tagKey(next)) || next : next;
+  const name = tagTo(
+    entries.flatMap((e) => e.media.flatMap((m) => m.tags || [])),
+    tag,
+    to,
+  );
   const files: D.Opened[] = [];
   let count = 0;
   for (const e of entries) {
@@ -237,16 +293,7 @@ async function same(library: Library, wanted: string[], yes: boolean) {
   const { entries } = await all(library);
   const ids = [...new Set((await w.know([...new Set(wanted)], entries)).map(w.root))];
   if (ids.length < 2) return;
-  const of = (id: string) => w.records.find((r) => r.id === id)!;
-  for (const id of ids) {
-    const r = of(id);
-    const others = ids.filter((x) => x !== id);
-    if (yes) {
-      r.notSameAs = r.notSameAs?.filter((x) => !others.includes(x));
-      if (!r.notSameAs?.length) delete r.notSameAs;
-      if (id !== ids[0]) r.sameAs = ids[0];
-    } else r.notSameAs = [...new Set([...(r.notSameAs || []), ...others])];
-  }
+  joinRecords(w.records, ids, yes);
   await w.save();
 }
 
@@ -256,16 +303,7 @@ async function split(library: Library, id: string, entry: string) {
   const e = entries.find((x) => x.id === entry);
   if (!e?.folder) throw new Error('That sit isn’t in the list any more.');
   const link = D.linksIn(await w.file(e.folder)).find((l) => w.root(l.id) === id);
-  const members = w.records.filter((r) => w.root(r.id) === id);
-  const mine = members.find((r) => r.id === link?.id);
-  const rest = members.filter((r) => r !== mine);
-  if (!mine || !rest.length) throw new Error('This is the only sit this pet was at.');
-  const head = rest.find((r) => r.id === id) || rest[0];
-  delete mine.sameAs;
-  delete head.sameAs;
-  for (const r of rest) if (r !== head) r.sameAs = head.id;
-  mine.notSameAs = [...new Set([...(mine.notSameAs || []), head.id])];
-  head.notSameAs = [...new Set([...(head.notSameAs || []), mine.id])];
+  splitRecords(w.records, w.root, id, link?.id);
   await w.save();
 }
 

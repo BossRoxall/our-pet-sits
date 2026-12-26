@@ -101,7 +101,7 @@ async function letGo(dir: string, files: (string | null)[]) {
 }
 
 /** What the window is shown of an entry's photos, as read.ts gives it, with Live Photos joined. */
-function shownOf(db: Db, sit: number): MediaItem[] {
+export function shownOf(db: Db, sit: number): MediaItem[] {
   const rows = db
     .all<PhotoRow>('SELECT * FROM photos WHERE sit_id = ?', [sit])
     .filter((r) => !(r.is_out && !r.own && !r.copy))
