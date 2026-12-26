@@ -52,6 +52,30 @@ export type Noticed = {
   what: string;
 };
 
+/** What the move page shows before the move: what will move, the room it needs, and anything that stops it. */
+export interface MovePlan {
+  sits: number;
+  stories: number;
+  photos: number;
+  /** Photos shared on the web site: each has its shared copy. */
+  shared: number;
+  /** Photos with a full file here and no cloud id, which come across as "in this app only". */
+  onlyHere: number;
+  /** Files that aren't pictures, kept as they are. */
+  kept: number;
+  /** Bytes of free space the move needs. */
+  need: number;
+  /** Bytes free where the store goes. */
+  free: number;
+  /** An estimate, at least 1. */
+  minutes: number;
+  /** Why the move can't start, for people. Empty means it can. */
+  blocked: string[];
+  noticed: Noticed[];
+}
+export type MoveProgress = { step: 'looking' | 'copying' | 'checking'; done: number; of: number };
+export type MoveResult = { ok: true } | { ok: false; why: string; handedOff: boolean };
+
 export interface LightDone {
   photos: number;
   selected: number;

@@ -64,6 +64,17 @@ const after = (step: Step) => {
   failing = undefined;
   throw new Error(`stopped after the ${step}`);
 };
+let failAt: { n: number; code: string } | undefined;
+/** For tests: the nth copy from now throws an error with that `code`, as a full disk would. Without one, none does. */
+export function failPut(n?: number, code?: string) {
+  failAt = n && code ? { n, code } : undefined;
+}
+const copying = () => {
+  if (!failAt || --failAt.n > 0) return;
+  const { code } = failAt;
+  failAt = undefined;
+  throw Object.assign(new Error(`${code}: the copy failed`), { code });
+};
 
 /**
  * Makes a folder and any above it that are missing. Each new one is flushed in the folder that names it, so a file
@@ -89,6 +100,7 @@ export async function putFile(dir: string, from: string, as: string): Promise<vo
   await makeDir(path.dirname(to));
   const making = path.join(incoming, `${process.pid}-${Date.now()}-${++count}${path.extname(to)}`);
   try {
+    copying();
     await fsp.copyFile(from, making, fs.constants.COPYFILE_FICLONE);
     after('copy');
     const [a, b] = await Promise.all([fsp.stat(from), fsp.stat(making)]);

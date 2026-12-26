@@ -1,6 +1,8 @@
 // The store side of the Backend. load(), saving entries, statuses and deletions, adding, sharing and removing
 // photos, their captions, tags and pets, and their Photos library links (links.ts).
 // Nothing here may import electron.
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Status } from '../../shared/status.ts';
 import type {
   Comparison,
@@ -19,7 +21,7 @@ import * as Details from './details.ts';
 import * as E from './entries.ts';
 import { clearIncoming } from './files.ts';
 import { StoreLinks } from './links.ts';
-import { openStore } from './paths.ts';
+import { MOVING, openStore } from './paths.ts';
 import * as P from './photos.ts';
 import { readStore } from './read.ts';
 
@@ -48,6 +50,9 @@ export class StoreBackend implements Backend {
     this.thumb = opts.thumb;
     this.db = openStore(dir);
     clearIncoming(dir);
+    // The move's marker comes in with the handoff and goes just after it. One left by a stop between the two means
+    // nothing now: this is the store.
+    fs.rmSync(path.join(dir, MOVING), { force: true });
     this.photos = { db: this.db, dir, thumb: opts.thumb, resolves: opts.resolves, trash: opts.trash };
     this.links = new StoreLinks({ db: this.db, dir, trash: opts.trash });
   }

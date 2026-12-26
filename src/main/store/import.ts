@@ -420,10 +420,16 @@ async function photosOf(dir: string, next: () => number, notes: Notes) {
   };
 }
 
+/** A name in All images or Selected images that the folder reader takes for a photo's file. */
+const pictureName = (rel: string) => {
+  const parts = rel.split('/');
+  return parts.length > 1 && (parts.at(-2) === L.ALL || parts.at(-2) === L.SELECTED) && !!L.mediaKind(parts.at(-1)!);
+};
+
 /**
  * Every file under the root that the import reads or keeps, in name order: all but dotfiles and the app's own
  * Backups and Trash. A folder that can't be listed goes to `failed`; a link to no file, or anything else that isn't
- * a file, to `odd`.
+ * a file, to `odd`. So does a folder with a photo's name in All images or Selected images, which isn't looked in.
  */
 async function filesUnder(
   root: string,
@@ -443,7 +449,7 @@ async function filesUnder(
       if (d.name.startsWith('.') || (!rel && LEFT.has(d.name) && d.isDirectory())) continue;
       const file = path.join(dir, d.name);
       const at = rel ? `${rel}/${d.name}` : d.name;
-      if (d.isDirectory()) await visit(file, at);
+      if (d.isDirectory() && !pictureName(at)) await visit(file, at);
       else if (
         d.isFile() ||
         (d.isSymbolicLink() &&
@@ -462,16 +468,24 @@ async function filesUnder(
 
 /**
  * Reads every file the import reads or keeps from start to end, and says which can't be read: all of them, not
- * only the first. Each file's size, time and inode go in the manifest before it is read, so a plan made after this
- * is bound to it. `failRead` is for tests: an error it gives stops the read of that file at `at` bytes.
+ * only the first. A photo's name in All images or Selected images that isn't a file (a link to nothing, a folder)
+ * can't be read either, as the copy would stop on it. Each file's size, time and inode go in the manifest before it
+ * is read, so a plan made after this is bound to it. `heard` is waited for. `failRead` is for tests: an error it
+ * gives stops the read of that file at `at` bytes.
  */
 export async function inventory(
   root: string,
-  heard?: (done: number, of: number) => void,
+  heard?: (done: number, of: number) => unknown,
   seams: { failRead?: (file: string, at: number) => Error | null } = {},
 ): Promise<{ files: Manifest; unreadable: { file: string; why: string }[] }> {
   const bad: { file: string; why: string }[] = [];
-  const found = await filesUnder(root, (file, e) => bad.push({ file, why: e.message }));
+  const found = await filesUnder(
+    root,
+    (file, e) => bad.push({ file, why: e.message }),
+    (rel) => {
+      if (pictureName(rel)) bad.push({ file: rel, why: 'it has the name of a photo, but it isn’t a file' });
+    },
+  );
   const files: Manifest = [];
   const buf = Buffer.alloc(CHUNK);
   for (const [i, { file, rel }] of found.entries()) {
@@ -493,9 +507,36 @@ export async function inventory(
     } catch (e) {
       bad.push({ file: rel, why: (e as Error).message });
     }
-    heard?.(i + 1, found.length);
+    await heard?.(i + 1, found.length);
   }
   return { files, unreadable: bad };
+}
+
+/**
+ * The manifest of the folder as it is now, without reading any file: what the move compares with the one made
+ * when it was planned. It lists what `inventory` lists. What `inventory` would call unreadable (a folder that can't
+ * be listed, a photo's name that isn't a file) is given as a path of its own, so it never matches; anything else
+ * that isn't a file isn't moved, and isn't listed.
+ */
+export async function listFolder(root: string): Promise<Manifest> {
+  const files: Manifest = [];
+  const never = (rel: string) => ({ path: rel, size: -1, mtimeMs: -1, ino: -1 });
+  const found = await filesUnder(
+    root,
+    (rel) => void files.push(never(`${rel}/`)),
+    (rel) => {
+      if (pictureName(rel)) files.push(never(rel));
+    },
+  );
+  for (const { file, rel } of found) {
+    try {
+      const st = await fsp.stat(file);
+      files.push({ path: rel, size: st.size, mtimeMs: st.mtimeMs, ino: st.ino });
+    } catch {
+      files.push(never(rel));
+    }
+  }
+  return files;
 }
 
 const sitColumns = (s: SitPlan): SitColumns => {
@@ -787,8 +828,8 @@ const stopped = () => new DOMException('The import was stopped.', 'AbortError');
 /**
  * Fills a new store in `dir` from the PetSits folder at `root`. Refuses a `dir` that already has a store, even an
  * unfinished one. `ready` marks it as the one to use, once everything is in. `plan` is one `readFolder` made
- * already. `heard` hears of each file copied, and `signal` stops the import between two copies with an AbortError.
- * `afterRows` is for tests: it runs between the rows and the mark.
+ * already. `heard` hears of each file copied, and is waited for. `signal` stops the import between two copies with an
+ * AbortError. `afterRows` is for tests: it runs between the rows and the mark.
  */
 export async function importFolder(
   root: string,
@@ -796,7 +837,7 @@ export async function importFolder(
   opts: {
     ready?: boolean;
     afterRows?: () => void;
-    heard?: (done: number, of: number) => void;
+    heard?: (done: number, of: number) => unknown;
     signal?: AbortSignal;
     plan?: FolderPlan;
   } = {},
@@ -810,7 +851,7 @@ export async function importFolder(
     for (const [i, [from, as]] of files.entries()) {
       if (opts.signal?.aborted) throw stopped();
       await putFile(dir, from, as);
-      opts.heard?.(i + 1, files.length);
+      await opts.heard?.(i + 1, files.length);
     }
     if (opts.signal?.aborted) throw stopped();
     inTransaction(db, () => writeRows(db, plan));

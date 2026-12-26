@@ -14,12 +14,14 @@ export const DB = 'pets.db';
 export const FILES = 'files';
 export const SMALL = 'small';
 export const INCOMING = '.incoming';
+/** The marker that makes a folder beside the store one of the move's staging folders. */
+export const MOVING = '.moving';
 
 /** `PETSITS_STORE` when it is set, read each time as `PETSITS_DIR` is; else the store folder in userData. */
 export const storeDir = (userData: string) => process.env.PETSITS_STORE || path.join(userData, 'store');
 
 /** Where a path really is: links followed as far as the part of it that exists. */
-function realOf(p: string): string {
+export function realOf(p: string): string {
   let at = path.resolve(p);
   const rest: string[] = [];
   for (;;) {
