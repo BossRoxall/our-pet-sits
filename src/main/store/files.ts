@@ -8,7 +8,7 @@ import type { Trash } from '../data/backend.ts';
 import { INCOMING } from './paths.ts';
 
 /** A path inside the store, refusing anything that would leave it. */
-function inside(dir: string, rel: string): string {
+export function inside(dir: string, rel: string): string {
   const to = path.resolve(dir, rel);
   const from = path.relative(path.resolve(dir), to);
   if (!from || from.startsWith('..') || path.isAbsolute(from) || from.split(path.sep)[0] === INCOMING)
@@ -16,12 +16,32 @@ function inside(dir: string, rel: string): string {
   return to;
 }
 
-async function flush(file: string, flags = 'r') {
+/** Flushes a file, or a folder's list of names, to the disk. */
+export async function flush(file: string, flags = 'r') {
   const h = await fsp.open(file, flags);
   try {
     await h.sync();
   } finally {
     await h.close();
+  }
+}
+
+/** Whether two files hold the same bytes. */
+export async function sameBytes(a: string, b: string): Promise<boolean> {
+  const [x, y] = await Promise.all([fsp.stat(a), fsp.stat(b)]);
+  if (x.size !== y.size) return false;
+  const [ha, hb] = await Promise.all([fsp.open(a), fsp.open(b)]);
+  try {
+    const size = 1024 * 1024;
+    const [ba, bb] = [Buffer.alloc(size), Buffer.alloc(size)];
+    for (let at = 0; at < x.size; at += size) {
+      const [ra, rb] = await Promise.all([ha.read(ba, 0, size, at), hb.read(bb, 0, size, at)]);
+      if (ra.bytesRead !== rb.bytesRead || !ba.subarray(0, ra.bytesRead).equals(bb.subarray(0, rb.bytesRead)))
+        return false;
+    }
+    return true;
+  } finally {
+    await Promise.all([ha.close(), hb.close()]);
   }
 }
 

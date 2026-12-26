@@ -269,16 +269,24 @@ async function split(library: Library, id: string, entry: string) {
   await w.save();
 }
 
+/**
+ * What each pet link of a sit becomes once its Pets column says `raw`: the same id, with the kind and name the
+ * pet has there now. Both the folder and the store use it.
+ */
+export function linkNow<T extends Link>(links: Link[], raw: string, entry: string): (l: T) => T {
+  const here = identify(raw, links, entry);
+  return (l) => {
+    const h = here.find((x) => x.id === l.id);
+    return h ? { ...l, type: h.type, name: h.name } : l;
+  };
+}
+
 /** After the pets of a sit were edited: the links say what the list says now. */
 async function relinkOne(library: Library, folder: string, raw: string) {
   const o = await detailsOf(library, folder);
   const links = D.linksIn(o);
   if (!links.length) return;
-  const here = identify(raw, links, folder);
-  o.data.pets = (o.data.pets as Link[]).map((l) => {
-    const h = here.find((x) => x.id === l.id);
-    return h ? { ...l, type: h.type, name: h.name } : l;
-  });
+  o.data.pets = (o.data.pets as Link[]).map(linkNow(links, raw, folder));
   await write(library, [o]);
 }
 

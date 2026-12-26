@@ -14,7 +14,7 @@ import * as D from '../details.ts';
 import * as L from '../library.ts';
 import { LINKS, type Linked, linkedIn, PHOTOS, smallOf } from '../links.ts';
 import type { Db } from './db.ts';
-import { clearIncoming, putFile } from './files.ts';
+import { clearIncoming, putFile, sameBytes } from './files.ts';
 import { FILES, openStore, SMALL, storeState } from './paths.ts';
 import { inTransaction } from './runner.ts';
 
@@ -116,25 +116,6 @@ function checkPets(file: string, o: D.Opened): PetRecord[] {
     if (r.sameAs !== undefined && !ids.has(r.sameAs))
       throw unreadable(file, `the pet ${r.id} is the same as ${r.sameAs}, which isn’t in it`);
   return records;
-}
-
-/** Whether two files hold the same bytes. */
-async function sameBytes(a: string, b: string): Promise<boolean> {
-  const [x, y] = await Promise.all([fsp.stat(a), fsp.stat(b)]);
-  if (x.size !== y.size) return false;
-  const [ha, hb] = await Promise.all([fsp.open(a), fsp.open(b)]);
-  try {
-    const size = 1024 * 1024;
-    const [ba, bb] = [Buffer.alloc(size), Buffer.alloc(size)];
-    for (let at = 0; at < x.size; at += size) {
-      const [ra, rb] = await Promise.all([ha.read(ba, 0, size, at), hb.read(bb, 0, size, at)]);
-      if (ra.bytesRead !== rb.bytesRead || !ba.subarray(0, ra.bytesRead).equals(bb.subarray(0, rb.bytesRead)))
-        return false;
-    }
-    return true;
-  } finally {
-    await Promise.all([ha.close(), hb.close()]);
-  }
 }
 
 const exists = (p: string) =>

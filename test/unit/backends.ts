@@ -25,14 +25,20 @@ export function both(
     await fn(t, new FolderBackend(f.library), f);
   });
   test(`${name} (store)`, async (t) => {
-    const f = makeFamily(t);
-    await opts.family?.(f);
-    const dir = path.join(tempDir(t, 'pets-store-'), 'store');
-    await importFolder(f.root, dir, { ready: true });
-    const b = new StoreBackend(dir, { thumb: async () => null });
-    stopAtEnd(t, () => b.close());
+    const { b, f } = await inStore(t, opts.family);
     await fn(t, b, f);
   });
+}
+
+/** A store filled from a new family's folder, shaped first by `family`. For tests of the store alone. */
+export async function inStore(t: TestContext, family?: (f: Family) => void | Promise<void>) {
+  const f = makeFamily(t);
+  await family?.(f);
+  const dir = path.join(tempDir(t, 'pets-store-'), 'store');
+  await importFolder(f.root, dir, { ready: true });
+  const b = new StoreBackend(dir, { thumb: async () => null });
+  stopAtEnd(t, () => b.close());
+  return { b, f };
 }
 
 const FIXTURES = path.join(import.meta.dirname, '..', 'fixtures');

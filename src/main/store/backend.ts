@@ -1,4 +1,5 @@
-// The store side of the Backend. Only load() so far; the other methods come with the tasks that write the store.
+// The store side of the Backend. load(), and saving entries, statuses and deletions so far; the other methods come
+// with the tasks that write the store.
 // Nothing here may import electron.
 import type { Status } from '../../shared/status.ts';
 import type {
@@ -15,6 +16,7 @@ import type {
 import type { Backend, LinkBook, Loaded, Trash } from '../data/backend.ts';
 import type { Linked } from '../links.ts';
 import type { Db } from './db.ts';
+import * as E from './entries.ts';
 import { clearIncoming } from './files.ts';
 import { openStore } from './paths.ts';
 import { readStore } from './read.ts';
@@ -58,14 +60,14 @@ export class StoreBackend implements Backend {
   async load(): Promise<Loaded | null> {
     return readStore(this.db);
   }
-  async saveEntry(_req: SaveRequest): Promise<SaveResult> {
-    throw notYet();
+  saveEntry(req: SaveRequest): Promise<SaveResult> {
+    return E.saveEntry(this.db, req);
   }
-  async setStatus(_was: { folder: string | null; row: RowKey | null }, _status: Status, _on: string): Promise<RowKey> {
-    throw notYet();
+  setStatus(was: { folder: string | null; row: RowKey | null }, status: Status, on: string): Promise<RowKey> {
+    return E.setStatus(this.db, was, status, on);
   }
-  async removeEntry(_was: Was, _trash: Trash): Promise<void> {
-    throw notYet();
+  removeEntry(was: Was, trash: Trash): Promise<void> {
+    return E.removeEntry(this.db, this.dir, was, trash);
   }
   async addPhotos(
     _folder: string,

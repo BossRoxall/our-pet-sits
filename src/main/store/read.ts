@@ -9,7 +9,7 @@ import * as L from '../library.ts';
 import { PHOTOS } from '../links.ts';
 import type { Db } from './db.ts';
 
-interface SitRow {
+export interface SitRow {
   id: number;
   key: string;
   listed: number;
@@ -57,7 +57,8 @@ const groupBy = <T, K>(rows: T[], key: (r: T) => K) => {
   }
   return out;
 };
-const sha1 = (text: string) => crypto.createHash('sha1').update(text, 'utf8').digest('hex');
+/** The hash of a stored story, which the window sends back to show which version it saw. */
+export const sha1 = (text: string) => crypto.createHash('sha1').update(text, 'utf8').digest('hex');
 const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 export function readPets(db: Db): PetRecord[] {
