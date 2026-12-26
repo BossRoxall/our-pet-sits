@@ -256,12 +256,21 @@ test('Advanced in store mode explains moving and shows the old folder', async (t
   assert.equal(await button('Make a light folder').count(), 0);
   assert.equal(await button('Show the PetSits folder').count(), 0);
   await button('Show it in Finder').click();
-  const shown = await r.app.evaluate(() => (globalThis as unknown as { shown: string[] }).shown);
-  assert.deepEqual(shown, [fs.realpathSync(p.family.root)]);
+  const shownSoFar = () => r.app.evaluate(() => (globalThis as unknown as { shown: string[] }).shown);
+  for (const until = Date.now() + 5000; !(await shownSoFar()).length; ) {
+    assert.ok(Date.now() < until, 'Finder was never asked to show it');
+    await page.waitForTimeout(50);
+  }
+  assert.deepEqual(await shownSoFar(), [fs.realpathSync(p.family.root)]);
 });
 
 test('the Photos card speaks of the app, not a folder', async (t) => {
-  const r = await onStore(t, await prepare(t, { store: true }));
+  // Photos lets the app look, so the card offers to connect.
+  const lib = tempDir(t, 'pets-library-');
+  fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items: [] }));
+  const r = await onStore(t, await prepare(t, { store: true }), {
+    env: { PETSITS_PHOTOS: JSON.stringify([process.execPath, FAKE, lib]) },
+  });
   const { page, button } = r;
   await button('Settings').click();
   const card = page.locator('dialog.settings .setting', {
@@ -269,9 +278,9 @@ test('the Photos card speaks of the app, not a folder', async (t) => {
   });
   await card.waitFor();
   const said = (await card.locator('.hint').innerText()).replace(/\s+/g, ' ');
-  assert.match(
+  assert.equal(
     said,
-    /^The app keeps a small picture of every photo\. (The full photos come from the Photos app on this Mac|Connect to Photos to see them in full)\.$/,
+    'The app keeps a small picture of every photo. The full photos come from the Photos app on this Mac.',
   );
   assert.doesNotMatch(said, /folder/);
 });

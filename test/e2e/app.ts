@@ -116,13 +116,18 @@ export async function prepareFolder(t: TestContext, o: Parameters<typeof prepare
 }
 /**
  * As `prepare`, with the family's folder made a light folder, so a launch is offered the move. Its "Trash" is outside
- * the folder, so nothing the app throws away changes the folder.
+ * the folder, so nothing the app throws away changes the folder. `full` shapes the folder before it is made light,
+ * and `family` after.
  */
-export async function prepareLight(t: TestContext, o: Parameters<typeof prepare>[1] = {}): Promise<Prepared> {
+export async function prepareLight(
+  t: TestContext,
+  o: Parameters<typeof prepare>[1] & { full?: (f: ReturnType<typeof makePictures>) => void } = {},
+): Promise<Prepared> {
   const { light } = await import('../unit/backends.ts');
   const p = await prepare(t, {
     ...o,
     family: async (f) => {
+      o.full?.(f);
       await light(f);
       await o.family?.(f);
     },
@@ -167,8 +172,11 @@ export async function launch(
     env?: Record<string, string>;
     flags?: string[];
     expect?: string;
-    /** The move waits once at this step (after `at` of them), for `ms`, and `held` says when it has. */
-    hold?: { step: string; at?: number; ms: number };
+    /**
+     * The move waits once at this step (once `at` of them are done), for `ms`, or until the app is killed, and `held`
+     * says when it has. A fresh store's creation waits at `before-rename` too.
+     */
+    hold?: { step: 'copying' | 'checking' | 'before-rename' | 'after-rename'; at?: number; ms?: number };
   } = {},
 ): Promise<Running> {
   const problems: string[] = [];
@@ -181,10 +189,8 @@ export async function launch(
       ...(process.env as Record<string, string>),
       PETSITS_DIR: p.family.root,
       PETSITS_HIDDEN: '1',
-      ...(o.hold && {
-        PETSITS_MOVE_HOLD: `${o.hold.step}${o.hold.at ? `:${o.hold.at}` : ''}`,
-        PETSITS_MOVE_HOLD_MS: String(o.hold.ms),
-      }),
+      ...(o.hold && { PETSITS_MOVE_HOLD: `${o.hold.step}${o.hold.at ? `:${o.hold.at}` : ''}` }),
+      ...(o.hold?.ms && { PETSITS_MOVE_HOLD_MS: String(o.hold.ms) }),
       ...o.env,
       // Last, so neither a store exported where the tests run nor a test's own env can point the app at a real one.
       PETSITS_STORE: p.store,
@@ -311,8 +317,9 @@ export const fakeKeychain = ({ app }: Running) =>
 /**
  * The app, with the stand-in site running and the Publish window's parts to hand. Two launches share one site and
  * one userData when the second is given the first's `site` and `prepared`. A site passed in is stopped by whoever made it.
+ * `expect` is the page it waits for, as for `launch`.
  */
-export async function connected(t: TestContext, o: { prepared?: Prepared; site?: StandIn } = {}) {
+export async function connected(t: TestContext, o: { prepared?: Prepared; site?: StandIn; expect?: string } = {}) {
   // Only the files that need the stand-in site load it, and wrangler with it.
   const { KEY, standIn } = await import('../site/stand-in.ts');
   let site = o.site;
@@ -321,7 +328,7 @@ export async function connected(t: TestContext, o: { prepared?: Prepared; site?:
     t.after(made.stop);
     site = made;
   }
-  const r = await launch(t, o.prepared ?? (await prepare(t)));
+  const r = await launch(t, o.prepared ?? (await prepare(t)), { expect: o.expect });
   await fakeKeychain(r);
   const { page } = r;
   const bar = page.locator('.bar .publish');
