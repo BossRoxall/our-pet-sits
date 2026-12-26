@@ -1,17 +1,26 @@
 // Which backend the app opens with: a ready store over the folder, and never the folder once a store has been active.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import type { Backend } from '../../src/main/data/backend.ts';
-import { chooseBackend, chooseFolder, type StoreProblem, startStore } from '../../src/main/data/choose.ts';
+import {
+  type Choosing,
+  chooseBackend,
+  chooseFolder,
+  makeEmptyStore,
+  type StoreProblem,
+  startStore,
+} from '../../src/main/data/choose.ts';
 import { FolderBackend } from '../../src/main/data/folder.ts';
 import * as L from '../../src/main/library.ts';
+import { oneAtATime } from '../../src/main/safely.ts';
 import { StoreBackend } from '../../src/main/store/backend.ts';
 import { importFolder } from '../../src/main/store/import.ts';
 import { LATEST, MIGRATIONS } from '../../src/main/store/migrations/index.ts';
-import { openStore } from '../../src/main/store/paths.ts';
+import { openStore, realOf, storeState } from '../../src/main/store/paths.ts';
 import type { Migration } from '../../src/main/store/runner.ts';
 import { stopAtEnd, tempDir } from '../tmp.ts';
 import { F1, makeFamily } from './family.ts';
@@ -31,11 +40,27 @@ function setUp(t: TestContext) {
     stopAtEnd(t, () => b.close());
     return b;
   };
-  const choose = (active: boolean, o: { open?: (dir: string) => Backend } = {}) =>
-    chooseBackend({ store, active, root: () => f.root, open: o.open ?? open, folder });
-  return { f, store, choose, folder, asked: () => asked };
+  const choose = (active: boolean, o: Partial<Omit<Choosing, 'store' | 'active'>> = {}) =>
+    chooseBackend({
+      store,
+      active,
+      root: () => f.root,
+      open,
+      folder,
+      light: (root) => fs.existsSync(path.join(root, 'Light folder.json')),
+      first: false,
+      found: (root) => fs.existsSync(root),
+      ...o,
+    });
+  /** Makes the family's folder a light one, as far as choosing goes. */
+  const makeLight = () => fs.writeFileSync(path.join(f.root, 'Light folder.json'), '{}');
+  return { f, store, choose, folder, makeLight, asked: () => asked };
 }
-const kind = (c: ReturnType<typeof chooseBackend>) => (c && 'kind' in c ? c.kind : c);
+const kind = (c: ReturnType<typeof chooseBackend>) =>
+  c && 'kind' in c ? c.kind : c && 'move' in c ? 'move' : c && 'fresh' in c ? 'fresh' : c;
+const never = (what: string) => () => {
+  throw new Error(`${what} was looked at`);
+};
 const problem = (c: ReturnType<typeof chooseBackend>) => (c && 'problem' in c ? c.problem : null);
 
 test('a ready store is chosen over a folder', async (t) => {
@@ -145,4 +170,149 @@ test('a store is used only once the app’s settings say it is the one in use', 
   assert.equal(marks, 1);
   assert.equal(kind(await startStore(s.choose(true) as Backend, true, mark)), 'store');
   assert.equal(marks, 1, 'once it is marked, it isn’t marked again');
+});
+
+test('a light folder with no store is offered the move', async (t) => {
+  const s = setUp(t);
+  s.makeLight();
+  assert.deepEqual(s.choose(false), { move: s.f.root });
+  assert.equal(s.asked(), 0, 'it isn’t opened as a folder');
+  // A store the app began and didn't finish, never active, is no reason not to: the move puts it in the Trash.
+  await importFolder(s.f.root, s.store);
+  assert.deepEqual(s.choose(false), { move: s.f.root });
+  // Once a store has been active, a missing one is a problem, never the move.
+  assert.equal(problem(s.choose(true)), 'missing');
+});
+
+test('a full folder with no store carries on as a folder', (t) => {
+  const s = setUp(t);
+  assert.equal(kind(s.choose(false)), 'folder');
+  assert.equal(kind(s.choose(false, { first: true })), 'folder', 'nor on a first launch');
+});
+
+test('a ready store never looks at the folder', async (t) => {
+  const s = setUp(t);
+  s.makeLight();
+  await importFolder(s.f.root, s.store, { ready: true });
+  for (const active of [false, true])
+    for (const first of [false, true])
+      assert.equal(
+        kind(
+          s.choose(active, {
+            first,
+            root: never('the folder’s place'),
+            light: never('whether it is light'),
+            found: never('whether a folder is there'),
+          }),
+        ),
+        'store',
+      );
+  assert.equal(s.asked(), 0);
+});
+
+test('a store renamed but not marked active is opened', async (t) => {
+  // The move renamed its staging folder into place and the app stopped before settings said so.
+  const s = setUp(t);
+  s.makeLight();
+  await importFolder(s.f.root, s.store, { ready: true });
+  assert.equal(kind(s.choose(false)), 'store');
+  assert.equal(kind(s.choose(false, { first: true, found: () => false })), 'store');
+  assert.equal(s.asked(), 0);
+});
+
+test('a fresh store only on a first launch with nothing found', async (t) => {
+  const s = setUp(t);
+  const nowhere = path.join(tempDir(t, 'pets-none-'), 'PetSits');
+  const none = { root: () => nowhere, found: () => false };
+  assert.deepEqual(s.choose(false, { ...none, first: true }), { fresh: true });
+  assert.equal(s.choose(false, { ...none, first: false }), null, 'not after an earlier launch');
+  assert.equal(s.choose(false, { ...none, first: true, found: () => true }), null, 'not with something there');
+  assert.equal(problem(s.choose(true, { ...none, first: true })), 'missing', 'not once a store has been active');
+  // Nor with a store the app began: that one isn't absent.
+  await importFolder(s.f.root, s.store);
+  assert.equal(s.choose(false, { ...none, first: true }), null);
+});
+
+test('a folder found before, now gone, gives today’s page, never a fresh store', (t) => {
+  const s = setUp(t);
+  const gone = path.join(tempDir(t, 'pets-gone-'), 'PetSits');
+  // A folder found where the app looks (a likely() one), since renamed: settings.json was written before.
+  assert.equal(s.choose(false, { first: false, root: () => gone }), null);
+  // The same for a folder that was chosen, which now isn't there, perhaps on a drive that isn't plugged in.
+  assert.equal(s.choose(false, { first: false, root: () => '/Volumes/Not plugged in/PetSits' }), null);
+  // A first launch of this version, with something at the root that isn't a PetSits folder.
+  const odd = tempDir(t, 'pets-odd-');
+  fs.writeFileSync(path.join(odd, 'notes.txt'), 'not a timeline');
+  assert.equal(s.choose(false, { first: true, root: () => odd }), null);
+  assert.equal(s.choose(false, { first: true, root: () => gone, found: () => true }), null);
+});
+
+test('an empty store is made beside the store and renamed into place', async (t) => {
+  const s = setUp(t);
+  const seen: string[] = [];
+  await makeEmptyStore(s.store, {
+    hold: async (at) => {
+      seen.push(at);
+      assert.equal(storeState(s.store), 'absent', 'nothing is in place until the rename');
+      const beside = fs.readdirSync(path.dirname(s.store));
+      assert.equal(beside.length, 1);
+      assert.equal(storeState(path.join(path.dirname(s.store), beside[0])), 'ready');
+    },
+  });
+  assert.deepEqual(seen, ['before-rename']);
+  assert.equal(storeState(s.store), 'ready');
+  assert.deepEqual(fs.readdirSync(path.dirname(s.store)), ['store'], 'nothing is left beside it');
+  const b = s.choose(false) as Backend;
+  assert.equal(b.kind, 'store');
+  assert.deepEqual((await b.load())!.entries, []);
+  // One is never made over another.
+  await assert.rejects(makeEmptyStore(s.store), /already/);
+  assert.equal(storeState(s.store), 'ready');
+});
+
+test('an abandoned empty store’s staging folder is removed, and the empty store is made', async (t) => {
+  const s = setUp(t);
+  const parent = path.dirname(s.store);
+  const ended = spawnSync(process.execPath, ['-e', '']).pid!;
+  /** A staging folder as makeEmptyStore leaves it when it is stopped, with `marker` changed as given. */
+  const staging = (pid: number, time: number, marker: Record<string, unknown> | null = {}) => {
+    const dir = path.join(parent, `store.fresh-${pid}-${time}`);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'pets.db'), 'an empty store, part made');
+    if (marker)
+      fs.writeFileSync(
+        path.join(dir, '.moving'),
+        JSON.stringify({ store: realOf(s.store), dir: realOf(dir), pid, time, ...marker }),
+      );
+    return path.basename(dir);
+  };
+  const gone = staging(ended, 1);
+  const running = staging(process.pid, 2);
+  const unmarked = staging(ended, 3, null);
+  const another = staging(ended, 4, { store: path.join(parent, 'elsewhere') });
+  const misnamed = staging(ended, 5, { time: 6 });
+  fs.mkdirSync(path.join(parent, `store.moving-${ended}-7`)); // the move's, never this cleanup's
+  await makeEmptyStore(s.store);
+  assert.equal(storeState(s.store), 'ready');
+  assert.ok(!fs.existsSync(path.join(s.store, '.moving')), 'the marker goes once the store is in place');
+  const left = fs.readdirSync(parent).sort();
+  assert.ok(!left.includes(gone), 'the one whose app has ended goes');
+  for (const kept of [running, unmarked, another, misnamed, `store.moving-${ended}-7`])
+    assert.ok(left.includes(kept), `${kept} is left`);
+  assert.deepEqual(
+    left.filter((n) => n.startsWith('store.fresh-') && ![running, unmarked, another, misnamed].includes(n)),
+    [],
+    'and nothing of this one is left beside it',
+  );
+});
+
+test('a settings write asked for first is written first, however long it takes', async () => {
+  // Main asks for `fresh: true` before anything else at startup, so settings.json never exists without it.
+  const written: string[] = [];
+  const change = oneAtATime(async (what: string, ms: number) => {
+    await new Promise((ok) => setTimeout(ok, ms));
+    written.push(what);
+  });
+  await Promise.all([change('fresh', 30), change('stay', 0), change('opened', 0)]);
+  assert.deepEqual(written, ['fresh', 'stay', 'opened']);
 });

@@ -5,17 +5,14 @@ import { plural } from '../core/words.ts';
 import { accept, api } from './owner.ts';
 import { updateDialog } from './update.ts';
 
+/** Every page for a folder or store that can't be used. The move has a page of its own. */
+type Failed = Exclude<Extract<LoadResult, { ok: false }>, { reason: 'move' }>;
+
 const COPY =
   'If it is on another drive, first drag the whole PetSits folder from there into your home folder, beside Documents and not in it. It is large, so that can take an hour or more.';
 
 /** What to say, and whether trying again is the likelier thing to help. */
-function words({
-  reason,
-  problem,
-  message,
-  where = '',
-  drive,
-}: Extract<LoadResult, { ok: false }>): [string, string[], boolean] {
+function words({ reason, problem, message, where = '', drive }: Failed): [string, string[], boolean] {
   const mac = api.platform === 'darwin';
   // The app's own store. Its page never offers the folder instead.
   if (reason === 'store' && problem === 'newer')
@@ -98,7 +95,7 @@ function words({
   return ['Something in the PetSits folder couldn’t be read', [message || ''], true];
 }
 
-export function welcome(r: Extract<LoadResult, { ok: false }>) {
+export function welcome(r: Failed) {
   const [title, text, again] = words(r);
   const choose = h(
     'button',

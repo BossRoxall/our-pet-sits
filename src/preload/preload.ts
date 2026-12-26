@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
-import type { Api } from '../shared/types.ts';
+import type { Api, MoveProgress } from '../shared/types.ts';
 import type { UpdateState } from '../shared/updates.ts';
 
 const call =
@@ -36,6 +36,16 @@ const api: Api = {
   onPhotosProgress: (fn) => {
     ipcRenderer.removeAllListeners('photos-progress');
     ipcRenderer.on('photos-progress', (_e, done: number, of: number) => fn(done, of));
+  },
+  moveStart: call('move-start'),
+  moveLater: call('move-later'),
+  movePlanAgain: call('move-plan-again'),
+  onMoveProgress: (fn) => {
+    const heard = (_e: Electron.IpcRendererEvent, p: MoveProgress) => fn(p);
+    ipcRenderer.on('move-progress', heard);
+    return () => {
+      ipcRenderer.off('move-progress', heard);
+    };
   },
   setSelected: call('set-selected'),
   saveThumb: call('save-thumb'),

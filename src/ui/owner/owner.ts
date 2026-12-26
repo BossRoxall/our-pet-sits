@@ -43,6 +43,14 @@ export function accept(r: LoadResult | null) {
     if (r.reason === 'cloud' && snapshot)
       return note('Part of the PetSits folder is still in iCloud. It will be here once this Mac has fetched it.');
     snapshot = '';
+    // Until the move has a page of its own, it is said in a line, and Not now is the way on.
+    if (r.reason === 'move')
+      return welcome({
+        ok: false,
+        reason: 'error',
+        where: r.where,
+        message: 'The PetSits folder can be moved into the app.',
+      });
     return welcome(r);
   }
   where = r.where;

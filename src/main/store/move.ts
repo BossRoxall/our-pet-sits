@@ -170,7 +170,7 @@ function begunByApp(store: string): boolean {
 }
 
 /** Whether the program with that number is still running. One that can't be asked about is taken to be. */
-const alive = (pid: number) => {
+export const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -225,7 +225,7 @@ async function abandoned(root: string, store: string): Promise<{ dir: string; si
  * inode. Its marker goes last, so a stop part way leaves what is left still marked as the move's own. Says whether it
  * was removed.
  */
-async function removeStaging(dir: string, ino: number): Promise<boolean> {
+export async function removeStaging(dir: string, ino: number): Promise<boolean> {
   removing?.('before', dir);
   const st = await fsp.lstat(dir).catch(() => null);
   if (!st || !st.isDirectory() || st.ino !== ino) return false;

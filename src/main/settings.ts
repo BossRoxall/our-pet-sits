@@ -22,8 +22,21 @@ interface Saved {
   opened?: { version: string; on: string };
   /** A ready store has been opened here, so the folder is never used again, even if the store goes. */
   storeActive?: boolean;
+  /** A first launch found nothing, and an empty store is being made: a later launch carries on making it. */
+  fresh?: boolean;
 }
 const file = () => path.join(app.getPath('userData'), 'settings.json');
+/** Whether there were no settings when this launch began. Only a missing file counts: one that can't be read does not. */
+const firstAtStart = (() => {
+  try {
+    fs.lstatSync(file());
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+})();
+/** Whether settings.json didn't exist when this launch began, before anything wrote it. */
+export const firstLaunch = () => firstAtStart;
 function read(): Saved {
   try {
     return JSON.parse(fs.readFileSync(file(), 'utf8')) || {};
@@ -41,17 +54,23 @@ export const atHome = () => path.join(app.getPath('home'), LIGHT);
 /** The folder someone chose, if they ever did. */
 export const chosenRoot = () => read().root;
 /** Where to look when nobody has chosen: in Documents, a light folder, or beside Documents as the note on moving says. */
-const likely = () => [
+export const likely = () => [
   path.join(app.getPath('documents'), 'PetSits'),
   atHome(),
   path.join(app.getPath('home'), 'PetSits'),
 ];
-export const getRoot = () =>
-  (TRIAL && path.join(TRIAL, 'PetSits')) ||
-  process.env.PETSITS_DIR ||
-  chosenRoot() ||
-  likely().find((d) => fs.existsSync(d)) ||
-  likely()[0];
+/** Tests: the folder must never be looked for, so looking throws. Only in an app that isn't packaged. */
+const TRAP = !app.isPackaged && process.env.PETSITS_ROOT_TRAP === '1';
+/** Every place the folder may be, in the order getRoot looks: one named for tests or chosen, else the likely ones. */
+export function candidates(): string[] {
+  if (TRAP) throw new Error('The PetSits folder was looked for (PETSITS_ROOT_TRAP).');
+  const one = (TRIAL && path.join(TRIAL, 'PetSits')) || process.env.PETSITS_DIR || chosenRoot();
+  return one ? [one] : likely();
+}
+export const getRoot = () => {
+  const all = candidates();
+  return all.find((d) => fs.existsSync(d)) || all[0];
+};
 export const setRoot = (root: string) => change({ root });
 export const getPrefs = () => read().prefs || {};
 export const setPrefs = (prefs: Prefs) => change({ prefs });
@@ -66,6 +85,12 @@ export async function versionSince(version: string, today = new Date().toLocaleD
 export const mayStay = () => !!read().stay;
 export const letStay = () => change({ stay: true });
 export const storeActive = () => !!read().storeActive;
+/** An empty store is being made for a first launch (true), or that is over (false). */
+export const isFresh = () => !!read().fresh;
+export async function setFresh(on: boolean) {
+  await change({ fresh: on || undefined });
+  await flush(path.dirname(file()));
+}
 /** Written, and flushed with the folder that names it, before the store is used. */
 export async function markStoreActive() {
   await change({ storeActive: true });

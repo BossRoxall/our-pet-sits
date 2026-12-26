@@ -88,6 +88,8 @@ export interface Prepared {
   store: string;
   /** Where the app's "deleted" files go, kept across launches. */
   trash: string;
+  /** Each launch on a light folder answers the move page with Not now, so the app opens the folder as before. */
+  notNow?: boolean;
 }
 /**
  * The invented family, the app's own folder and, with `store`, a ready store imported from the family's folder.
@@ -107,6 +109,18 @@ export async function prepare(
   // The computer's own Trash is left alone: "deleted" files land in a folder here.
   fs.mkdirSync(p.trash, { recursive: true });
   return p;
+}
+/** As `prepare`, for a test of folder mode: a launch on a light folder says Not now to the move. */
+export async function prepareFolder(t: TestContext, o: Parameters<typeof prepare>[1] = {}): Promise<Prepared> {
+  return { ...(await prepare(t, o)), notNow: true };
+}
+/** As `start`, in folder mode: on a light folder, the move page is answered with Not now. */
+export async function startFolder(
+  t: TestContext,
+  env: Record<string, string> = {},
+  flags: string[] = [],
+): Promise<Running> {
+  return launch(t, await prepareFolder(t), { env, flags });
 }
 /** Imports the family's folder into `p.store` and marks it ready, so the next launch opens the store. */
 export async function makeStore(p: Prepared) {
@@ -192,6 +206,13 @@ export async function launch(
       g.copied.push(text);
     };
   });
+  const root = o.env?.PETSITS_DIR ?? p.family.root;
+  if (p.notNow && fs.existsSync(path.join(root, 'Light folder.json'))) {
+    // The move is offered first. Not now, then the page looks again as it does when the window is focused.
+    await page.getByText('The PetSits folder can be moved into the app.').waitFor();
+    await page.evaluate(() => window.petsits!.moveLater());
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('focus'));
+  }
   await page.waitForSelector(o.expect ?? 'main.globe-page');
   return {
     ...p,

@@ -285,6 +285,18 @@ export type LoadResult =
       where?: string;
       /** The name of the drive it is on, if that isn't connected. */
       drive?: string;
+    }
+  | {
+      ok: false;
+      /** A light folder, and no store yet: the app offers to move it into its own store. */
+      reason: 'move';
+      plan: MovePlan;
+      /** The folder. */
+      where: string;
+      /** How far the move has come, while it runs. */
+      moving?: MoveProgress;
+      /** How the last move ended, until the page moves on. */
+      result?: MoveResult;
     };
 
 export interface ShareData {
@@ -329,6 +341,17 @@ export interface Api {
   /** Stops making a light folder, or looking for photos. */
   photosStop(): Promise<void>;
   onPhotosProgress(fn: (done: number, of: number) => void): void;
+  /**
+   * Moves the light folder into the app's own store, as the plan the page was shown says. Only one move runs: asked
+   * again while it runs, this is the same move.
+   */
+  moveStart(): Promise<MoveResult>;
+  /** Not now: the folder is used for this launch, and the move is offered again next time. */
+  moveLater(): Promise<LoadResult>;
+  /** Looks at the folder again, for a new plan. */
+  movePlanAgain(): Promise<LoadResult>;
+  /** How far the move, or the look at the folder before it, has come. The function given back stops listening. */
+  onMoveProgress(fn: (p: MoveProgress) => void): () => void;
   /** Why a photo that is kept in Photos couldn't be had, or null. */
   photoTrouble(folder: string, name: string): Promise<PhotoTrouble | null>;
   /** Shares or unshares a photo. Says where its picture is shown from now. */

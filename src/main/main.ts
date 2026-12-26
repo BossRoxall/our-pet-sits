@@ -24,6 +24,8 @@ import { themeFor } from '../shared/themes.ts';
 import type {
   LoadResult,
   MediaFolder,
+  MoveProgress,
+  MoveResult,
   PhotoChange,
   PhotosState,
   RowKey,
@@ -37,12 +39,21 @@ import * as book from './book.ts';
 import { Cloud } from './cloud.ts';
 import * as connect from './connect.ts';
 import type { Backend } from './data/backend.ts';
-import { chooseBackend, chooseFolder, isProblem, type StoreProblem, startStore } from './data/choose.ts';
+import {
+  chooseBackend,
+  chooseFolder,
+  isFresh,
+  isMove,
+  isProblem,
+  makeEmptyStore,
+  type StoreProblem,
+  startStore,
+} from './data/choose.ts';
 import { FolderBackend } from './data/folder.ts';
 import { FromPhotos } from './from-photos.ts';
 import { heicToJpeg } from './heic.ts';
 import * as L from './library.ts';
-import { isLight, makeLight, planLight } from './light.ts';
+import { isLight, MARK, makeLight, planLight } from './light.ts';
 import { PHOTOS } from './links.ts';
 import { previewFile, startOnline } from './online.ts';
 import { findPlaces } from './places.ts';
@@ -50,7 +61,8 @@ import { writeSafely } from './safely.ts';
 import * as settings from './settings.ts';
 import * as share from './share.ts';
 import { StoreBackend, type StoreOptions } from './store/backend.ts';
-import { storeDir } from './store/paths.ts';
+import { type Barrier, type MovePlan, moveFolder, planMove } from './store/move.ts';
+import { storeDir, storeState } from './store/paths.ts';
 import { LIMITS, tidy } from './tidy-cache.ts';
 import { offerToMove, startUpdates } from './updates.ts';
 
@@ -103,13 +115,32 @@ const folderAt = (root: string): FolderBackend | null => {
   const timeline = L.findTimeline(root);
   return timeline ? new FolderBackend({ root, timeline }) : null;
 };
-const choosing = (active: boolean, root: () => string, folder: (root: string) => Backend | null) =>
+const storeAt = () => storeDir(app.getPath('userData'));
+/** Whether anything is at `p`. Only a path that plainly isn't there counts as nothing: one that can't be looked at may be. */
+const present = (p: string) => {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch (e) {
+    const { code } = e as NodeJS.ErrnoException;
+    return code !== 'ENOENT' && code !== 'ENOTDIR';
+  }
+};
+/**
+ * What this launch starts with. The folder's place is asked for only once the store is found not ready, so a ready
+ * store never looks at the folder, nor at any of the places it may be. `first` is only for the choice made before the
+ * window loads: an empty store is never decided later, when a folder may have been seen in this launch.
+ */
+const choose = (first: boolean) =>
   chooseBackend({
-    store: storeDir(app.getPath('userData')),
-    active,
-    root,
+    store: storeAt(),
+    active: settings.storeActive(),
+    root: settings.getRoot,
     open: (dir) => new StoreBackend(dir, storeOptions),
-    folder,
+    folder: folderAt,
+    light: (root) => fs.existsSync(path.join(root, MARK)),
+    first,
+    found: (root) => [root, ...settings.candidates()].some(present),
   });
 const trouble = (p: StoreProblem): LoadResult => ({ ok: false, reason: 'store', ...p });
 function useFolder(b: FolderBackend | null) {
@@ -123,10 +154,19 @@ function folderOnly() {
 
 async function load(): Promise<LoadResult> {
   if (using === 'store') return loadStore();
-  const where = settings.getRoot();
+  let where: string | undefined;
   try {
     if (!using) {
-      const c = choosing(settings.storeActive(), () => where, folderAt);
+      // While a move runs, and after one that didn't finish, its page is shown and nothing is chosen: during the move
+      // the store may be in place already, before the move has finished with it.
+      if ((moving || moved) && planned) return await moveAnswer();
+      const chosen = choose(false);
+      if (isMove(chosen)) {
+        planFor(chosen.move);
+        return await moveAnswer();
+      }
+      // Never an empty store here: that is only decided before the window loads.
+      const c = isFresh(chosen) ? null : chosen;
       if (c && (isProblem(c) || c.kind === 'store')) {
         using = 'store';
         const p = isProblem(c) ? c : await openTheStore(c);
@@ -135,6 +175,7 @@ async function load(): Promise<LoadResult> {
       using = 'folder';
       useFolder(c as FolderBackend | null);
     }
+    where = settings.getRoot();
     const waiting = await cloud.open(where);
     if (waiting) return { ok: false, reason: 'cloud', where, message: String(waiting) };
     // As it always has, the folder is looked for again each time, so one moved to where the app looks is found, and
@@ -174,15 +215,22 @@ async function useStore(b: Backend): Promise<StoreProblem | null> {
 let opening: Promise<StoreProblem | null> | null = null;
 /** Opens the store, or uses `b`, one that just opened. One at a time: a load meanwhile waits for the same one. */
 function openTheStore(b?: Backend): Promise<StoreProblem | null> {
-  opening ??= (async () => {
+  opening ??= (async (): Promise<StoreProblem | null> => {
+    // Once a store has been active, it is a store or a problem with one: the folder is never looked at.
     const c =
       b ??
-      choosing(
-        true,
-        () => '',
-        () => null,
-      );
-    if (!c || isProblem(c)) return c || { problem: 'missing', message: 'The app’s data isn’t there.' };
+      chooseBackend({
+        store: storeAt(),
+        active: true,
+        root: () => '',
+        open: (dir) => new StoreBackend(dir, storeOptions),
+        folder: () => null,
+        light: () => false,
+        first: false,
+        found: () => true,
+      });
+    if (!c || isMove(c) || isFresh(c)) return { problem: 'missing', message: 'The app’s data isn’t there.' };
+    if (isProblem(c)) return c;
     return useStore(c);
   })().finally(() => {
     opening = null;
@@ -193,7 +241,7 @@ function openTheStore(b?: Backend): Promise<StoreProblem | null> {
 async function loadStore(): Promise<LoadResult> {
   try {
     if (!backend) {
-      const p = await openTheStore();
+      const p = await (wantFresh ? makeFresh() : openTheStore());
       if (p) return trouble(p);
     }
     const r = await backend!.load();
@@ -209,6 +257,212 @@ async function loadStore(): Promise<LoadResult> {
     return trouble({ problem: 'damaged', message: (e as Error).message });
   }
 }
+
+// ---------- a first launch: an empty store ----------
+/** A first launch found nothing anywhere, so the store this launch uses is an empty one, made here. */
+let wantFresh = false;
+let freshening: Promise<StoreProblem | null> | null = null;
+/**
+ * Makes the empty store and opens it, one at a time: a load meanwhile waits for the same one. Settings say so first,
+ * so a launch that is stopped part way is carried on by the next, and once it is open they say so no more. One that
+ * fails is tried again by the next load.
+ */
+function makeFresh(): Promise<StoreProblem | null> {
+  freshening ??= (async (): Promise<StoreProblem | null> => {
+    await settings.setFresh(true);
+    if (storeState(storeAt()) === 'absent') await makeEmptyStore(storeAt(), { hold });
+    const p = await openTheStore();
+    if (p) return p;
+    wantFresh = false;
+    await settings.setFresh(false).catch((e) => console.info('settings:', (e as Error).message));
+    return null;
+  })()
+    .catch(
+      (e): StoreProblem => ({
+        problem: 'damaged',
+        message: `The app couldn’t make a place for your sits: ${(e as Error).message || String(e)}`,
+      }),
+    )
+    .then((p) => {
+      if (p) freshening = null;
+      return p;
+    });
+  return freshening;
+}
+/**
+ * Before anything else at startup, a first launch decides whether it starts with an empty store, so that settings.json
+ * is first written to say so: makeFresh asks for that write before it waits for anything, and the writes are queued. A store found instead is opened as load() would, and a launch that was making an empty
+ * store and now finds something else stops saying it was.
+ */
+function decideFirst() {
+  const was = settings.isFresh();
+  if (!settings.firstLaunch() && !was) return;
+  let c: ReturnType<typeof choose>;
+  try {
+    c = choose(true);
+  } catch (e) {
+    console.info('choosing:', (e as Error).message);
+    return;
+  }
+  if (isFresh(c)) {
+    using = 'store';
+    wantFresh = true;
+    makeFresh();
+    return;
+  }
+  const done = () => (was ? settings.setFresh(false) : Promise.resolve());
+  if (c && !isProblem(c) && !isMove(c) && c.kind === 'store') {
+    using = 'store';
+    openTheStore(c)
+      .then((p) => (p ? undefined : done()))
+      .catch((e) => console.info('settings:', (e as Error).message));
+    return;
+  }
+  if (c && !isProblem(c) && !isMove(c)) c.close?.();
+  done().catch((e) => console.info('settings:', (e as Error).message));
+}
+
+// ---------- the move ----------
+/** Tests: PETSITS_MOVE_HOLD=step:at or a barrier's name stops there once, says "held", and waits PETSITS_MOVE_HOLD_MS. */
+const HOLD = app.isPackaged ? undefined : process.env.PETSITS_MOVE_HOLD;
+let held = false;
+const hold = HOLD
+  ? async (p: MoveProgress | Barrier) => {
+      const [step, at] = HOLD.split(':');
+      if (held || (typeof p === 'string' ? p : p.step) !== step) return;
+      if (typeof p !== 'string' && at && p.done < Number(at)) return;
+      held = true;
+      process.stdout.write('held\n');
+      const ms = Number(process.env.PETSITS_MOVE_HOLD_MS);
+      await new Promise<void>((ok) => {
+        if (ms > 0) setTimeout(ok, ms);
+      });
+    }
+  : undefined;
+/** The plan the page was shown, made once a launch for the folder it is about, and only made again when asked. */
+let planned: { root: string; plan: Promise<MovePlan> } | null = null;
+/** The move, while it runs: only ever one. */
+let moving: Promise<MoveResult> | null = null;
+/** How far it has come. */
+let progress: MoveProgress | undefined;
+/** How the last move ended, until the page moves on. */
+let moved: MoveResult | undefined;
+/** Stops the move, before its handoff, when the app quits or the window closes. */
+let moveStop = new AbortController();
+const NOT_DURING = 'Your sits are being moved. Please wait until that has finished.';
+function notWhileMoving() {
+  if (moving) throw new Error(NOT_DURING);
+}
+/** Tells the page how far something has come, at most ten times a second except at the start and end of a step. */
+function teller(keep: boolean) {
+  let last = 0;
+  let step = '';
+  return (p: MoveProgress) => {
+    if (keep) progress = p;
+    if (p.step === step && p.done && p.done < p.of && Date.now() - last < 100) return;
+    [last, step] = [Date.now(), p.step];
+    win?.webContents.send('move-progress', p);
+  };
+}
+function planFor(root: string) {
+  if (planned?.root === root) return;
+  const plan = planMove(root, storeAt(), { heard: teller(false), hold });
+  const mine = { root, plan };
+  planned = mine;
+  plan.catch(() => {
+    if (planned === mine) planned = null;
+  });
+}
+/** The move page, as the plan says, and the move's progress or how it ended. The manifest stays here. */
+async function moveAnswer(): Promise<LoadResult> {
+  const { root, plan } = planned!;
+  const { manifest: _, ...shown } = await plan;
+  return {
+    ok: false,
+    reason: 'move',
+    plan: shown,
+    where: root,
+    ...(moving && { moving: progress ?? { step: 'looking', done: 0, of: 0 } }),
+    ...(!moving && moved && { result: moved }),
+  };
+}
+/**
+ * Moves the folder into the store. The rename of the store into place is the handoff: before it, any failure leaves
+ * the folder in charge; from it, the app uses the store and never the folder again, and anything that then fails is
+ * the store's problem page with Try again.
+ */
+function moveStart(): Promise<MoveResult> {
+  if (moving) return moving;
+  if (using === 'store')
+    return Promise.resolve(
+      moved?.ok ? moved : { ok: false, why: 'Your sits are already in the app.', handedOff: true },
+    );
+  if (using === 'folder' || !planned)
+    return Promise.resolve({
+      ok: false,
+      why: 'The app is using the PetSits folder for now. Open the app again to move it.',
+      handedOff: false,
+    });
+  const { root, plan } = planned;
+  moved = undefined;
+  progress = undefined;
+  moveStop = new AbortController();
+  const { signal } = moveStop;
+  const run = (async (): Promise<MoveResult> => {
+    await finishDelete();
+    const shown = await plan;
+    const store = storeAt();
+    const r = await moveFolder(root, store, shown, {
+      trash: (f) => shell.trashItem(f),
+      heard: teller(true),
+      hold,
+      signal,
+    });
+    if (!r.ok) return r;
+    // Handed off. This comes before anything that can fail, so no load from now on can reach the folder.
+    using = 'store';
+    try {
+      const p = await openTheStore(new StoreBackend(store, storeOptions));
+      if (p) return { ok: false, why: p.message, handedOff: true };
+      cloud.is = false;
+      // useStore has started keeping small pictures for the new backend.
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, why: (e as Error).message || String(e), handedOff: true };
+    }
+  })()
+    .catch((e): MoveResult => {
+      console.error('move:', e);
+      // A store in place is handed off, however the move got there.
+      if (storeState(storeAt()) === 'ready') using = 'store';
+      return { ok: false, why: (e as Error).message || String(e), handedOff: using === 'store' };
+    })
+    .then((r) => {
+      moved = r;
+      return r;
+    })
+    .finally(() => {
+      moving = null;
+      progress = undefined;
+    });
+  moving = run;
+  return run;
+}
+ipcMain.handle('move-start', moveStart);
+ipcMain.handle('move-later', () => {
+  notWhileMoving();
+  // Only a launch that was offered the move, and never once there is a store to use.
+  if (!using && planned && storeState(storeAt()) !== 'ready') using = 'folder';
+  moved = undefined;
+  return load();
+});
+ipcMain.handle('move-plan-again', () => {
+  notWhileMoving();
+  planned = null;
+  moved = undefined;
+  return load();
+});
+app.on('before-quit', () => moveStop.abort());
 
 // ---------- deleting an entry ----------
 /**
@@ -413,6 +667,7 @@ async function handle(request: Request) {
 // ---------- what the window can ask for ----------
 ipcMain.handle('load', load);
 ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
+  notWhileMoving();
   folderOnly();
   const r = await dialog.showOpenDialog(win!, {
     title: 'Choose the PetSits folder',
@@ -425,6 +680,7 @@ ipcMain.handle('choose-folder', async (): Promise<LoadResult | null> => {
     // The one that was chosen before is kept until there is a better one.
     if (!root) return { ok: false, reason: 'wrong', where: r.filePaths[0] };
     await settings.setRoot(root);
+    moved = undefined;
     fromPhotos.forget();
     // Before the first load there is no backend yet, and that load chooses one.
     if (using === 'folder') useFolder(chooseFolder(backend, root, folderAt) as FolderBackend | null);
@@ -770,6 +1026,7 @@ function createWindow() {
   });
   win.on('closed', () => {
     win = null;
+    moveStop.abort();
     // Its hidden window would keep the app from quitting.
     book.cancel();
     stopOnline();
@@ -818,6 +1075,8 @@ else {
     win.focus();
   });
   app.whenReady().then(async () => {
+    // First, before any other settings write (offerToMove's among them) can make settings.json exist without it.
+    decideFirst();
     if (await offerToMove()) return;
     setTimeout(tidyUp, 120_000);
     protocol.handle('petsits', handle);
