@@ -137,14 +137,33 @@ export async function toTrash(file: string) {
   fs.renameSync(file, to);
 }
 
+/**
+ * Whether Electron's single-instance lock is held. The lock names the Mac and the process ("mac.lan-59980"), and an
+ * app stopped with Ctrl+C leaves it behind, so it only counts while that process is alive on this Mac, as Chromium
+ * itself decides. A lock from another Mac, or one that can't be read, counts.
+ */
+function appRunning(lock: string) {
+  let held: string;
+  try {
+    held = fs.readlinkSync(lock);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    return true;
+  }
+  const m = /^(.*)-(\d+)$/.exec(held);
+  if (!m || m[1] !== os.hostname()) return true;
+  try {
+    process.kill(Number(m[2]), 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 /** Throws if the app may be using the store in `dir`. */
 function refuseWhileOpen(dir: string) {
-  try {
-    fs.lstatSync(path.join(path.dirname(dir), 'SingletonLock'));
+  if (appRunning(path.join(path.dirname(dir), 'SingletonLock')))
     throw new Error('The app seems to be running. Quit it first, then try again.');
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
-  }
   const file = path.join(dir, DB);
   if (!fs.existsSync(file)) return;
   const db = new DatabaseSync(file);

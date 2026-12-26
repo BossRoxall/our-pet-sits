@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { reseed, seed } from '../../scripts/seed.ts';
@@ -114,11 +115,24 @@ test('replacing refuses while the app holds its single-instance lock', async (t)
   const root = tempDir(t, 'pets-seed-');
   const dir = path.join(root, 'store');
   await seed(dir, photos, OPTS);
-  fs.symlinkSync('host-1234', path.join(root, 'SingletonLock'));
+  // This test's own process stands in for the app: it is on this Mac and alive.
+  fs.symlinkSync(`${os.hostname()}-${process.pid}`, path.join(root, 'SingletonLock'));
   await assert.rejects(
     reseed(dir, photos, OPTS, async () => {}),
     /running/,
   );
+});
+
+test('a lock left behind by an app that has gone is no reason to refuse', async (t) => {
+  const { photos } = library(t);
+  const root = tempDir(t, 'pets-seed-');
+  const dir = path.join(root, 'store');
+  await seed(dir, photos, OPTS);
+  // A process that has finished, as when the app was stopped with Ctrl+C and couldn't tidy up.
+  const gone = spawnSync(process.execPath, ['-e', '']).pid!;
+  fs.symlinkSync(`${os.hostname()}-${gone}`, path.join(root, 'SingletonLock'));
+  await reseed(dir, photos, OPTS, async (file) => fs.rmSync(file, { recursive: true }));
+  assert.equal(storeState(dir), 'ready');
 });
 
 test('replacing builds a new store and trashes the old one', async (t) => {
