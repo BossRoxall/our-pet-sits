@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { Page } from 'playwright-core';
-import { launch, type Prepared, prepare, prepareLight } from './app.ts';
+import { launch, makeStore, type Prepared, prepare, prepareLight } from './app.ts';
 
 /** Until the move has a page of its own, its result is drawn as a line. */
 const OFFERED = 'main.welcome';
@@ -69,4 +69,44 @@ test('a folder chosen while a move starts is refused', async (t) => {
   assert.match(chose, /Your sits are being moved/);
   const now = await load(r.page);
   assert.ok(!now.ok && now.reason === 'move' && now.moving, 'the move carries on');
+});
+
+test('a first launch’s problem with the store is looked at again, but something else in its place is not', async (t) => {
+  const p = await prepare(t);
+  fs.mkdirSync(p.store, { recursive: true });
+  fs.writeFileSync(path.join(p.store, 'pets.db'), 'these are not the bytes of a database at all, only junk');
+  const r = await launch(t, p, { expect: 'main.welcome' });
+  const damaged = await load(r.page);
+  assert.ok(!damaged.ok && damaged.reason === 'store' && damaged.problem === 'damaged');
+  // Put right, Try again opens it.
+  fs.rmSync(p.store, { recursive: true });
+  await makeStore(p);
+  const fixed = await load(r.page);
+  assert.equal(fixed.ok && fixed.where, 'store');
+
+  // With nothing found, something that isn't a store where the store goes asks for help, for the whole launch.
+  const q = await prepare(t);
+  fs.mkdirSync(q.store, { recursive: true });
+  fs.writeFileSync(path.join(q.store, 'notes.txt'), 'someone’s');
+  const nowhere = path.join(q.userData, 'no such folder');
+  const s = await launch(t, q, { expect: 'main.welcome', env: { PETSITS_DIR: nowhere } });
+  const asked = await load(s.page);
+  assert.ok(!asked.ok && asked.reason === 'store' && /ask for help/.test(asked.message ?? ''));
+  fs.rmSync(path.join(q.store, 'notes.txt'));
+  const still = await load(s.page);
+  assert.ok(!still.ok && still.reason === 'store' && /ask for help/.test(still.message ?? ''));
+  assert.deepEqual(fs.readdirSync(q.store), [], 'nothing was made');
+});
+
+test('a first launch that can’t look for the folder still writes down that it looked, and settings still save', async (t) => {
+  const p = await prepare(t);
+  // Looking for the folder throws, as it does when the Mac won't let the app look in Documents.
+  const r = await launch(t, p, { expect: 'main.welcome', env: { PETSITS_ROOT_TRAP: '1' } });
+  const now = await load(r.page);
+  assert.ok(!now.ok && now.reason === 'error', 'today’s page for a folder that can’t be read');
+  assert.equal(settingsOf(p).seen, true);
+  // So the way out, such as choosing the folder, can write settings.
+  const prefs = await r.page.evaluate(() => window.petsits!.getPrefs());
+  await r.page.evaluate((x) => window.petsits!.setPrefs(x as never), { ...prefs, theme: 'harbour' });
+  assert.equal(settingsOf(p).prefs?.theme, 'harbour');
 });

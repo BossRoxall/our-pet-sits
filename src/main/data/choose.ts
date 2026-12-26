@@ -44,7 +44,8 @@ export const isProblem = (c: Chosen): c is StoreProblem => !!c && 'problem' in c
 export const isMove = (c: Chosen): c is { move: string } => !!c && 'move' in c;
 export const isFresh = (c: Chosen): c is { fresh: true } => !!c && 'fresh' in c;
 
-const OCCUPIED = 'Something is already where the app keeps its data. Please ask for help.';
+/** The problem of a first launch that finds something other than an empty folder where the store goes. */
+export const OCCUPIED = 'Something is already where the app keeps its data. Please ask for help.';
 /** Whether anything is at `p`. Only a path that plainly isn't there counts as nothing: one that can't be looked at may be. */
 export const present = (p: string) => {
   try {
@@ -232,4 +233,22 @@ export async function recordFirst(
 export function chooseFolder(now: Backend | null, root: string, folder: (root: string) => Backend | null) {
   if (now?.kind === 'store') throw new Error('The app keeps its own data, so there is no PetSits folder to choose.');
   return folder(root);
+}
+
+/**
+ * A first launch's choice, written down before anything else. A choice that throws, such as when the Mac won't let
+ * the app look in Documents, is written down as `seen`: what can't be looked at may be a folder, so it is never
+ * taken for nothing at all. `chosen` is undefined then, and load() shows its usual page.
+ */
+export async function chooseFirst(
+  choose: () => Chosen,
+  save: (part: { fresh: true } | { seen: true }) => Promise<void>,
+): Promise<{ chosen: Chosen | undefined; failed: StoreProblem | null }> {
+  let chosen: Chosen | undefined;
+  try {
+    chosen = choose();
+  } catch (e) {
+    console.info('choosing:', (e as Error).message);
+  }
+  return { chosen, failed: await recordFirst(chosen ?? null, save) };
 }

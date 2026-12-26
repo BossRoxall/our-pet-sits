@@ -42,13 +42,14 @@ import * as connect from './connect.ts';
 import type { Backend } from './data/backend.ts';
 import {
   chooseBackend,
+  chooseFirst,
   chooseFolder,
   isFresh,
   isMove,
   isProblem,
   makeEmptyStore,
+  OCCUPIED,
   present,
-  recordFirst,
   type StoreProblem,
   startStore,
 } from './data/choose.ts';
@@ -152,16 +153,18 @@ function toStore() {
 }
 
 async function load(): Promise<LoadResult> {
-  // A first launch that couldn't write down what it found uses nothing until it can.
-  if (firstFailed) await decideFirst();
-  if (firstFailed) return trouble(firstFailed);
-  // While a move runs, and after one until the page has seen how it ended, its page is shown and nothing is chosen:
-  // during the move the store may be in place already, before the move has finished with it. After a handoff that
-  // then failed, the store's problem page is shown instead.
-  if (offered && (moving || (moved && (moved.ok || !moved.handedOff)))) return await moveAnswer(offered);
-  if (using === 'store') return loadStore();
   let where: string | undefined;
   try {
+    // A first launch that couldn't write down what it found uses nothing until it can. A load while that is being
+    // tried again waits for the same try.
+    if (deciding) await deciding;
+    if (firstFailed) await decideFirst();
+    if (firstFailed) return trouble(firstFailed);
+    // While a move runs, and after one until the page has seen how it ended, its page is shown and nothing is
+    // chosen: during the move the store may be in place already, before the move has finished with it. After a
+    // handoff that then failed, the store's problem page is shown instead.
+    if (offered && (moving || (moved && (moved.ok || !moved.handedOff)))) return await moveAnswer(offered);
+    if (using === 'store') return await loadStore();
     if (!using) {
       const chosen = choose(false);
       // A handoff written down whose rename never happened is over: the folder is still in charge.
@@ -254,9 +257,8 @@ function openTheStore(b?: Backend): Promise<StoreProblem | null> {
 async function loadStore(): Promise<LoadResult> {
   try {
     if (!backend) {
-      // What the first launch found where the store goes stays this launch's answer, unless it was only busy.
-      if (firstProblem && firstProblem.problem !== 'busy') return trouble(firstProblem);
-      firstProblem = null;
+      // Something other than a store where the store goes, found by the first launch, stays this launch's answer.
+      if (occupied) return trouble(occupied);
       const p = await (wantFresh ? makeFresh() : openTheStore());
       if (p) return trouble(p);
     }
@@ -307,36 +309,40 @@ function makeFresh(): Promise<StoreProblem | null> {
 }
 /** What a first launch found, when it couldn't be written down: nothing is used until it is. */
 let firstFailed: StoreProblem | null = null;
-/** A problem with what was where the store goes, found by the first launch. */
-let firstProblem: StoreProblem | null = null;
+/** Something other than a store where the store goes, found by the first launch. */
+let occupied: StoreProblem | null = null;
+let deciding: Promise<void> | null = null;
 /**
  * Before anything else at startup, a first launch decides whether it starts with an empty store, and writes down
  * what it found before any other settings write, so no later launch is taken for a first one. If that can't be
- * written, nothing is used or made. A store found instead is opened as load() would be.
+ * written, nothing is used or made. A store found instead is opened as load() would be. One at a time: a load while
+ * it is tried again waits for the same one.
  */
-async function decideFirst() {
-  firstFailed = null;
-  if (!settings.firstLaunch() && !settings.isFresh()) return;
-  let c: ReturnType<typeof choose>;
-  try {
-    c = choose(true);
-  } catch (e) {
-    console.info('choosing:', (e as Error).message);
-    return;
-  }
-  firstFailed = await recordFirst(c, settings.saveFirst);
-  if (firstFailed) return;
-  if (isFresh(c)) {
-    toStore();
-    wantFresh = true;
-    makeFresh();
-  } else if (isProblem(c)) {
-    toStore();
-    firstProblem = c;
-  } else if (c && !isMove(c) && c.kind === 'store') {
-    toStore();
-    openTheStore(c).catch((e) => console.info('store:', (e as Error).message));
-  } else if (c && !isMove(c)) c.close?.();
+function decideFirst(): Promise<void> {
+  deciding ??= (async () => {
+    if (!settings.firstLaunch() && !settings.isFresh()) {
+      firstFailed = null;
+      return;
+    }
+    const { chosen: c, failed } = await chooseFirst(() => choose(true), settings.saveFirst);
+    firstFailed = failed;
+    if (failed || c === undefined) return;
+    if (isFresh(c)) {
+      toStore();
+      wantFresh = true;
+      makeFresh();
+    } else if (isProblem(c)) {
+      // Problems with a store are checked again by Try again, as at any launch.
+      toStore();
+      if (c.message === OCCUPIED) occupied = c;
+    } else if (c && !isMove(c) && c.kind === 'store') {
+      toStore();
+      openTheStore(c).catch((e) => console.info('store:', (e as Error).message));
+    } else if (c && !isMove(c)) c.close?.();
+  })().finally(() => {
+    deciding = null;
+  });
+  return deciding;
 }
 
 // ---------- the move ----------
@@ -426,7 +432,10 @@ function moveStart(): Promise<MoveResult> {
   if (!planned)
     return Promise.resolve({ ok: false, why: 'The move isn’t ready yet. Press Try again.', handedOff: false });
   const { root, plan } = planned;
-  offered = { root, plan: plan.then(strip) };
+  const stripped = plan.then(strip);
+  // Its failure is the move's own, and the page's, when they wait for it.
+  stripped.catch(() => {});
+  offered = { root, plan: stripped };
   moved = undefined;
   progress = undefined;
   moveStop = new AbortController();

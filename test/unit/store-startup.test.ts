@@ -9,6 +9,7 @@ import type { Backend } from '../../src/main/data/backend.ts';
 import {
   type Choosing,
   chooseBackend,
+  chooseFirst,
   chooseFolder,
   makeEmptyStore,
   recordFirst,
@@ -384,4 +385,32 @@ test('a first launch writes down what it found before anything else, or stops', 
     'The app’s settings couldn’t be saved, so its data wasn’t opened: The disk is full',
   );
   assert.equal(closed, 1, 'the store that was opened is closed');
+});
+
+test('a first launch that can’t look for the folder still writes down that it looked', async () => {
+  const saved: object[] = [];
+  const denied = () => {
+    throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
+  };
+  // Something that can't be looked at may be a folder, so it is never taken for nothing at all.
+  const r = await chooseFirst(denied, async (part) => {
+    saved.push(part);
+  });
+  assert.deepEqual([...saved], [{ seen: true }]);
+  assert.deepEqual(r, { chosen: undefined, failed: null });
+  // And if that can't be written either, nothing is used.
+  const stuck = await chooseFirst(denied, async () => {
+    throw new Error('The disk is full');
+  });
+  assert.equal(problem(stuck.failed), 'damaged');
+  assert.match(stuck.failed!.message, /The disk is full/);
+  // A choice that works is written down as recordFirst does.
+  const fresh = await chooseFirst(
+    () => ({ fresh: true }),
+    async (part) => {
+      saved.push(part);
+    },
+  );
+  assert.deepEqual(fresh, { chosen: { fresh: true }, failed: null });
+  assert.deepEqual(saved.at(-1), { fresh: true });
 });
