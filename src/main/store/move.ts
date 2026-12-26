@@ -24,9 +24,10 @@ import { type Db, openDb, openReadOnly } from './db.ts';
 import { flush, inside, sameBytes } from './files.ts';
 import { type FolderPlan, importFolder, inventory, listFolder, type Manifest, readFolder } from './import.ts';
 import { StoreLinks } from './links.ts';
+import { LATEST, MIGRATIONS } from './migrations/index.ts';
 import { checkPlace, DB, MOVING, realOf, storeState } from './paths.ts';
 import { readStore } from './read.ts';
-import { inTransaction } from './runner.ts';
+import { checkCompatible, inTransaction } from './runner.ts';
 
 export { MOVING };
 
@@ -40,7 +41,14 @@ export type MoveOptions = {
   home?: string;
   /** Waited for at each step of progress, and at each barrier. */
   hold?: (p: MoveProgress | Barrier) => Promise<void>;
+  /** Waits between measurements of the free space. */
+  wait?: (ms: number) => Promise<void>;
 };
+let removing: ((event: 'before' | 'removed', file: string) => void) | undefined;
+/** For tests: `fn` hears before a staging folder is removed, and of each thing removed from it. */
+export function watchRemoval(fn?: (event: 'before' | 'removed', file: string) => void) {
+  removing = fn;
+}
 /** The plan as the page shows it, bound to the manifest of the folder it was made from. Not sent to the page. */
 export type MovePlan = Shown & { manifest: Manifest };
 type Heard = { heard?: (p: MoveProgress) => void };
@@ -56,6 +64,11 @@ const NOT_LIGHT = 'This PetSits folder isn’t a light folder, so it can’t be 
 const OVERLAP =
   'The app can’t keep its data inside the PetSits folder, or the folder inside its data. Please ask for help before moving.';
 const NOT_SAME = 'doesn’t match the PetSits folder';
+const OWN = 'The new copy didn’t pass its own check.';
+const FAILED = 'The app couldn’t finish the move. Nothing has changed.';
+/** How often, and how long apart, the free space is measured again when the disk is slow to show it. */
+const RETRIES = 5;
+const RETRY_MS = 1000;
 
 const MB = 1e6;
 const GB = 1e9;
@@ -133,7 +146,7 @@ function storeAt(store: string): StoreAt {
   const state = storeState(store);
   if (state === 'ready') return { state: 'blocked', why: READY };
   if (state === 'newer') return { state: 'blocked', why: NEWER };
-  if (state === 'not-ready') return madeByApp(store) ? { state: 'unfinished' } : { state: 'blocked', why: ASK };
+  if (state === 'not-ready') return begunByApp(store) ? { state: 'unfinished' } : { state: 'blocked', why: ASK };
   if (state === 'damaged') return { state: 'blocked', why: ASK };
   // No database: an empty folder is taken over by the rename, and anything else is someone's.
   try {
@@ -142,22 +155,17 @@ function storeAt(store: string): StoreAt {
     return { state: 'blocked', why: ASK };
   }
 }
-/** A store the app's own code began: it has the app's `meta` and `_migrations`. */
-function madeByApp(store: string): boolean {
-  const file = path.join(store, DB);
-  let db: Db | undefined;
+/**
+ * A store the app's own code began and didn't finish: plan 1's history of migrations is all there, as the app would
+ * check it before opening it. (storeState has already found it isn't marked ready.)
+ */
+function begunByApp(store: string): boolean {
   try {
-    db = openReadOnly(file, 'node', { immutable: !fs.existsSync(`${file}-wal`) });
-    const names = db
-      .all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('meta', '_migrations')")
-      .map((r) => r.name);
-    return names.length === 2;
+    // Read as storeState reads it, so a store with no -wal gets nothing written beside it.
+    const file = path.join(store, DB);
+    return checkCompatible(file, MIGRATIONS, 'node', { immutable: !fs.existsSync(`${file}-wal`) }).version > 0;
   } catch {
     return false;
-  } finally {
-    try {
-      db?.close();
-    } catch {}
   }
 }
 
@@ -180,7 +188,7 @@ async function sizeOf(dir: string): Promise<number> {
   return n;
 }
 /** The move's own staging folders beside the store, left by a move that ended before it finished, and their size. */
-async function abandoned(root: string, store: string): Promise<{ dir: string; size: number }[]> {
+async function abandoned(root: string, store: string): Promise<{ dir: string; size: number; ino: number }[]> {
   const parent = path.dirname(path.resolve(store));
   const named = new RegExp(`^${path.basename(store).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.moving-(\\d+)-(\\d+)$`);
   let names: string[];
@@ -190,13 +198,14 @@ async function abandoned(root: string, store: string): Promise<{ dir: string; si
     return [];
   }
   const [realRoot, realStore] = [realOf(root), realOf(store)];
-  const out: { dir: string; size: number }[] = [];
+  const out: { dir: string; size: number; ino: number }[] = [];
   for (const name of names) {
     const m = named.exec(name);
     if (!m) continue;
     const dir = path.join(parent, name);
     try {
-      if (!(await fsp.lstat(dir)).isDirectory()) continue;
+      const st = await fsp.lstat(dir);
+      if (!st.isDirectory()) continue;
       const markerFile = path.join(dir, MOVING);
       if (!(await fsp.lstat(markerFile)).isFile()) continue;
       const marker = JSON.parse(await fsp.readFile(markerFile, 'utf8')) as Record<string, unknown> | null;
@@ -205,10 +214,30 @@ async function abandoned(root: string, store: string): Promise<{ dir: string; si
       if (marker.root !== realRoot || marker.store !== realStore) continue;
       if (pid !== Number(m[1]) || time !== Number(m[2]) || !Number.isSafeInteger(pid) || (pid as number) <= 0) continue;
       if (alive(pid as number)) continue;
-      out.push({ dir, size: await sizeOf(dir) });
+      out.push({ dir, size: await sizeOf(dir), ino: st.ino });
     } catch {}
   }
   return out;
+}
+
+/**
+ * Removes a staging folder, but only if it is still the folder that was checked: a folder, not a link, with the same
+ * inode. Its marker goes last, so a stop part way leaves what is left still marked as the move's own. Says whether it
+ * was removed.
+ */
+async function removeStaging(dir: string, ino: number): Promise<boolean> {
+  removing?.('before', dir);
+  const st = await fsp.lstat(dir).catch(() => null);
+  if (!st || !st.isDirectory() || st.ino !== ino) return false;
+  for (const name of await fsp.readdir(dir)) {
+    if (name === MOVING) continue;
+    await fsp.rm(path.join(dir, name), { recursive: true, force: true });
+    removing?.('removed', path.join(dir, name));
+  }
+  await fsp.rm(path.join(dir, MOVING), { force: true });
+  removing?.('removed', path.join(dir, MOVING));
+  await fsp.rmdir(dir);
+  return true;
 }
 
 /** The nearest folder that exists on the way to `p`, from `p` itself up. */
@@ -227,25 +256,30 @@ const stepper = (o: MoveOptions & Heard) => async (p: MoveProgress) => {
 };
 
 /**
- * The plan, and the folder's reading it came from (none when the folder can't be read). `credit` is room the move
- * has just made by removing abandoned staging, which the disk may not show yet.
+ * The plan, and the folder's reading it came from (none when the folder can't be read). For the page, the free space
+ * counts abandoned staging the move will remove. For the move itself (`moving`), only what the disk shows counts:
+ * when that is too little, it is measured again a few times, as the disk can be slow to show room just made.
  */
 async function survey(
   root: string,
   store: string,
-  o: MoveOptions & Heard,
-  credit = 0,
+  o: MoveOptions & Heard & { signal?: AbortSignal },
+  moving = false,
 ): Promise<{ plan: MovePlan; folder: FolderPlan | null }> {
+  const empty = { sits: 0, stories: 0, photos: 0, shared: 0, onlyHere: 0, kept: 0, need: 0, free: 0, minutes: 1 };
+  // Nothing at the store's place is looked at when it is in her folder: even reading a store can write beside it.
+  if (overlaps(root, store)) return { plan: { ...empty, blocked: [OVERLAP], noticed: [], manifest: [] }, folder: null };
   const step = stepper(o);
   const home = o.home ?? os.homedir();
   const blocked: string[] = [];
-  const inv = await inventory(root, (done, of) => step({ step: 'looking', done, of }));
+  const inv = await inventory(root, (done, of) => step({ step: 'looking', done, of }), { signal: o.signal });
   for (const u of inv.unreadable) blocked.push(`${u.file === '.' ? 'The PetSits folder' : u.file} can’t be read.`);
+  for (const link of inv.links)
+    blocked.push(`The PetSits folder contains a link to another folder (${link}), so it can’t be moved as it is.`);
   if (!fs.existsSync(path.join(root, MARK))) blocked.push(NOT_LIGHT);
   const cloud = cloudPlace(root, home);
   if (cloud)
     blocked.push(`The PetSits folder is in ${cloud}. Drag it into your home folder first, then open the app again.`);
-  if (overlaps(root, store)) blocked.push(OVERLAP);
   try {
     checkPlace(store, home);
   } catch (e) {
@@ -261,15 +295,22 @@ async function survey(
       blocked.push((e as Error).message);
     }
 
-  const reclaim = (await abandoned(root, store)).reduce((n, a) => n + a.size, 0);
-  const measured = await (o.free ?? statfsFree)(nearest(path.dirname(path.resolve(store))));
-  const free = Math.max(measured + reclaim, credit);
   const need = folder
     ? spaceNeeded(folder.bytes, rowBytes(folder))
     : spaceNeeded(
         inv.files.reduce((n, f) => n + f.size, 0),
         0,
       );
+  const measure = () => (o.free ?? statfsFree)(nearest(path.dirname(path.resolve(store))));
+  let free: number;
+  if (moving) {
+    free = await measure();
+    const wait = o.wait ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)));
+    for (let n = 0; free < need && !blocked.length && n < RETRIES; n++) {
+      await wait(RETRY_MS);
+      free = await measure();
+    }
+  } else free = (await measure()) + (await abandoned(root, store)).reduce((n, a) => n + a.size, 0);
   if (free < need)
     blocked.push(
       `There isn’t enough room on this Mac. The move needs ${size(need, Math.ceil)}, and ${size(free, Math.floor)} is free.`,
@@ -287,7 +328,7 @@ async function survey(
     minutes: folder ? minutesFor(folder.copies.length + folder.kept.length, folder.bytes) : 1,
     blocked,
     noticed: folder?.noticed ?? [],
-    manifest: inv.files,
+    manifest: [...inv.files, ...inv.dirs],
   };
   return { plan, folder };
 }
@@ -334,12 +375,19 @@ export async function checkMove(
       0,
     ) + plan.kept.length;
   await heard?.({ step: 'checking', done: 0, of });
-  const db = openReadOnly(path.join(dir, DB));
+  let own = true;
+  // The store the app would open: this version's, with every migration's history as the app checks it.
   try {
+    own = checkCompatible(path.join(dir, DB), MIGRATIONS).version === LATEST;
+  } catch {
+    own = false;
+  }
+  let db: Db | undefined;
+  try {
+    db = openReadOnly(path.join(dir, DB));
     const integrity = db.all<{ integrity_check: string }>('PRAGMA integrity_check');
     const keys = db.all('PRAGMA foreign_key_check');
-    if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok' || keys.length)
-      problems.push('The app’s new copy didn’t pass its own check.');
+    if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok' || keys.length) own = false;
 
     const { rows, ...loaded } = plan.expected;
     if (!isDeepStrictEqual(readStore(db), loaded)) problems.push(`The app’s new copy of the sits ${NOT_SAME}.`);
@@ -425,9 +473,17 @@ export async function checkMove(
         }
     const keptByPath = new Map(keptRows.map((k) => [k.path, k.file]));
     for (const k of plan.kept) pairs.push({ row: () => keptByPath.get(k.path) ?? null, from: k.from, what: k.path });
+  } catch (e) {
+    // A copy that can't even be read, such as one SQLite finds damaged, didn't pass.
+    console.error('move: the new copy couldn’t be read:', e);
+    own = false;
+    pairs.length = 0;
   } finally {
-    db.close();
+    try {
+      db?.close();
+    } catch {}
   }
+  if (!own) problems.unshift(OWN);
 
   for (const [i, { row, from, what }] of pairs.entries()) {
     if (signal?.aborted) throw stopped();
@@ -442,7 +498,7 @@ export async function checkMove(
   if (signal?.aborted) throw stopped();
 
   // Last, and first in what it says: a folder changed since its manifest explains anything else.
-  if (!isDeepStrictEqual(await listFolder(root), plan.manifest)) problems.unshift(CHANGED);
+  if (!isDeepStrictEqual(await listFolder(root, signal), plan.manifest)) problems.unshift(CHANGED);
   return problems;
 }
 
@@ -457,9 +513,8 @@ function whyOf(e: unknown): string {
   const { errcode } = (e ?? {}) as { errcode?: unknown };
   // ENOSPC from a file, or SQLITE_FULL from the database.
   if (code(e) === 'ENOSPC' || (typeof errcode === 'number' && (errcode & 0xff) === 13)) return NO_ROOM;
-  const message = (e as Error | null)?.message || String(e);
-  console.info('move:', message);
-  return `The app couldn’t finish the move: ${message}`;
+  console.error('move:', e);
+  return FAILED;
 }
 
 /**
@@ -479,19 +534,10 @@ export async function moveFolder(
   if (overlaps(root, store)) return fail(OVERLAP);
   const parent = path.dirname(path.resolve(store));
   let staging: string | null = null;
+  let stagingIno = -1;
   try {
     // 1. Clean up: abandoned staging goes, and so does a store the app began and didn't finish, to the Trash.
-    const left = await abandoned(root, store);
-    let credit = 0;
-    if (left.length) {
-      const before = await (o.free ?? statfsFree)(nearest(parent));
-      let removed = 0;
-      for (const a of left) {
-        await fsp.rm(a.dir, { recursive: true, force: true });
-        removed += a.size;
-      }
-      credit = before + removed;
-    }
+    for (const a of await abandoned(root, store)) await removeStaging(a.dir, a.ino);
     const at = storeAt(store);
     if (at.state === 'unfinished') {
       if (!o.trash) return fail(ASK);
@@ -501,7 +547,7 @@ export async function moveFolder(
 
     // 2. Plan again, against the page: this checks the room again, and a folder changed since is never moved.
     if (o.signal?.aborted) throw stopped();
-    const { plan, folder } = await survey(root, store, o, credit);
+    const { plan, folder } = await survey(root, store, o, true);
     if (plan.blocked.length) return fail(plan.blocked[0]);
     if (!isDeepStrictEqual(plan.manifest, shown.manifest)) return fail(CHANGED_SINCE);
     if (!folder) return fail(CHANGED_SINCE);
@@ -513,8 +559,12 @@ export async function moveFolder(
     const dir = path.join(parent, `${path.basename(store)}.moving-${process.pid}-${time}`);
     await fsp.mkdir(dir);
     staging = dir;
+    stagingIno = (await fsp.lstat(dir)).ino;
     const marker = { root: realOf(root), store: realOf(store), dir: realOf(dir), pid: process.pid, time };
     await fsp.writeFile(path.join(dir, MOVING), `${JSON.stringify(marker, null, 2)}\n`, { flag: 'wx' });
+    // On the disk before anything is copied, so a copy left by a stop is always known to be the move's own.
+    await flush(path.join(dir, MOVING), 'r+');
+    await flush(dir);
     const step = stepper(o);
     await importFolder(root, dir, {
       plan: folder,
@@ -543,14 +593,21 @@ export async function moveFolder(
     await flush(dir);
     await o.hold?.('before-rename');
     if (o.signal?.aborted) throw stopped();
-    if (!isDeepStrictEqual(await listFolder(root), plan.manifest)) return fail(CHANGED);
+    if (!isDeepStrictEqual(await listFolder(root, o.signal), plan.manifest)) return fail(CHANGED);
     if (storeAt(store).state !== 'clear') return fail(ASK);
+    // Only the folder this move made, never a link put in its place.
+    const st = await fsp.lstat(dir);
+    if (!st.isDirectory() || st.ino !== stagingIno) {
+      console.error('move: the staging folder isn’t the one the move made:', dir);
+      return fail(FAILED);
+    }
+    if (o.signal?.aborted) throw stopped();
     await fsp.rename(dir, store);
     staging = null;
   } catch (e) {
     return fail(whyOf(e));
   } finally {
-    if (staging) await fsp.rm(staging, { recursive: true, force: true }).catch(() => {});
+    if (staging) await removeStaging(staging, stagingIno).catch(() => {});
   }
 
   // Handed off: from here the move has happened, whatever fails.

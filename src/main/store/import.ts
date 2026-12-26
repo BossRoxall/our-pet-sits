@@ -430,11 +430,13 @@ const pictureName = (rel: string) => {
  * Every file under the root that the import reads or keeps, in name order: all but dotfiles and the app's own
  * Backups and Trash. A folder that can't be listed goes to `failed`; a link to no file, or anything else that isn't
  * a file, to `odd`. So does a folder with a photo's name in All images or Selected images, which isn't looked in.
+ * `dirs` hears of each folder listed, the root as ''.
  */
 async function filesUnder(
   root: string,
   failed: (rel: string, e: Error) => void,
   odd: (rel: string) => void = () => {},
+  dirs: (rel: string, dir: string) => void = () => {},
 ): Promise<{ file: string; rel: string }[]> {
   const out: { file: string; rel: string }[] = [];
   const visit = async (dir: string, rel: string) => {
@@ -445,6 +447,7 @@ async function filesUnder(
       failed(rel || '.', e as Error);
       return;
     }
+    dirs(rel, dir);
     for (const d of list.sort(byName)) {
       if (d.name.startsWith('.') || (!rel && LEFT.has(d.name) && d.isDirectory())) continue;
       const file = path.join(dir, d.name);
@@ -466,29 +469,64 @@ async function filesUnder(
   return out;
 }
 
+/** What isn't a file: links to folders, and photo names that aren't files. Anything else is left behind. */
+async function sortOdd(root: string, odd: string[]) {
+  const links: string[] = [];
+  const pictures: string[] = [];
+  for (const rel of odd) {
+    const file = path.join(root, ...rel.split('/'));
+    const isLink = await fsp.lstat(file).then(
+      (s) => s.isSymbolicLink(),
+      () => false,
+    );
+    const toDir =
+      isLink &&
+      (await fsp.stat(file).then(
+        (s) => s.isDirectory(),
+        () => false,
+      ));
+    if (toDir) links.push(rel);
+    else if (pictureName(rel)) pictures.push(rel);
+  }
+  return { links, pictures };
+}
+
+/** A folder in the manifest: only that it is there, and which it is. */
+async function dirEntry(rel: string, dir: string): Promise<Manifest[number]> {
+  const st = await fsp.lstat(dir).catch(() => null);
+  return { path: rel ? `${rel}/` : './', size: 0, mtimeMs: 0, ino: st ? st.ino : -1 };
+}
+
 /**
  * Reads every file the import reads or keeps from start to end, and says which can't be read: all of them, not
  * only the first. A photo's name in All images or Selected images that isn't a file (a link to nothing, a folder)
  * can't be read either, as the copy would stop on it. Each file's size, time and inode go in the manifest before it
- * is read, so a plan made after this is bound to it. `heard` is waited for. `failRead` is for tests: an error it
- * gives stops the read of that file at `at` bytes.
+ * is read, so a plan made after this is bound to it; every folder goes in `dirs`, by its inode. `links` are the
+ * links to folders, which the move doesn't follow. `heard` is waited for. `signal` stops it between two files with
+ * an AbortError. `failRead` is for tests: an error it gives stops the read of that file at `at` bytes.
  */
 export async function inventory(
   root: string,
   heard?: (done: number, of: number) => unknown,
-  seams: { failRead?: (file: string, at: number) => Error | null } = {},
-): Promise<{ files: Manifest; unreadable: { file: string; why: string }[] }> {
+  seams: { failRead?: (file: string, at: number) => Error | null; signal?: AbortSignal } = {},
+): Promise<{ files: Manifest; dirs: Manifest; links: string[]; unreadable: { file: string; why: string }[] }> {
   const bad: { file: string; why: string }[] = [];
+  const odd: string[] = [];
+  const folders: [string, string][] = [];
   const found = await filesUnder(
     root,
     (file, e) => bad.push({ file, why: e.message }),
-    (rel) => {
-      if (pictureName(rel)) bad.push({ file: rel, why: 'it has the name of a photo, but it isn’t a file' });
-    },
+    (rel) => void odd.push(rel),
+    (rel, dir) => void folders.push([rel, dir]),
   );
+  const { links, pictures } = await sortOdd(root, odd);
+  for (const rel of pictures) bad.push({ file: rel, why: 'it has the name of a photo, but it isn’t a file' });
+  const dirs: Manifest = [];
+  for (const [rel, dir] of folders) dirs.push(await dirEntry(rel, dir));
   const files: Manifest = [];
   const buf = Buffer.alloc(CHUNK);
   for (const [i, { file, rel }] of found.entries()) {
+    if (seams.signal?.aborted) throw stopped();
     try {
       const st = await fsp.stat(file);
       files.push({ path: rel, size: st.size, mtimeMs: st.mtimeMs, ino: st.ino });
@@ -509,26 +547,30 @@ export async function inventory(
     }
     await heard?.(i + 1, found.length);
   }
-  return { files, unreadable: bad };
+  return { files, dirs, links, unreadable: bad };
 }
 
 /**
  * The manifest of the folder as it is now, without reading any file: what the move compares with the one made
- * when it was planned. It lists what `inventory` lists. What `inventory` would call unreadable (a folder that can't
- * be listed, a photo's name that isn't a file) is given as a path of its own, so it never matches; anything else
- * that isn't a file isn't moved, and isn't listed.
+ * when it was planned, `inventory`'s files and then its folders. What `inventory` would stop at (a folder that can't
+ * be listed, a link to a folder, a photo's name that isn't a file) is given as a path of its own, so it never
+ * matches; anything else that isn't a file isn't moved, and isn't listed. `signal` stops it between two files.
  */
-export async function listFolder(root: string): Promise<Manifest> {
-  const files: Manifest = [];
+export async function listFolder(root: string, signal?: AbortSignal): Promise<Manifest> {
   const never = (rel: string) => ({ path: rel, size: -1, mtimeMs: -1, ino: -1 });
+  const odd: string[] = [];
+  const folders: [string, string][] = [];
+  const unlisted: Manifest = [];
   const found = await filesUnder(
     root,
-    (rel) => void files.push(never(`${rel}/`)),
-    (rel) => {
-      if (pictureName(rel)) files.push(never(rel));
-    },
+    (rel) => void unlisted.push(never(`${rel}/`)),
+    (rel) => void odd.push(rel),
+    (rel, dir) => void folders.push([rel, dir]),
   );
+  const { links, pictures } = await sortOdd(root, odd);
+  const files: Manifest = [...unlisted, ...[...links, ...pictures].map(never)];
   for (const { file, rel } of found) {
+    if (signal?.aborted) throw stopped();
     try {
       const st = await fsp.stat(file);
       files.push({ path: rel, size: st.size, mtimeMs: st.mtimeMs, ino: st.ino });
@@ -536,6 +578,7 @@ export async function listFolder(root: string): Promise<Manifest> {
       files.push(never(rel));
     }
   }
+  for (const [rel, dir] of folders) files.push(await dirEntry(rel, dir));
   return files;
 }
 

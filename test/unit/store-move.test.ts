@@ -14,6 +14,7 @@ import { StoreBackend } from '../../src/main/store/backend.ts';
 import { type Db, openDb, openReadOnly } from '../../src/main/store/db.ts';
 import { failPut, watchFlush } from '../../src/main/store/files.ts';
 import { importFolder, inventory, readFolder } from '../../src/main/store/import.ts';
+import { LATEST } from '../../src/main/store/migrations/index.ts';
 import {
   type Barrier,
   checkMove,
@@ -23,6 +24,7 @@ import {
   moveFolder,
   planMove,
   spaceNeeded,
+  watchRemoval,
 } from '../../src/main/store/move.ts';
 import { storeState } from '../../src/main/store/paths.ts';
 import type { MoveProgress } from '../../src/shared/types.ts';
@@ -39,6 +41,9 @@ const CHANGED = 'The PetSits folder changed during the move, so the app didn’t
 const NO_ROOM = 'The Mac ran out of room during the move. Nothing has changed.';
 const STOPPED = 'The move was stopped. Nothing has changed.';
 const ASK = 'Something is already where the app keeps its data. Please ask for help before moving.';
+const OWN = 'The new copy didn’t pass its own check.';
+const FAILED = 'The app couldn’t finish the move. Nothing has changed.';
+const NO_SPACE = /^There isn’t enough room on this Mac\./;
 /** A photo she added after the light folder was made: an original nobody linked, and an edited shared copy. */
 const ADDED = '2030-02-06 08.00.00 ADDED.jpg';
 
@@ -79,6 +84,7 @@ function opts(t: test.TestContext, more: Options = {}): Options {
   return {
     free: async () => PLENTY,
     home: NO_HOME,
+    wait: async () => {},
     trash: async (file) => fs.renameSync(file, path.join(bin, `${path.basename(file)} ${++n}`)),
     ...more,
   };
@@ -191,9 +197,11 @@ test('the plan counts what will move, what it needs, and estimates time', async 
   assert.equal(plan.minutes, 1);
   assert.deepEqual(plan.blocked, []);
   assert.deepEqual(plan.noticed, folder.noticed);
-  assert.deepEqual(plan.manifest, (await inventory(f.root)).files);
+  const looked = await inventory(f.root);
+  assert.deepEqual(plan.manifest, [...looked.files, ...looked.dirs]);
+  assert.ok(looked.dirs.some((d) => d.path === `Timeline/${F1}/All images/`));
   assert.ok(heard.length > 0 && heard.every((p) => p.step === 'looking'));
-  assert.deepEqual(heard.at(-1), { step: 'looking', done: plan.manifest.length, of: plan.manifest.length });
+  assert.deepEqual(heard.at(-1), { step: 'looking', done: looked.files.length, of: looked.files.length });
   assert.deepEqual(fs.readdirSync(parent), [], 'planning writes nothing');
 
   // The formulas, on a family her size.
@@ -305,7 +313,6 @@ test('a folder with oddities moves', async (t) => {
     write(path.join(sitDir(f, F2), D.DETAILS), '{"photos": {"caf');
     // Things that aren't files, outside All images and Selected images: noticed, and left where they are.
     fs.symlinkSync(path.join(f.dir, 'nowhere.txt'), path.join(f.dir, 'old link.txt'));
-    fs.symlinkSync(f.timeline, path.join(f.root, 'Timeline again'));
     const csv = f.csv();
     write(
       path.join(f.root, 'timeline.csv'),
@@ -412,8 +419,8 @@ test('a crashed move’s copy is reclaimed for the retry', async (t) => {
   const { need } = await planMove(f.root, store, opts(t));
   const left = abandoned(parent, f.root);
   write(path.join(left, 'files', '1.jpg'), crypto.randomBytes(5_000_000));
-  // Too little by itself, and enough once the abandoned copy is counted.
-  const o = opts(t, { free: async () => need - 1 });
+  // Too little while it is there, and enough once it has gone: the page counts it, and the move measures again.
+  const o = opts(t, { free: async () => (fs.existsSync(left) ? need - 1 : need - 1 + 5_000_000) });
   const plan = await planMove(f.root, store, o);
   assert.deepEqual(plan.blocked, []);
   assert.ok(plan.free >= need - 1 + 5_000_000);
@@ -421,6 +428,48 @@ test('a crashed move’s copy is reclaimed for the retry', async (t) => {
   assert.deepEqual(await moveFolder(f.root, store, plan, o), { ok: true });
   assert.equal(fs.existsSync(left), false);
   assert.equal(storeState(store), 'ready');
+});
+
+test('room the disk is slow to give back is waited for, and room that never comes blocks', async (t) => {
+  const f = await family(t);
+  const { need } = await planMove(f.root, place(t).store, opts(t));
+  // The disk shows the room two measurements after the copy has gone.
+  {
+    const { parent, store } = place(t);
+    const left = abandoned(parent, f.root);
+    write(path.join(left, 'files', '1.jpg'), crypto.randomBytes(5_000_000));
+    let after = 0;
+    const waits: number[] = [];
+    const o = opts(t, {
+      free: async () => (fs.existsSync(left) || ++after <= 2 ? need - 1 : need),
+      wait: async (ms) => void waits.push(ms),
+    });
+    const plan = await planMove(f.root, store, o);
+    assert.deepEqual(await moveFolder(f.root, store, plan, o), { ok: true });
+    assert.deepEqual(waits, [1000, 1000]);
+  }
+  // The room never shows: the copy's size is never taken on trust, and nothing is copied.
+  {
+    const { parent, store } = place(t);
+    const left = abandoned(parent, f.root);
+    write(path.join(left, 'files', '1.jpg'), crypto.randomBytes(5_000_000));
+    const waits: number[] = [];
+    const steps = new Set<string>();
+    const o = opts(t, {
+      free: async () => need - 1,
+      wait: async (ms) => void waits.push(ms),
+      heard: (p) => void steps.add(p.step),
+    });
+    const plan = await planMove(f.root, store, o);
+    assert.deepEqual(plan.blocked, [], 'the page counts the copy that will go');
+    const r = await moveFolder(f.root, store, plan, o);
+    assert.equal(r.ok, false);
+    assert.match(r.ok ? '' : r.why, NO_SPACE);
+    assert.equal(steps.has('copying'), false);
+    assert.equal(fs.existsSync(left), false, 'the abandoned copy went');
+    assert.deepEqual(waits, [1000, 1000, 1000, 1000, 1000]);
+    nothingMade(parent, store);
+  }
 });
 
 test('a handoff whose parent flush fails is still a handoff', async (t) => {
@@ -519,6 +568,16 @@ test('the folder changing during the move stops the switch', async (t) => {
       (f, p) => {
         if (!isProgress(p) || p.step !== 'checking' || p.done !== p.of) return false;
         write(path.join(f.dir, L.STORY), 'Rewritten while the move was checking.');
+        return true;
+      },
+      CHANGED,
+    ],
+    [
+      'an empty sit folder added just before the rename',
+      null,
+      (f, p) => {
+        if (p !== 'before-rename') return false;
+        fs.mkdirSync(path.join(f.timeline, '2030-03-01 to 2030-03-02 - England - Newby'));
         return true;
       },
       CHANGED,
@@ -662,7 +721,8 @@ test('only the move’s own abandoned staging is removed', async (t) => {
 
 test('each part of the check stands on its own', async (t) => {
   const f = await family(t);
-  const { files: manifest } = await inventory(f.root);
+  const looked = await inventory(f.root);
+  const manifest = [...looked.files, ...looked.dirs];
   const folder = await readFolder(f.root);
   const { store: dir } = place(t);
   await importFolder(f.root, dir, { plan: folder });
@@ -717,7 +777,7 @@ test('each part of the check stands on its own', async (t) => {
   db.exec('PRAGMA foreign_keys = OFF');
   db.run("INSERT INTO photos(id, sit_id, name, kind) VALUES(999, 999, 'x.jpg', 'photo')");
   db.close();
-  assert.deepEqual(await checkMove(f.root, dir, of()), ['The app’s new copy didn’t pass its own check.']);
+  assert.deepEqual(await checkMove(f.root, dir, of()), [OWN]);
 
   // A folder changed since its manifest is said first.
   write(path.join(f.dir, 'new.txt'), 'new');
@@ -773,4 +833,219 @@ test('opening the store removes a marker left by a handoff', async (t) => {
   stopAtEnd(t, () => b.close());
   assert.equal(fs.existsSync(path.join(store, MOVING)), false);
   assert.ok((await b.load())!.entries.length);
+});
+
+/** Spoils the new copy at the start of the check. */
+async function spoiled(t: test.TestContext, f: Family, spoil: (db: Db, dir: string) => void) {
+  const { parent, store } = place(t);
+  const plan = await planMove(f.root, store, opts(t));
+  const r = await moveFolder(f.root, store, plan, {
+    ...opts(t),
+    hold: async (p) => {
+      if (!isProgress(p) || p.step !== 'checking' || p.done !== 0) return;
+      const dir = path.join(parent, stagings(parent)[0]);
+      const db = openDb(path.join(dir, 'pets.db'));
+      try {
+        spoil(db, dir);
+      } finally {
+        db.close();
+      }
+    },
+  });
+  return { r, parent, store };
+}
+
+test('a new copy the app would refuse to open fails the check', async (t) => {
+  const f = await family(t);
+  const spoils: [string, (db: Db, dir: string) => void][] = [
+    ['newer than the app', (db) => db.exec(`PRAGMA user_version = ${LATEST + 1}`)],
+    ['a migration changed', (db) => void db.run("UPDATE _migrations SET sha256 = 'changed' WHERE version = 1")],
+    [
+      'not a database at all',
+      (_, dir) => {
+        const h = fs.openSync(path.join(dir, 'pets.db'), 'r+');
+        fs.writeSync(h, Buffer.alloc(100));
+        fs.closeSync(h);
+      },
+    ],
+  ];
+  for (const [name, spoil] of spoils) {
+    const { r, parent, store } = await spoiled(t, f, spoil);
+    assert.deepEqual(r, { ok: false, why: OWN, handedOff: false }, name);
+    nothingMade(parent, store);
+  }
+});
+
+test('what went wrong is said plainly', async (t) => {
+  const f = await family(t);
+  const { parent, store } = place(t);
+  const plan = await planMove(f.root, store, opts(t));
+  const r = await moveFolder(f.root, store, plan, {
+    ...opts(t),
+    hold: async (p) => {
+      if (p === 'before-rename') throw new Error('EIO: i/o error, a technical message');
+    },
+  });
+  assert.deepEqual(r, { ok: false, why: FAILED, handedOff: false });
+  nothingMade(parent, store);
+});
+
+test('a cleanup cut short is finished by the next move', async (t) => {
+  const f = await family(t);
+  const { parent, store } = place(t);
+  const left = abandoned(parent, f.root);
+  for (const n of ['files/1.jpg', 'files/2.jpg', 'small/1.jpg', 'pets.db', 'kept/1.json'])
+    write(path.join(left, n), crypto.randomBytes(10_000));
+  let removed = 0;
+  let markerGoneEarly = false;
+  watchRemoval((event, file) => {
+    if (event !== 'removed') return;
+    if (file !== path.join(left, MOVING) && !fs.existsSync(path.join(left, MOVING))) markerGoneEarly = true;
+    if (++removed === 2) throw new Error('the app was killed');
+  });
+  stopAtEnd(t, () => watchRemoval());
+  const plan = await planMove(f.root, store, opts(t));
+  assert.equal((await moveFolder(f.root, store, plan, opts(t))).ok, false);
+  assert.equal(markerGoneEarly, false, 'the marker goes last');
+  assert.ok(fs.existsSync(path.join(left, MOVING)), 'what is left is still the move’s own');
+  watchRemoval();
+  assert.deepEqual(await moveFolder(f.root, store, await planMove(f.root, store, opts(t)), opts(t)), { ok: true });
+  assert.equal(fs.existsSync(left), false);
+});
+
+test('a staging folder swapped for a link is never followed', async (t) => {
+  const f = await family(t);
+  // A candidate swapped between its check and its removal is left alone, and so is what it points to.
+  {
+    const { parent, store } = place(t);
+    const left = abandoned(parent, f.root);
+    write(path.join(left, 'files', '1.jpg'), 'keep me');
+    const moved = path.join(tempDir(t, 'pets-moved-'), 'moved');
+    watchRemoval((event, dir) => {
+      if (event !== 'before' || dir !== left) return;
+      fs.renameSync(left, moved);
+      fs.symlinkSync(moved, left);
+    });
+    stopAtEnd(t, () => watchRemoval());
+    const plan = await planMove(f.root, store, opts(t));
+    assert.deepEqual(await moveFolder(f.root, store, plan, opts(t)), { ok: true });
+    watchRemoval();
+    assert.ok(fs.lstatSync(left).isSymbolicLink(), 'the link is left');
+    assert.equal(fs.readFileSync(path.join(moved, 'files', '1.jpg'), 'utf8'), 'keep me');
+    assert.ok(fs.existsSync(path.join(moved, MOVING)));
+  }
+  // The move's own staging folder swapped for a link before the rename: nothing is put in place.
+  {
+    const { parent, store } = place(t);
+    const moved = path.join(tempDir(t, 'pets-moved-'), 'moved');
+    const plan = await planMove(f.root, store, opts(t));
+    const r = await moveFolder(f.root, store, plan, {
+      ...opts(t),
+      hold: async (p) => {
+        if (p !== 'before-rename') return;
+        const dir = path.join(parent, stagings(parent)[0]);
+        fs.renameSync(dir, moved);
+        fs.symlinkSync(moved, dir);
+      },
+    });
+    assert.equal(r.ok, false);
+    assert.throws(() => fs.lstatSync(store), { code: 'ENOENT' });
+    assert.ok(fs.existsSync(path.join(moved, 'pets.db')), 'what the link points to is left alone');
+  }
+});
+
+test('a link to another folder blocks the plan', async (t) => {
+  const f = await family(t);
+  const elsewhere = path.join(tempDir(t, 'pets-elsewhere-'), 'All images');
+  fs.renameSync(path.join(f.dir, 'All images'), elsewhere);
+  fs.symlinkSync(elsewhere, path.join(f.dir, 'All images'));
+  const { parent, store } = place(t);
+  const plan = await planMove(f.root, store, opts(t));
+  assert.deepEqual(plan.blocked, [
+    `The PetSits folder contains a link to another folder (Timeline/${F1}/All images), so it can’t be moved as it is.`,
+  ]);
+  assert.equal((await moveFolder(f.root, store, plan, opts(t))).ok, false);
+  nothingMade(parent, store);
+});
+
+test('a store inside the folder is never opened', async (t) => {
+  const f = await family(t);
+  // A store with its -wal beside it, as a store in use has, inside the folder.
+  const made = place(t);
+  await importFolder(f.root, made.store, { ready: true });
+  const open = openDb(path.join(made.store, 'pets.db'));
+  open.run("INSERT INTO meta(key, value) VALUES('note', 'in the wal')");
+  const store = path.join(f.root, 'App data', 'store');
+  fs.mkdirSync(store, { recursive: true });
+  for (const n of ['pets.db', 'pets.db-wal']) fs.copyFileSync(path.join(made.store, n), path.join(store, n));
+  open.close();
+  const before = snapshot(f.root);
+  const plan = await planMove(f.root, store, opts(t));
+  assert.ok(plan.blocked.length && plan.blocked[0].startsWith('The app can’t keep its data inside the PetSits folder'));
+  assert.equal((await moveFolder(f.root, store, plan, opts(t))).ok, false);
+  assert.deepEqual(snapshot(f.root), before);
+});
+
+test('a store whose history is missing is never taken for one the app began', async (t) => {
+  const f = await family(t);
+  const { parent, store } = place(t);
+  await importFolder(f.root, store);
+  const db = openDb(path.join(store, 'pets.db'));
+  db.run('DELETE FROM _migrations');
+  db.close();
+  const was = snapshot(store);
+  const plan = await planMove(f.root, store, opts(t));
+  assert.deepEqual(plan.blocked, [ASK]);
+  assert.deepEqual(await moveFolder(f.root, store, plan, opts(t)), { ok: false, why: ASK, handedOff: false });
+  assert.deepEqual(snapshot(store), was);
+  assert.deepEqual(stagings(parent), []);
+});
+
+test('a stop during the last look at the folder is honoured', async (t) => {
+  const f = await family(t);
+  const { parent, store } = place(t);
+  const plan = await planMove(f.root, store, opts(t));
+  // Asked once just after the barrier, then once for each file of the last look: it says stop part way through it.
+  let armed = false;
+  let asked = 0;
+  const signal = {
+    get aborted() {
+      return armed && ++asked > 3;
+    },
+  } as AbortSignal;
+  const r = await moveFolder(f.root, store, plan, {
+    ...opts(t),
+    signal,
+    hold: async (p) => {
+      if (p === 'before-rename') armed = true;
+    },
+  });
+  assert.deepEqual(r, { ok: false, why: STOPPED, handedOff: false });
+  assert.ok(asked > 3 && asked < plan.manifest.length, `asked ${asked} times`);
+  nothingMade(parent, store);
+});
+
+test('the marker is flushed before anything is copied', async (t) => {
+  const f = await family(t);
+  const { parent, store } = place(t);
+  const flushed: string[] = [];
+  watchFlush((file) => void flushed.push(path.resolve(file)));
+  stopAtEnd(t, () => watchFlush());
+  let before: string[] = [];
+  const plan = await planMove(f.root, store, opts(t));
+  const r = await moveFolder(f.root, store, plan, {
+    ...opts(t),
+    hold: async (p) => {
+      if (isProgress(p) && p.step === 'copying' && p.done === 1) before = [...flushed];
+    },
+  });
+  watchFlush();
+  assert.deepEqual(r, { ok: true });
+  const dir = before.find((file) => path.basename(file) === MOVING);
+  assert.ok(dir, 'the marker was flushed');
+  assert.ok(before.indexOf(path.dirname(dir)) > before.indexOf(dir), 'and then its folder');
+  assert.ok(path.basename(path.dirname(dir)).startsWith('store.moving-'));
+  assert.ok(
+    path.dirname(path.dirname(dir)) === path.resolve(parent) || real(path.dirname(path.dirname(dir))) === real(parent),
+  );
 });
