@@ -398,20 +398,18 @@ test('a store in iCloud Drive is refused', (t) => {
 test('a store at an older version is copied before it is upgraded', (t) => {
   const dir = where(t);
   const copies = () => fs.readdirSync(dir).filter((n) => /^before-v\d+-.*\.db$/.test(n));
-  openStore(dir).close();
+  openStore(dir, MIGRATIONS.slice(0, 1)).close();
   assert.deepEqual(copies(), []);
-  const extra = { version: LATEST + 1, name: '0002-extra', sql: 'CREATE TABLE extra(a TEXT);' };
-  const db = openStore(dir, [...MIGRATIONS, extra]);
-  db.close();
+  openStore(dir).close();
   assert.equal(copies().length, 1);
   assert.match(copies()[0], /^before-v1-\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.db$/);
   const copy = openReadOnly(path.join(dir, copies()[0]));
   assert.equal(copy.get<{ user_version: number }>('PRAGMA user_version')?.user_version, 1);
   copy.close();
-  openStore(dir, [...MIGRATIONS, extra]).close();
+  openStore(dir).close();
   assert.equal(copies().length, 1, 'a store already at the latest version makes no copy');
   const now = openDb(path.join(dir, 'pets.db'));
-  assert.equal(now.get<{ user_version: number }>('PRAGMA user_version')?.user_version, LATEST + 1);
+  assert.equal(now.get<{ user_version: number }>('PRAGMA user_version')?.user_version, LATEST);
   now.close();
 });
 

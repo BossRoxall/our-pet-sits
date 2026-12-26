@@ -38,6 +38,37 @@ test('the first schema applies and passes its own checks', (t) => {
   db.close();
 });
 
+test('the second migration adds kept and nothing else', (t) => {
+  const tablesOf = (db: Db) =>
+    db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((r) => r.name);
+  const one = openDb(path.join(tempDir(t, 'store-schema-'), 'pets.db'));
+  migrate(one, MIGRATIONS.slice(0, 1));
+  const before = tablesOf(one);
+  one.close();
+  const db = store(t);
+  assert.equal(LATEST, 2);
+  assert.deepEqual(tablesOf(db), [...before, 'kept'].sort());
+  assert.deepEqual(
+    db
+      .all<{ name: string; type: string; notnull: number; pk: number }>('PRAGMA table_info(kept)')
+      .map((c) => [c.name, c.type, c.notnull, c.pk]),
+    [
+      ['id', 'INTEGER', 0, 1],
+      ['path', 'TEXT', 1, 0],
+      ['file', 'TEXT', 1, 0],
+      ['size', 'INTEGER', 1, 0],
+      ['kind', 'TEXT', 1, 0],
+    ],
+  );
+  db.run("INSERT INTO kept(path, file, size, kind) VALUES('a/b.txt', 'kept/1.txt', 3, 'other')");
+  assert.throws(() => db.run("INSERT INTO kept(path, file, size, kind) VALUES('a/b.txt', 'kept/2.txt', 3, 'other')"));
+  assert.throws(() => db.run("INSERT INTO kept(path, file, size, kind) VALUES('c', 'kept/3', 3, 'bogus')"));
+  assert.throws(() => db.run("INSERT INTO kept(path, file, size, kind) VALUES('d', 'kept/4', NULL, 'list')"));
+  for (const kind of ['list', 'paper', 'other'])
+    db.run('INSERT INTO kept(path, file, size, kind) VALUES(?, ?, 0, ?)', [kind, `kept/${kind}`, kind]);
+  db.close();
+});
+
 test('deleting a sit takes its story, photos and their tags and pets with it', (t) => {
   const db = store(t);
   db.run(
@@ -107,6 +138,7 @@ test('a migration that has shipped never changes', () => {
   // migration must never be edited once it has shipped: a change goes in a new migration, added after the others.
   const SHIPPED: Record<number, string> = {
     1: '0730054e2f1d4e71a6c629419c4e1abcafefa5dbe375753eeb311b56a304b4d8',
+    2: 'e47bf42a2189cee7435348bfdec41b33f0e8c1ef7c7eef668856ee95cfae998e',
   };
   assert.deepEqual(
     Object.fromEntries(MIGRATIONS.filter((m) => m.version in SHIPPED).map((m) => [m.version, sha256(m.sql)])),
