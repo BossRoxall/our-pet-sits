@@ -114,6 +114,22 @@ export async function prepare(
 export async function prepareFolder(t: TestContext, o: Parameters<typeof prepare>[1] = {}): Promise<Prepared> {
   return { ...(await prepare(t, o)), notNow: true };
 }
+/**
+ * As `prepare`, with the family's folder made a light folder, so a launch is offered the move. Its "Trash" is outside
+ * the folder, so nothing the app throws away changes the folder.
+ */
+export async function prepareLight(t: TestContext, o: Parameters<typeof prepare>[1] = {}): Promise<Prepared> {
+  const { light } = await import('../unit/backends.ts');
+  const p = await prepare(t, {
+    ...o,
+    family: async (f) => {
+      await light(f);
+      await o.family?.(f);
+    },
+  });
+  fs.rmdirSync(p.trash);
+  return { ...p, trash: tempDir(t, 'pets-trash-') };
+}
 /** As `start`, in folder mode: on a light folder, the move page is answered with Not now. */
 export async function startFolder(
   t: TestContext,

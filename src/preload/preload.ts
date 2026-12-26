@@ -40,6 +40,7 @@ const api: Api = {
   moveStart: call('move-start'),
   moveLater: call('move-later'),
   movePlanAgain: call('move-plan-again'),
+  moveSeen: call('move-seen'),
   onMoveProgress: (fn) => {
     const heard = (_e: Electron.IpcRendererEvent, p: MoveProgress) => fn(p);
     ipcRenderer.on('move-progress', heard);

@@ -1049,3 +1049,77 @@ test('the marker is flushed before anything is copied', async (t) => {
     path.dirname(path.dirname(dir)) === path.resolve(parent) || real(path.dirname(path.dirname(dir))) === real(parent),
   );
 });
+
+test('the handoff is written down just before the rename, and a failure to write it stops the move', async (t) => {
+  const f = await family(t);
+  const { parent, store } = place(t);
+  const before = snapshot(f.root);
+  const plan = await planMove(f.root, store, opts(t));
+  const order: string[] = [];
+  const r = await moveFolder(f.root, store, plan, {
+    ...opts(t),
+    hold: async (p) => {
+      if (!isProgress(p)) order.push(p);
+    },
+    beforeRename: async (staging) => {
+      order.push('beforeRename');
+      assert.equal(staging, real(path.join(parent, stagings(parent)[0])), 'it is told the staging folder');
+      assert.equal(storeState(staging), 'ready', 'which is finished');
+      assert.equal(fs.existsSync(store), false, 'and not yet in place');
+    },
+  });
+  assert.deepEqual(r, { ok: true });
+  assert.deepEqual(order, ['before-rename', 'beforeRename', 'after-rename']);
+
+  const { store: other } = place(t);
+  const failed = await moveFolder(f.root, other, await planMove(f.root, other, opts(t)), {
+    ...opts(t),
+    beforeRename: async () => {
+      throw new Error('the settings couldn’t be saved');
+    },
+  });
+  assert.equal(failed.ok, false);
+  assert.equal((failed as { handedOff: boolean }).handedOff, false);
+  nothingMade(path.dirname(other), other);
+  assert.deepEqual(snapshot(f.root), before);
+});
+
+test('a handoff that didn’t happen is unwritten before its staging folder goes, or the folder stays', async (t) => {
+  const f = await family(t);
+  const before = snapshot(f.root);
+  const order: string[] = [];
+  const { parent, store } = place(t);
+  let staging = '';
+  const r = await moveFolder(f.root, store, await planMove(f.root, store, opts(t)), {
+    ...opts(t),
+    beforeRename: async (dir) => {
+      staging = dir;
+      order.push('written');
+      // Something arrives where the store goes, so the rename fails.
+      write(path.join(store, 'theirs.txt'), 'someone’s');
+    },
+    handoffFailed: async () => {
+      order.push(fs.existsSync(staging) ? 'unwritten, staging there' : 'unwritten, staging gone');
+    },
+  });
+  assert.equal(r.ok, false);
+  assert.deepEqual(order, ['written', 'unwritten, staging there']);
+  assert.deepEqual(stagings(parent), [], 'then the staging folder goes');
+  assert.deepEqual(fs.readdirSync(store), ['theirs.txt'], 'what arrived is left alone');
+
+  // If the record can't be unwritten, the staging folder stays, so the record still names something that is there.
+  const { parent: other, store: second } = place(t);
+  const failed = await moveFolder(f.root, second, await planMove(f.root, second, opts(t)), {
+    ...opts(t),
+    beforeRename: async () => {
+      throw new Error('the settings couldn’t be saved');
+    },
+    handoffFailed: async () => {
+      throw new Error('nor now');
+    },
+  });
+  assert.equal(failed.ok, false);
+  assert.equal(stagings(other).length, 1, 'the staging folder is left');
+  assert.equal(fs.existsSync(second), false, 'and nothing is in place');
+  assert.deepEqual(snapshot(f.root), before);
+});

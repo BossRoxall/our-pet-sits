@@ -350,6 +350,8 @@ export interface Api {
   moveLater(): Promise<LoadResult>;
   /** Looks at the folder again, for a new plan. */
   movePlanAgain(): Promise<LoadResult>;
+  /** The page has said the move worked ("Carry on"): from now on the app opens the store's timeline. */
+  moveSeen(): Promise<LoadResult>;
   /** How far the move, or the look at the folder before it, has come. The function given back stops listening. */
   onMoveProgress(fn: (p: MoveProgress) => void): () => void;
   /** Why a photo that is kept in Photos couldn't be had, or null. */

@@ -2,6 +2,7 @@
 // that can't be opened is a problem to show, never a reason to go back to the folder, which would hide every edit
 // made since. A light folder with no store is offered the move, and a truly first launch with nothing anywhere gets
 // an empty store. Pure: everything it needs is passed in, so nothing here imports electron or settings.ts.
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { flush } from '../store/files.ts';
@@ -30,6 +31,11 @@ export interface Choosing {
   first: boolean;
   /** Anything is there, at `root` or anywhere else the app would look for a folder. */
   found: (root: string) => boolean;
+  /**
+   * The move's staging folder, when settings say a handoff was under way: from then on, a store that isn't there is
+   * a problem unless the staging folder still is, which means the rename never happened.
+   */
+  handoff?: string;
 }
 /** What a launch starts with: a backend, a problem with the store, the move, an empty store, or no folder (null). */
 export type Chosen = Backend | StoreProblem | { move: string } | { fresh: true } | null;
@@ -37,6 +43,31 @@ export type Chosen = Backend | StoreProblem | { move: string } | { fresh: true }
 export const isProblem = (c: Chosen): c is StoreProblem => !!c && 'problem' in c;
 export const isMove = (c: Chosen): c is { move: string } => !!c && 'move' in c;
 export const isFresh = (c: Chosen): c is { fresh: true } => !!c && 'fresh' in c;
+
+const OCCUPIED = 'Something is already where the app keeps its data. Please ask for help.';
+/** Whether anything is at `p`. Only a path that plainly isn't there counts as nothing: one that can't be looked at may be. */
+export const present = (p: string) => {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch (e) {
+    const { code } = e as NodeJS.ErrnoException;
+    return code !== 'ENOENT' && code !== 'ENOTDIR';
+  }
+};
+/** Something other than an empty folder is where the store goes, with no database in it. */
+function occupied(store: string) {
+  if (!present(store)) return false;
+  try {
+    return !fs.lstatSync(store).isDirectory() || fs.readdirSync(store).length > 0;
+  } catch {
+    return true;
+  }
+}
+const notSaved = (e: unknown): StoreProblem => ({
+  problem: 'damaged',
+  message: `The app’s settings couldn’t be saved, so its data wasn’t opened: ${(e as Error).message || String(e)}`,
+});
 
 /** SQLite's busy error, from node:sqlite (errcode 5, or an extended code on it) or better-sqlite3. */
 function isBusy(e: unknown) {
@@ -58,11 +89,15 @@ export function chooseBackend(o: Choosing): Chosen {
       return { problem: isBusy(e) ? 'busy' : 'damaged', message };
     }
   }
-  if (o.active) return { problem: 'missing', message: `The app’s data isn’t in “${o.store}”.` };
+  const missing: StoreProblem = { problem: 'missing', message: `The app’s data isn’t in “${o.store}”.` };
+  if (o.active) return missing;
+  // A handoff was under way. Unless the rename never happened, her data is in the store, never the folder.
+  if (o.handoff && !present(o.handoff)) return missing;
   const root = o.root();
   // Any earlier launch may have had a folder, perhaps one renamed or on a drive that isn't plugged in, so only a
   // first launch that finds nothing at all gets an empty store. Anything else gets today's folder pages.
-  if (state === 'absent' && o.first && !o.found(root)) return { fresh: true };
+  if (state === 'absent' && o.first && !o.found(root))
+    return occupied(o.store) ? { problem: 'damaged', message: OCCUPIED } : { fresh: true };
   if (o.light(root)) return { move: root };
   return o.folder(root);
 }
@@ -171,10 +206,25 @@ export async function startStore(
     return b;
   } catch (e) {
     b.close?.();
-    return {
-      problem: 'damaged',
-      message: `The app’s settings couldn’t be saved, so its data wasn’t opened: ${(e as Error).message || String(e)}`,
-    };
+    return notSaved(e);
+  }
+}
+
+/**
+ * A first launch writes down what it found, before anything else writes settings, so that no later launch is taken
+ * for a first one: `fresh` when it makes an empty store, else `seen`. If that can't be saved, nothing is used or
+ * made: a store that was opened is closed, and the store's problem page says why.
+ */
+export async function recordFirst(
+  c: Chosen,
+  save: (part: { fresh: true } | { seen: true }) => Promise<void>,
+): Promise<StoreProblem | null> {
+  try {
+    await save(isFresh(c) ? { fresh: true } : { seen: true });
+    return null;
+  } catch (e) {
+    if (c && 'kind' in c) c.close?.();
+    return notSaved(e);
   }
 }
 

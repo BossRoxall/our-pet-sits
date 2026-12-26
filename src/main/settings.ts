@@ -24,6 +24,10 @@ interface Saved {
   storeActive?: boolean;
   /** A first launch found nothing, and an empty store is being made: a later launch carries on making it. */
   fresh?: boolean;
+  /** A first launch found something, so no later launch is a first one. */
+  seen?: boolean;
+  /** The move's staging folder, written just before its rename: until the store is marked active, the handoff. */
+  handoff?: string;
 }
 const file = () => path.join(app.getPath('userData'), 'settings.json');
 /** Whether there were no settings when this launch began. Only a missing file counts: one that can't be read does not. */
@@ -37,6 +41,8 @@ const firstAtStart = (() => {
 })();
 /** Whether settings.json didn't exist when this launch began, before anything wrote it. */
 export const firstLaunch = () => firstAtStart;
+/** On a first launch, nothing else is written until what it found is, so settings.json never exists without that. */
+let recorded = !firstAtStart;
 function read(): Saved {
   try {
     return JSON.parse(fs.readFileSync(file(), 'utf8')) || {};
@@ -45,9 +51,16 @@ function read(): Saved {
   }
 }
 const change = oneAtATime(async (part: Saved) => {
+  if (!recorded && !('fresh' in part) && !('seen' in part)) throw new Error('The app’s settings aren’t ready yet.');
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
   await writeSafely(file(), JSON.stringify({ ...read(), ...part }, null, 2));
+  recorded = true;
 });
+/** Written, and flushed with the folder that names it. */
+async function lasting(part: Saved) {
+  await change(part);
+  await flush(path.dirname(file()));
+}
 
 /** Where a light folder is meant to be: in the home folder, which iCloud Drive leaves alone. */
 export const atHome = () => path.join(app.getPath('home'), LIGHT);
@@ -87,12 +100,11 @@ export const letStay = () => change({ stay: true });
 export const storeActive = () => !!read().storeActive;
 /** An empty store is being made for a first launch (true), or that is over (false). */
 export const isFresh = () => !!read().fresh;
-export async function setFresh(on: boolean) {
-  await change({ fresh: on || undefined });
-  await flush(path.dirname(file()));
-}
-/** Written, and flushed with the folder that names it, before the store is used. */
-export async function markStoreActive() {
-  await change({ storeActive: true });
-  await flush(path.dirname(file()));
-}
+export const setFresh = (on: boolean) => lasting({ fresh: on || undefined });
+/** What a first launch found: an empty store to make (`fresh`), or something else (`seen`). */
+export const saveFirst = (part: { fresh: true } | { seen: true }) => lasting({ fresh: undefined, ...part });
+/** The move's staging folder while its rename is the handoff, or none. */
+export const handoff = () => read().handoff;
+export const setHandoff = (staging: string | undefined) => lasting({ handoff: staging });
+/** Written, and flushed with the folder that names it, before the store is used. A handoff is over with it. */
+export const markStoreActive = () => lasting({ storeActive: true, handoff: undefined });

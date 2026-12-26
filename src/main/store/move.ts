@@ -520,13 +520,28 @@ function whyOf(e: unknown): string {
 /**
  * Moves the folder at `root` into a new store at `store`, if `shown`, the plan the page showed, still holds. Says
  * whether it did; `handedOff` is whether the store was put in place. Her folder is only read. `trash` takes a store
- * the app began and didn't finish out of the way.
+ * the app began and didn't finish out of the way, and `beforeRename` hears of the handoff just before it.
  */
 export async function moveFolder(
   root: string,
   store: string,
   shown: MovePlan,
-  o: MoveOptions & Heard & { signal?: AbortSignal; trash?: Trash },
+  o: MoveOptions &
+    Heard & {
+      signal?: AbortSignal;
+      trash?: Trash;
+      /**
+       * Waited for after the last check and just before the rename, with the staging folder's real path, so the app
+       * can write down that the handoff is happening. If it fails, the move does too, and nothing is put in place.
+       */
+      beforeRename?: (staging: string) => Promise<void>;
+      /**
+       * Once `beforeRename` has been called, if the rename then doesn't happen: waited for before the staging folder
+       * is removed, so the app can unwrite the handoff while the staging folder it names is still there. If it fails,
+       * the staging folder is left, for the next move to clear up.
+       */
+      handoffFailed?: () => Promise<void>;
+    },
 ): Promise<MoveResult> {
   const fail = (why: string): MoveResult => ({ ok: false, why, handedOff: false });
   if (shown.blocked.length) return fail(shown.blocked[0]);
@@ -535,6 +550,7 @@ export async function moveFolder(
   const parent = path.dirname(path.resolve(store));
   let staging: string | null = null;
   let stagingIno = -1;
+  let told = false;
   try {
     // 1. Clean up: abandoned staging goes, and so does a store the app began and didn't finish, to the Trash.
     for (const a of await abandoned(root, store)) await removeStaging(a.dir, a.ino);
@@ -602,12 +618,22 @@ export async function moveFolder(
       return fail(FAILED);
     }
     if (o.signal?.aborted) throw stopped();
+    told = true;
+    await o.beforeRename?.(realOf(dir));
     await fsp.rename(dir, store);
     staging = null;
   } catch (e) {
     return fail(whyOf(e));
   } finally {
-    if (staging) await removeStaging(staging, stagingIno).catch(() => {});
+    let unwritten = true;
+    if (staging && told)
+      try {
+        await o.handoffFailed?.();
+      } catch (e) {
+        unwritten = false;
+        console.error('move: the handoff couldn’t be unwritten, so its staging folder is left:', e);
+      }
+    if (staging && unwritten) await removeStaging(staging, stagingIno).catch(() => {});
   }
 
   // Handed off: from here the move has happened, whatever fails.

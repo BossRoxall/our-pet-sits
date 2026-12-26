@@ -11,6 +11,7 @@ import {
   chooseBackend,
   chooseFolder,
   makeEmptyStore,
+  recordFirst,
   type StoreProblem,
   startStore,
 } from '../../src/main/data/choose.ts';
@@ -315,4 +316,72 @@ test('a settings write asked for first is written first, however long it takes',
   });
   await Promise.all([change('fresh', 30), change('stay', 0), change('opened', 0)]);
   assert.deepEqual(written, ['fresh', 'stay', 'opened']);
+});
+
+test('a handoff that was written down is honoured, whatever else is there', async (t) => {
+  const s = setUp(t);
+  s.makeLight();
+  const staging = path.join(path.dirname(s.store), 'store.moving-1-2');
+  // The rename happened, and the app stopped before settings said the store is in use: the store opens.
+  await importFolder(s.f.root, s.store, { ready: true });
+  assert.equal(kind(s.choose(false, { handoff: staging, root: never('the folder’s place') })), 'store');
+  fs.rmSync(s.store, { recursive: true });
+  // The rename didn't happen: the staging folder is still there, so the folder is still in charge.
+  fs.mkdirSync(staging);
+  assert.deepEqual(s.choose(false, { handoff: staging }), { move: s.f.root });
+  fs.rmSync(staging, { recursive: true });
+  // Neither is there: the store went after the handoff, which is a problem, never the folder.
+  const c = s.choose(false, {
+    handoff: staging,
+    root: never('the folder’s place'),
+    light: never('whether it is light'),
+    found: never('whether a folder is there'),
+  });
+  assert.equal(problem(c), 'missing');
+  assert.equal(s.asked(), 0);
+});
+
+test('a first launch with something odd where the store goes asks for help, and makes nothing', (t) => {
+  const s = setUp(t);
+  fs.mkdirSync(s.store, { recursive: true });
+  fs.writeFileSync(path.join(s.store, 'notes.txt'), 'someone’s');
+  const none = { root: () => path.join(s.store, '..', 'nowhere'), found: () => false, first: true };
+  const c = s.choose(false, none);
+  assert.equal(problem(c), 'damaged');
+  assert.match((c as StoreProblem).message, /ask for help/);
+  // An empty folder there is taken over by the rename.
+  fs.rmSync(path.join(s.store, 'notes.txt'));
+  assert.deepEqual(s.choose(false, none), { fresh: true });
+});
+
+test('a first launch writes down what it found before anything else, or stops', async (t) => {
+  const s = setUp(t);
+  const saved: object[] = [];
+  const save = async (part: object) => {
+    saved.push(part);
+  };
+  assert.equal(await recordFirst({ fresh: true }, save), null);
+  assert.equal(await recordFirst({ move: s.f.root }, save), null);
+  assert.equal(await recordFirst(null, save), null);
+  assert.equal(await recordFirst(s.choose(false), save), null);
+  assert.deepEqual(saved, [{ fresh: true }, { seen: true }, { seen: true }, { seen: true }]);
+
+  // If it can't be written, nothing is opened or made, and the store's problem page says why.
+  await importFolder(s.f.root, s.store, { ready: true });
+  const b = s.choose(false) as Backend;
+  let closed = 0;
+  const close = b.close!.bind(b);
+  b.close = () => {
+    closed++;
+    close();
+  };
+  const p = await recordFirst(b, async () => {
+    throw new Error('The disk is full');
+  });
+  assert.equal(problem(p), 'damaged');
+  assert.equal(
+    (p as StoreProblem).message,
+    'The app’s settings couldn’t be saved, so its data wasn’t opened: The disk is full',
+  );
+  assert.equal(closed, 1, 'the store that was opened is closed');
 });
