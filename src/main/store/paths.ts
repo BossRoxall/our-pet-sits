@@ -59,8 +59,9 @@ export function storeState(dir: string): StoreState {
     db = openReadOnly(file, 'node', { immutable: !fs.existsSync(`${file}-wal`) });
     const version = Number(db.get<{ user_version: number }>('PRAGMA user_version')!.user_version);
     if (version > LATEST) return 'newer';
-    // Made, but killed before its first migration finished: nothing in it yet.
-    if (version === 0) return 'not-ready';
+    // No migration has run, so this isn't a store: an empty file, someone else's database, or one killed before
+    // its first migration committed. Never taken for a store that is only unfinished.
+    if (version === 0) return 'damaged';
     const ready = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'ready'")?.value;
     return ready === '1' ? 'ready' : 'not-ready';
   } catch {

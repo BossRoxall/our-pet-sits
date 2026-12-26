@@ -370,6 +370,19 @@ test('storeState tells absent, not ready, ready, newer and damaged apart', async
   fs.mkdirSync(damaged, { recursive: true });
   fs.writeFileSync(path.join(damaged, 'pets.db'), 'this is not a database, only some junk bytes '.repeat(40));
   assert.equal(look(damaged), 'damaged');
+
+  // A store at version 0 has no tables: it is never taken for one that is only unfinished.
+  const empty = where(t);
+  fs.mkdirSync(empty, { recursive: true });
+  fs.writeFileSync(path.join(empty, 'pets.db'), '');
+  assert.equal(look(empty), 'damaged');
+
+  const foreign = where(t);
+  fs.mkdirSync(foreign, { recursive: true });
+  const other = openDb(path.join(foreign, 'pets.db'));
+  other.exec("CREATE TABLE notes(text TEXT); INSERT INTO notes VALUES ('not ours');");
+  other.close();
+  assert.equal(look(foreign), 'damaged');
 });
 
 test('a store in iCloud Drive is refused', (t) => {
