@@ -149,6 +149,8 @@ export interface Running extends Prepared {
   page: Page;
   problems: string[];
   button: (name: string | RegExp) => ReturnType<Page['getByRole']>;
+  /** Settles when the move has stopped at `hold`. */
+  held: Promise<void>;
   /** Everything put on the clipboard so far. */
   copied: () => Promise<string[]>;
   /** Closes the app, as the end of the test would, so another launch can have the same `Prepared`. */
@@ -161,7 +163,13 @@ export async function start(t: TestContext, env: Record<string, string> = {}, fl
 export async function launch(
   t: TestContext,
   p: Prepared,
-  o: { env?: Record<string, string>; flags?: string[]; expect?: string } = {},
+  o: {
+    env?: Record<string, string>;
+    flags?: string[];
+    expect?: string;
+    /** The move waits once at this step (after `at` of them), for `ms`, and `held` says when it has. */
+    hold?: { step: string; at?: number; ms: number };
+  } = {},
 ): Promise<Running> {
   const problems: string[] = [];
   // When the test ends, the app closes first, then every temporary folder of the test goes (see tmp.ts), then the
@@ -173,10 +181,21 @@ export async function launch(
       ...(process.env as Record<string, string>),
       PETSITS_DIR: p.family.root,
       PETSITS_HIDDEN: '1',
+      ...(o.hold && {
+        PETSITS_MOVE_HOLD: `${o.hold.step}${o.hold.at ? `:${o.hold.at}` : ''}`,
+        PETSITS_MOVE_HOLD_MS: String(o.hold.ms),
+      }),
       ...o.env,
       // Last, so neither a store exported where the tests run nor a test's own env can point the app at a real one.
       PETSITS_STORE: p.store,
     },
+  });
+  const held = new Promise<void>((ok) => {
+    let out = '';
+    app.process().stdout?.on('data', (d) => {
+      out += String(d);
+      if (/^held$/m.test(out)) ok();
+    });
   });
   let closed = false;
   app.on('close', () => {
@@ -235,6 +254,7 @@ export async function launch(
     page,
     problems,
     button: (name) => page.getByRole('button', { name }),
+    held,
     copied: () => app.evaluate(() => (globalThis as unknown as { copied: string[] }).copied),
     quit,
   };

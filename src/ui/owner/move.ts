@@ -13,7 +13,14 @@ const LINE: Record<MoveProgress['step'], string> = {
   copying: 'Moving',
   checking: 'Checking everything arrived',
 };
-const say = (p: MoveProgress) => `${LINE[p.step]}: ${p.done} of ${p.of}`;
+
+const COULD_NOT = 'The app couldn’t finish the move. Nothing has changed.';
+
+/** What a move that threw, as the window hears of it, comes to: Electron's own wording is for programmers. */
+function failed(e: unknown): MoveResult {
+  console.error(e);
+  return { ok: false, why: COULD_NOT, handedOff: false };
+}
 
 /** A page of the move, in the layout of the folder pages. */
 function shell(...kids: (Node | Node[] | null | false)[]) {
@@ -31,24 +38,57 @@ function list(items: string[]) {
   return h('details', {}, h('summary', {}, 'Show them'), ul);
 }
 
+/**
+ * The progress line. Only the step's name is announced, and only when it changes: the counts beside it change often
+ * and stay out of the live region.
+ */
+function line(first: MoveProgress | undefined) {
+  const step = h('span', { role: 'status' });
+  const count = h('span');
+  const set = (p: MoveProgress) => {
+    if (step.textContent !== LINE[p.step]) step.textContent = LINE[p.step];
+    count.textContent = p.of > 0 ? `: ${p.done} of ${p.of}` : '';
+  };
+  set(first ?? { step: 'copying', done: 0, of: 0 });
+  return { el: h('p', {}, step, count), set };
+}
+
 /** The progress line, kept up to date for as long as its page is on the screen. */
 function progress(first: MoveProgress | undefined) {
-  const line = h('p', { role: 'status' }, first ? say(first) : '');
+  const { el, set } = line(first);
   const stop = api.onMoveProgress((p) => {
-    if (!line.isConnected) return stop();
-    line.textContent = say(p);
+    if (!el.isConnected) return stop();
+    set(p);
   });
-  return line;
+  return el;
+}
+
+/** A page's heading takes the focus, so that a change of state is where the keyboard and screen reader are. */
+function focused<T extends HTMLElement>(page: T): T {
+  const title = page.querySelector('h1')!;
+  title.setAttribute('tabindex', '-1');
+  queueMicrotask(() => title.focus());
+  return page;
+}
+
+/** Shows how a move ended, once it has, unless the page has moved on. */
+function follow(running: Promise<MoveResult>, page: HTMLElement) {
+  running.catch(failed).then((result) => {
+    if (page.isConnected) app.root.replaceChildren(finished(result));
+  });
 }
 
 /** The move is running: no buttons, only how far it has come. */
 function moving(from: MoveProgress | undefined) {
-  const page = shell(h('h1', {}, TITLE), progress(from ?? { step: 'copying', done: 0, of: 0 }));
+  const page = shell(h('h1', {}, TITLE), progress(from));
   page.setAttribute('aria-busy', 'true');
-  return page;
+  return focused(page);
 }
 
 function finished(result: MoveResult) {
+  return focused(outcome(result));
+}
+function outcome(result: MoveResult) {
   if (result.ok)
     return shell(
       h('h1', {}, 'Your sits have moved.'),
@@ -83,7 +123,12 @@ const later = () => h('button', { class: 'btn', onclick: async () => accept(awai
 export function movePage(r: Move): HTMLElement {
   document.title = `${TITLE} - Our Pet Sits`;
   if (r.result) return finished(r.result);
-  if (r.moving) return moving(r.moving);
+  if (r.moving) {
+    const page = moving(r.moving);
+    // Main answers with the move that is running.
+    follow(api.moveStart(), page);
+    return page;
+  }
   const { plan } = r;
   const stuck = plan.blocked.length > 0;
   const start = h(
@@ -93,13 +138,9 @@ export function movePage(r: Move): HTMLElement {
       disabled: stuck,
       onclick: async () => {
         // The buttons go, and the move shows how far it has come.
-        app.root.replaceChildren(moving({ step: 'copying', done: 0, of: 0 }));
-        const result = await api
-          .moveStart()
-          .catch((e): MoveResult => ({ ok: false, why: String(e.message ?? e), handedOff: false }));
-        const page = finished(result);
-        // A move that handed over, or one that worked, is as the app says it is now.
+        const page = moving(undefined);
         app.root.replaceChildren(page);
+        follow(api.moveStart(), page);
       },
     },
     'Move my sits',
@@ -129,12 +170,16 @@ export function movePage(r: Move): HTMLElement {
 
 /** Says so while the folder is first looked at, which can take a minute on a big one. */
 export function watchLooking() {
+  let set: ((p: MoveProgress) => void) | null = null;
   api.onMoveProgress((p) => {
     if (p.step !== 'looking') return;
     const page = app.root.firstElementChild;
-    if (page && !page.classList.contains('move')) return;
-    if (page?.classList.contains('looking')) page.querySelector('p')!.textContent = say(p);
-    else app.root.replaceChildren(shell(h('h1', {}, TITLE), h('p', { role: 'status' }, say(p))));
+    // A move that runs has its own line.
+    if (page && (!page.classList.contains('move') || page.hasAttribute('aria-busy'))) return;
+    if (page?.classList.contains('looking') && set) return set(p);
+    const l = line(p);
+    set = l.set;
+    app.root.replaceChildren(shell(h('h1', {}, TITLE), l.el));
     app.root.firstElementChild!.classList.add('looking');
   });
 }
