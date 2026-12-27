@@ -1,5 +1,6 @@
-// Stands in for photos/helper.swift, with a library made of invented pictures. The folder it is given
-// has library.json: { may, afterAsking, offline, items: [{ id, cloud, name, kind, taken, size, at, file, away }] }.
+// Stands in for photos/helper.swift, with a library made of invented pictures. The folder it is given has
+// library.json: { may, afterAsking, offline, unsure, items: [{ id, cloud, name, kind, taken, size, at, file, away }] }.
+// A cloud id with no item is missing, unless it is in `unsure`: those Photos gives no clear answer for.
 // It writes down everything it is asked in asked.txt, and it reads library.json again each time.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,12 +42,14 @@ readline
     if (q.do === 'here') {
       const ids = {};
       const several = [];
+      const missing = [];
       for (const c of q.cloud) {
         const all = lib.items.filter((i) => i.cloud === c);
         if (all.length === 1) ids[c] = all[0].id;
         if (all.length > 1) several.push(c);
+        if (!all.length && !(lib.unsure || []).includes(c)) missing.push(c);
       }
-      return say({ n, done: true, ids, several });
+      return say({ n, done: true, ids, several, missing });
     }
     const item = lib.items.find((i) => i.id === q.id);
     if (!item) return say({ n, error: 'gone' });

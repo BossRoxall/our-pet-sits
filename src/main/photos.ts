@@ -26,6 +26,7 @@ interface Answer {
   may?: May;
   ids?: Record<string, string>;
   several?: string[];
+  missing?: string[];
   cloud?: boolean;
   waiting?: number;
   here?: boolean;
@@ -131,17 +132,22 @@ export class Photos {
     );
     return items;
   }
-  /** What this Mac calls the items that every Mac calls `cloud`. */
+  /**
+   * What this Mac calls the items that every Mac calls `cloud`. `several` is those Photos has more than one of, and
+   * `missing` those it says it has none of. One in neither and not in `ids` had no clear answer.
+   */
   async here(cloud: string[]) {
     const ids: Record<string, string> = {};
     const several: string[] = [];
+    const missing: string[] = [];
     // Apple says this is slow, and a whole library in one go could look as if it were stuck.
     for (let at = 0; at < cloud.length; at += 500) {
       const some = await this.ask({ do: 'here', cloud: cloud.slice(at, at + 500) });
       Object.assign(ids, some.ids);
       several.push(...(some.several || []));
+      missing.push(...(some.missing || []));
     }
-    return { ids, several };
+    return { ids, several, missing };
   }
   async small(id: string, edge: number, to: string, net: boolean, signal?: AbortSignal) {
     await this.ask({ do: 'small', id, edge, to, net }, { signal });

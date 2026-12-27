@@ -4,7 +4,7 @@ import path from 'node:path';
 import { isDate } from '../shared/names.ts';
 import { clock, match, type Wanted } from '../shared/photo-match.ts';
 import type { MatchResult, NearPhoto, OwnedEntry, Point, Suggested, Wanting } from '../shared/types.ts';
-import type { LinkBook } from './data/backend.ts';
+import type { LinkBook, Relink } from './data/backend.ts';
 import * as L from './library.ts';
 import type { Linked } from './links.ts';
 import type { Item, Photos } from './photos.ts';
@@ -16,11 +16,13 @@ export async function linkCounts(book: LinkBook) {
   let all = 0;
   let found = 0;
   let none = 0;
+  // A photo marked as not found in Photos isn't counted as found, so Connect to Photos offers to look for it.
+  const marked = (await book.markedPhotos?.()) ?? new Set<string>();
   for (const folder of await book.folders()) {
-    for (const l of (await book.links(folder)).values()) {
+    for (const [name, l] of await book.links(folder)) {
       if (l.out) continue;
       all++;
-      if (l.cloud) found++;
+      if (l.cloud && !marked.has(`${folder}\n${name}`)) found++;
       else if (l.none) none++;
     }
   }
@@ -54,16 +56,6 @@ export async function matchAll(
   const out: MatchResult = { found: 0, near: [], none: 0 };
   if (!busy.length) return out;
 
-  const span = (w: { wanted: Wanted[] }) => {
-    let [from, until] = [Infinity, -Infinity];
-    for (const x of w.wanted) {
-      const t = clock(x.name);
-      if (t === null) return null; // without a time it could be any of them
-      from = Math.min(from, t);
-      until = Math.max(until, t);
-    }
-    return { from: from - HOURS, until: until + HOURS };
-  };
   const spans = busy.map(span);
   const every = spans.some((s) => !s);
   const items = await photos.list(
@@ -75,12 +67,7 @@ export async function matchAll(
   const byId = new Map(items.map((i) => [i.id, i]));
   const changes = new Map<string, Map<string, Linked>>();
   busy.forEach((w, n) => {
-    const s = spans[n];
-    const used = new Set([...w.links.values()].map((l) => l.cloud).filter(Boolean));
-    const some = items.filter(
-      (i) => !(i.cloud && used.has(i.cloud)) && (!s || i.taken === null || (i.taken >= s.from && i.taken <= s.until)),
-    );
-    const m = match(w.wanted, some);
+    const m = matchIn(w, spans[n], items);
     const sure = new Map<string, Linked>();
     for (const [name, id] of m.sure) {
       const { cloud } = byId.get(id)!;
@@ -102,6 +89,63 @@ export async function matchAll(
   });
   if (changes.size) await book.put(changes);
   return out;
+}
+
+type Span = { from: number; until: number };
+/** From 15 hours before the earliest time in their names to 15 hours after the latest, or null if one has none. */
+function span(w: { wanted: Wanted[] }): Span | null {
+  let [from, until] = [Infinity, -Infinity];
+  for (const x of w.wanted) {
+    const t = clock(x.name);
+    if (t === null) return null; // without a time it could be any of them
+    from = Math.min(from, t);
+    until = Math.max(until, t);
+  }
+  return { from: from - HOURS, until: until + HOURS };
+}
+
+/** An entry's wanted photos against the items listed, less those it has linked already and those out of its span. */
+function matchIn(w: { links: Map<string, Linked>; wanted: Wanted[] }, s: Span | null, items: Item[]) {
+  const used = new Set([...w.links.values()].map((l) => l.cloud).filter(Boolean));
+  const some = items.filter(
+    (i) => !(i.cloud && used.has(i.cloud)) && (!s || i.taken === null || (i.taken >= s.from && i.taken <= s.until)),
+  );
+  return match(w.wanted, some);
+}
+
+/**
+ * Looks again for the `eligible` photos, as `${folder}\n${name}`, whose cloud id missed. It looks one entry at a
+ * time, each over its own days, so a long look never holds Photos up for long. The others of an entry that aren't
+ * found compete with them as they do in matchAll, so a relink is only ever for a sure one. A name with no time in it
+ * can't be sure, so it is left out. Writes nothing: the relinks go to recordCheck.
+ */
+export async function lookAgain(
+  book: LinkBook,
+  photos: Pick<Photos, 'list'>,
+  c: { found: Set<string>; eligible: Set<string> },
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<Relink[]> {
+  const relinks: Relink[] = [];
+  for (const folder of await book.folders()) {
+    signal?.throwIfAborted();
+    const links = await book.links(folder);
+    const wanted: Wanted[] = [];
+    for (const [name, l] of links) {
+      const kind = L.mediaKind(name);
+      if (kind && !l.out && !l.none && clock(name) !== null && !(l.cloud && c.found.has(l.cloud)))
+        wanted.push({ name, kind, size: l.size, at: l.at });
+    }
+    if (!wanted.some((x) => c.eligible.has(`${folder}\n${x.name}`))) continue;
+    const s = span({ wanted })!;
+    const items = await photos.list(s.from, s.until, undefined, signal);
+    const byId = new Map(items.map((i) => [i.id, i]));
+    for (const [name, id] of matchIn({ links, wanted }, s, items).sure) {
+      const from = links.get(name)!.cloud;
+      const to = byId.get(id)!.cloud;
+      if (from && to && c.eligible.has(`${folder}\n${name}`)) relinks.push({ folder, name, from, to });
+    }
+  }
+  return relinks;
 }
 
 /** What someone said about one that wasn't sure. No `cloud` means that it was none of them. */

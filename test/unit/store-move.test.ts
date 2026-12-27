@@ -28,9 +28,10 @@ import {
   watchRemoval,
 } from '../../src/main/store/move.ts';
 import { storeState } from '../../src/main/store/paths.ts';
+import { readStore } from '../../src/main/store/read.ts';
 import type { MoveProgress } from '../../src/shared/types.ts';
 import { stopAtEnd, tempDir } from '../tmp.ts';
-import { type Family, light, rich } from './backends.ts';
+import { type Family, light, marksOf, R, rich, unmarked } from './backends.ts';
 import { F1, F2, makeFamily } from './family.ts';
 
 const FIXTURES = path.join(import.meta.dirname, '..', 'fixtures');
@@ -174,7 +175,14 @@ test('a light folder moves, checks out, and the folder is untouched', async (t) 
   const { rows: _, ...loaded } = (await readFolder(f.root)).expected;
   const b = new StoreBackend(store);
   stopAtEnd(t, () => b.close());
-  assert.deepEqual(await b.load(), loaded);
+  const got = (await b.load())!;
+  assert.deepEqual(unmarked(got), loaded);
+  assert.deepEqual(readStore(db), loaded);
+  // A light folder's links that were never found in Photos are marked when the app opens it.
+  assert.deepEqual(
+    marksOf(got),
+    [R.one, R.live, R.heic, R.none, R.mp4].map((name) => [F1, name, 'never']),
+  );
   assert.deepEqual(snapshot(f.root), before);
 });
 

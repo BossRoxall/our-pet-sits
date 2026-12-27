@@ -212,7 +212,8 @@ function petPage(main: HTMLElement, p: Pet, all: Pet[]) {
         {
           class: 'open',
           'aria-label': `Open ${x.m.kind} from ${x.e.place}${x.m.caption ? `: ${x.m.caption}` : ''}`,
-          onclick: () => viewShots(shown, x.m, `Photos of ${p.title}`, { changed: () => app.render() }),
+          onclick: () =>
+            viewShots(shown, x.m, `Photos of ${p.title}`, { changed: () => app.render(), removed: () => app.render() }),
         },
         photo(x.e, x.m, altText(x.e, x.m)),
       ),

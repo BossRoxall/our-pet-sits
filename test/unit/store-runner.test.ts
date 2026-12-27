@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { type Db, openDb } from '../../src/main/store/db.ts';
-import { MIGRATIONS } from '../../src/main/store/migrations/index.ts';
+import { LATEST, MIGRATIONS } from '../../src/main/store/migrations/index.ts';
 import {
   ChangedMigrationError,
   checkCompatible,
@@ -16,7 +16,8 @@ import {
   NewerDatabaseError,
   sha256,
 } from '../../src/main/store/runner.ts';
-import { makeTemp, removeTemp, tempDir } from '../tmp.ts';
+import { tempDir } from '../tmp.ts';
+import { upgradeCheck } from './upgrade.ts';
 
 const DRIVERS = ['node', 'better'] as const;
 
@@ -45,32 +46,6 @@ function outside(file: string) {
 function closeAsDelete(db: Db) {
   db.exec('PRAGMA journal_mode = DELETE');
   db.close();
-}
-
-/**
- * Fills a store at `from`, upgrades it to `to`, reopens it and runs `expect`. For the tests of later migrations:
- * `fill` writes what the old shape holds, `expect` checks that every value is still there.
- */
-export function upgradeCheck(from: Migration[], to: Migration[], fill: (db: Db) => void, expect: (db: Db) => void) {
-  const dir = makeTemp('store-upgrade-');
-  try {
-    const file = path.join(dir, 'pets.db');
-    const old = openDb(file);
-    migrate(old, from);
-    fill(old);
-    old.close();
-    const next = openDb(file);
-    migrate(next, to);
-    next.close();
-    const again = openDb(file);
-    try {
-      expect(again);
-    } finally {
-      again.close();
-    }
-  } finally {
-    removeTemp(dir);
-  }
 }
 
 for (const driver of DRIVERS) {
@@ -365,7 +340,7 @@ test('the list is checked', () => {
   assert.throws(() => checkList([{ ...m1, sql: 'commit;' }]), /transaction/);
 });
 
-test('a populated version-1 store upgrades to 2 with every value', () => {
+test('a populated version-1 store upgrades to the newest with every value', () => {
   const sql = [
     "INSERT INTO meta(key, value) VALUES('ready', '1'), ('note', 'é')",
     `INSERT INTO sits(id, key, listed, type, start_day, end_day, place, country, pets_raw, host, arrived, lat, lng, ours, status, status_on, extra, version)
@@ -409,7 +384,7 @@ test('a populated version-1 store upgrades to 2 with every value', () => {
       before = dump(db);
     },
     (db) => {
-      assert.equal(version(db), 2);
+      assert.equal(version(db), LATEST);
       assert.deepEqual(dump(db), before);
       assert.equal(before.sits.length, 2);
       assert.equal(before.photo_pets.length, 3);

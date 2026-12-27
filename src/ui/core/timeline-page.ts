@@ -299,6 +299,7 @@ export function timelinePage(main: HTMLElement): () => void {
                           stale = true;
                         },
                         closed,
+                        removed: () => app.render(),
                       }),
                   },
                   photo(e, m),

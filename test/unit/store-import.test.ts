@@ -17,7 +17,7 @@ import { outgoing } from '../../src/shared/sharing.ts';
 import type { OwnedEntry } from '../../src/shared/types.ts';
 import { newId } from '../../src/shared/who.ts';
 import { stopAtEnd, tempDir } from '../tmp.ts';
-import { both, R, rich } from './backends.ts';
+import { both, marksOf, R, rich, unmarked } from './backends.ts';
 import { F1, makeFamily } from './family.ts';
 
 const where = (t: test.TestContext) => path.join(tempDir(t, 'pets-store-'), 'store');
@@ -51,9 +51,13 @@ test('a store read back gives what the folder gives', async (t) => {
   });
   const b = new StoreBackend(dir, { thumb: async () => null });
   stopAtEnd(t, () => b.close());
-  const got = (await b.load())!;
+  const loaded = (await b.load())!;
   const want = (await L.readLibrary(f.root))!;
   const db = reading(t, dir);
+  // The store marks a photo it has no picture of at all, which the folder doesn't: the one said to be none of them.
+  assert.deepEqual(marksOf(loaded), [[F1, R.none, 'never']]);
+  const got = unmarked(loaded);
+  assert.deepEqual(got, readStore(db));
 
   // The family is what it should be, so that the comparison means something.
   assert.deepEqual(want.problems, []);

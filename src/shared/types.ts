@@ -42,6 +42,11 @@ export interface MediaItem extends PhotoDetails {
   /** Only in a shared copy: names of the copied files. */
   file?: string;
   thumb?: string;
+  /**
+   * Only from the store, and only on one shown from Photos: 'missed' when Photos has said on two launches a day apart
+   * that it has no such photo, 'never' when it was never found there.
+   */
+  notFound?: 'missed' | 'never';
 }
 
 /** Something odd that the move found in the folder and carried over as it is. */

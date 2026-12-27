@@ -12,7 +12,7 @@ import { cloudOnce, cloudSettings } from './in-cloud.ts';
 import { labels } from './labels.ts';
 import { movePage, watchLooking } from './move.ts';
 import { photosSettings, startPhotos } from './photos-dialogs.ts';
-import { isAway, whyAway } from './photos-library.ts';
+import { isAway, notFoundNote, photoMark, whyAway } from './photos-library.ts';
 import { publishDialog, startPublishing } from './publish/dialog.ts';
 import { publishButton, recount } from './publish/since.ts';
 import { trashPhotos } from './remove.ts';
@@ -197,13 +197,37 @@ export function startOwner() {
     letGo: api.letGo,
     isAway,
     whyAway,
+    photoMark,
+    notFoundNote,
   };
   // Pick up stories saved in another program and photos moved by hand. Never
   // while something is open that a redraw would throw away, such as photos marked for removing.
+  // A look that finds something open is kept, and made when a dialog next closes or the window is focused again.
+  const holdsBack = () =>
+    !!document.querySelector('dialog[open], .panel, .tile.marked, .tile.marked-remove') || app.view.page === 'form';
+  let kept = false;
+  const look = async () => {
+    kept = false;
+    if (holdsBack()) {
+      kept = true;
+      return;
+    }
+    const r = await api.load();
+    // Something may have been opened while it loaded.
+    if (holdsBack()) kept = true;
+    else accept(r);
+  };
   api.onFocus(() => {
-    if (!document.querySelector('dialog[open], .panel, .tile.marked-remove') && app.view.page !== 'form')
-      reload().catch(problem);
+    look().catch(problem);
   });
+  // A dialog leaves the page as it closes (overlay.ts), so its close event never gets this far: its going is watched.
+  new MutationObserver((changes) => {
+    if (!kept || !changes.some((c) => [...c.removedNodes].some((n) => n instanceof HTMLDialogElement))) return;
+    // After a macrotask, so whatever the dialog's answer sets off (a write to the store, say) goes first.
+    setTimeout(() => {
+      if (kept) look().catch(problem);
+    });
+  }).observe(document.body, { childList: true });
   api.onProblem((text) => note(text));
   startPhotos();
   startPublishing();
