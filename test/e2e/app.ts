@@ -156,6 +156,8 @@ export interface Running extends Prepared {
   button: (name: string | RegExp) => ReturnType<Page['getByRole']>;
   /** Settles when the move has stopped at `hold`. */
   held: Promise<void>;
+  /** Settles with the first line the app has printed that matches `pattern`, including one printed before this call. */
+  said: (pattern: RegExp) => Promise<string>;
   /** Everything put on the clipboard so far. */
   copied: () => Promise<string[]>;
   /** Closes the app, as the end of the test would, so another launch can have the same `Prepared`. */
@@ -196,13 +198,29 @@ export async function launch(
       PETSITS_STORE: p.store,
     },
   });
+  // Everything the app prints from the moment it starts, for `held` and `said`.
+  let out = '';
+  const listening = new Set<() => void>();
+  app.process().stdout?.on('data', (d) => {
+    out += String(d);
+    for (const l of [...listening]) l();
+  });
   const held = new Promise<void>((ok) => {
-    let out = '';
-    app.process().stdout?.on('data', (d) => {
-      out += String(d);
+    listening.add(() => {
       if (/^held$/m.test(out)) ok();
     });
   });
+  const said = (pattern: RegExp) =>
+    new Promise<string>((ok) => {
+      const look = () => {
+        const line = out.split('\n').find((l) => pattern.test(l));
+        if (line === undefined) return;
+        listening.delete(look);
+        ok(line);
+      };
+      listening.add(look);
+      look();
+    });
   let closed = false;
   app.on('close', () => {
     closed = true;
@@ -261,6 +279,7 @@ export async function launch(
     problems,
     button: (name) => page.getByRole('button', { name }),
     held,
+    said,
     copied: () => app.evaluate(() => (globalThis as unknown as { copied: string[] }).copied),
     quit,
   };

@@ -37,6 +37,7 @@ import type {
   Was,
 } from '../shared/types.ts';
 import * as book from './book.ts';
+import { checkLinks } from './check-links.ts';
 import { Cloud } from './cloud.ts';
 import * as connect from './connect.ts';
 import type { Backend } from './data/backend.ts';
@@ -238,6 +239,7 @@ async function useStore(b: Backend): Promise<StoreProblem | null> {
   backend = c;
   library = null;
   fillSmalls();
+  checkSoon();
   return null;
 }
 let opening: Promise<StoreProblem | null> | null = null;
@@ -848,6 +850,45 @@ function fillSmalls() {
       }
     });
 }
+/** One id for this run of the app, so a check can tell a launch from the one before. */
+const LAUNCH = crypto.randomUUID();
+let checking: { for: Backend; stop: AbortController } | null = null;
+let checkedThisLaunch = false;
+/**
+ * Checks that the photos the store links to are still in Photos, once a launch, in the background. Only for a store,
+ * with Photos to ask, and one run at a time; a new backend stops the run for the old one. One that couldn't run
+ * (Photos not allowed yet, or it failed) is tried again at the next trigger: a store opening, or Photos found to
+ * be allowed.
+ */
+function checkSoon() {
+  const b = backend;
+  if (checking && checking.for !== b) {
+    checking.stop.abort();
+    checking = null;
+  }
+  if (b?.kind !== 'store' || !fromPhotos.photos || checking || checkedThisLaunch) return;
+  const run = { for: b, stop: new AbortController() };
+  checking = run;
+  checkLinks(b.links, fromPhotos.photos, LAUNCH, { signal: run.stop.signal })
+    .then((r) => {
+      if (checking !== run || run.stop.signal.aborted) return;
+      if ('skipped' in r) {
+        if (r.skipped === 'not allowed') console.info('links: not checked, Photos not allowed');
+        else if (r.skipped === 'failed') console.info(`links: not checked, ${r.why}`);
+        return;
+      }
+      checkedThisLaunch = true;
+      console.info(
+        `links: ${r.checked} checked, ${r.missed} missed, ${r.relinked} found again${r.recorded ? '' : ', no misses counted'}`,
+      );
+      if (r.relinked > 0) fillSmalls();
+      if (r.changed) win?.webContents.send('focus');
+    })
+    .catch((e) => console.info('links: not checked,', (e as Error).message))
+    .finally(() => {
+      if (checking === run) checking = null;
+    });
+}
 const photosApp = () => {
   if (!fromPhotos.photos) throw new Error('This computer can’t show photos from Photos.');
   return fromPhotos.photos;
@@ -859,6 +900,7 @@ async function photosState(ask = false): Promise<PhotosState> {
   // A full folder has no use for Photos, so there it isn't even asked whether it may look.
   const may =
     photos && (light || counts.all) ? await (ask ? photos.askToLook() : photos.may()).catch(() => null) : null;
+  if (may === 'yes') checkSoon();
   return { may, light, ...counts };
 }
 ipcMain.handle('photos-state', () => photosState());

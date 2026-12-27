@@ -200,10 +200,31 @@ export function startOwner() {
   };
   // Pick up stories saved in another program and photos moved by hand. Never
   // while something is open that a redraw would throw away, such as photos marked for removing.
+  // A look that finds something open is kept, and made when a dialog next closes or the window is focused again.
+  const holdsBack = () =>
+    !!document.querySelector('dialog[open], .panel, .tile.marked, .tile.marked-remove') || app.view.page === 'form';
+  let kept = false;
+  const look = async () => {
+    kept = false;
+    if (holdsBack()) {
+      kept = true;
+      return;
+    }
+    const r = await api.load();
+    // Something may have been opened while it loaded.
+    if (holdsBack()) kept = true;
+    else accept(r);
+  };
   api.onFocus(() => {
-    if (!document.querySelector('dialog[open], .panel, .tile.marked-remove') && app.view.page !== 'form')
-      reload().catch(problem);
+    look().catch(problem);
   });
+  document.addEventListener(
+    'close',
+    () => {
+      if (kept) look().catch(problem);
+    },
+    true,
+  );
   api.onProblem((text) => note(text));
   startPhotos();
   startPublishing();
