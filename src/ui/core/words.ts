@@ -37,7 +37,30 @@ export function rangeText({ from, to }: Range) {
   return from ? `From ${longMonth(from)}` : to ? `Up to ${longMonth(to)}` : '';
 }
 export const kindText = (e: Entry) => (e.type === 'Sit' ? e.country : e.type === 'Home' ? 'At home' : 'Between sits');
-export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** A count as it is written: 27,725. */
+export const count = (n: number) => n.toLocaleString('en-GB');
+export const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
+/**
+ * How long is left, going by how fast it has gone so far: nothing in the first 5 seconds, when that says little, nor
+ * before anything is done or once all of it is.
+ */
+export function timeLeft(ms: number, done: number, of: number): string | null {
+  if (ms < 5000 || done <= 0 || done >= of) return null;
+  const left = (ms * (of - done)) / done;
+  if (left < 60_000) return 'less than a minute left';
+  return `about ${plural(Math.round(left / 60_000), 'minute')} left`;
+}
+/**
+ * The time left for steps of a long job, each measured from when it was first heard of: a new step, or a count that
+ * goes back (the same step begun again), starts the measure again.
+ */
+export function pacer() {
+  let from = { step: '', at: 0, done: 0 };
+  return (p: { step: string; done: number; of: number }, now = Date.now()) => {
+    if (from.step !== p.step || p.done < from.done) from = { step: p.step, at: now, done: p.done };
+    return timeLeft(now - from.at, p.done - from.done, p.of - from.done);
+  };
+}
 export const chosen = (e: Entry) => e.media.filter((m) => m.selected);
 export const best = (e: Entry) => {
   const s = chosen(e);

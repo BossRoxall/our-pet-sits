@@ -1,20 +1,12 @@
 // The part of Settings that is seldom needed, kept closed.
 import { h, problem } from '../core/dom.ts';
 import { setting } from '../core/settings.ts';
+import { longDay } from '../core/words.ts';
 import { api, inStore } from './owner.ts';
 import { lightDialog } from './photos-dialogs.ts';
 
 export function advancedSettings() {
-  if (inStore()) {
-    // Everything here is about the PetSits folder, which the app doesn't use with its own store, so the card isn't
-    // shown. It is drawn in a moment, around this.
-    const none = h('div', { hidden: true });
-    queueMicrotask(() => {
-      const card = none.closest<HTMLElement>('.group');
-      if (card) card.hidden = true;
-    });
-    return none;
-  }
+  if (inStore()) return h('details', { class: 'advanced' }, h('summary', {}, h('h3', {}, 'Advanced')), storeNotes());
   // A light folder can't be made from a light folder, so it stays out of sight there.
   const light = setting(
     'Make a light folder',
@@ -22,13 +14,20 @@ export function advancedSettings() {
     'A smaller copy of this folder, for a second Mac that already has the photos in its Photos app.',
   );
   light.hidden = true;
+  // A full folder keeps every photo as a file, so the app can't move it. Said once it is known to be one.
+  const full = h(
+    'p',
+    { class: 'hint', hidden: true },
+    'This folder keeps every photo as a file, so it stays as it is. The app can move a light folder into its own store.',
+  );
   api
     .photosState()
     .then((s) => {
       light.hidden = s.light;
+      full.hidden = s.light;
     })
     .catch(() => {}); // the folder went away while Settings was open
-  return h('details', { class: 'advanced' }, h('summary', {}, h('h3', {}, 'Advanced')), movingNote(), light);
+  return h('details', { class: 'advanced' }, h('summary', {}, h('h3', {}, 'Advanced')), movingNote(), full, light);
 }
 
 /** What to do about the PetSits folder on a new Mac. It only tells; nothing is moved, copied or deleted. */
@@ -71,4 +70,40 @@ function movingNote() {
     show.hidden = false;
   });
   return note;
+}
+
+/** What Advanced says once the app keeps its own data: what to do about a new Mac, and where the old folder is. */
+function storeNotes() {
+  const old = h('div', { class: 'setting', hidden: true });
+  api
+    .oldFolder()
+    .then((f) => {
+      if (!f) return;
+      old.append(
+        h('h4', {}, 'Your old PetSits folder'),
+        h(
+          'p',
+          { class: 'hint' },
+          `The app doesn’t use it any more. It is kept as it was on ${longDay(f.on)}, in case you need it.`,
+        ),
+        h('button', { class: 'btn', onclick: () => api.showOldFolder().catch(problem) }, 'Show it in Finder'),
+      );
+      old.hidden = false;
+    })
+    .catch(() => {}); // nothing to show
+  return h(
+    'div',
+    {},
+    h(
+      'div',
+      { class: 'setting' },
+      h('h4', {}, 'Moving to a new Mac'),
+      h(
+        'p',
+        { class: 'hint' },
+        'If you use Apple’s Migration Assistant, your stories and photos come across with everything else, and there is nothing to do here. Setting up a new Mac from scratch will be possible from here in a later version.',
+      ),
+    ),
+    old,
+  );
 }

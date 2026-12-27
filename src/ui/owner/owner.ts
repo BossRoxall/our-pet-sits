@@ -10,6 +10,7 @@ import { duplicatesDialog } from './duplicates.ts';
 import { formPage } from './form.ts';
 import { cloudOnce, cloudSettings } from './in-cloud.ts';
 import { labels } from './labels.ts';
+import { movePage, watchLooking } from './move.ts';
 import { photosSettings, startPhotos } from './photos-dialogs.ts';
 import { isAway, whyAway } from './photos-library.ts';
 import { publishDialog, startPublishing } from './publish/dialog.ts';
@@ -43,6 +44,10 @@ export function accept(r: LoadResult | null) {
     if (r.reason === 'cloud' && snapshot)
       return note('Part of the PetSits folder is still in iCloud. It will be here once this Mac has fetched it.');
     snapshot = '';
+    if (r.reason === 'move') {
+      app.root.replaceChildren(movePage(r));
+      return;
+    }
     return welcome(r);
   }
   where = r.where;
@@ -111,6 +116,7 @@ export function startOwner() {
   const media = (kind: string) => (e: Entry, m: MediaItem) =>
     `/${kind}/${[own(e).folder!, m.from, m.name].map(encodeURIComponent).join('/')}`;
   api.onTextSize(stepTextSize);
+  watchLooking();
   app.mediaUrl = media('media');
   app.thumbUrl = media('thumb');
   app.storePrefs = (p) => {

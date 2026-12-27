@@ -73,12 +73,18 @@ function checkHistory(db: Db, list: Migration[], version: number) {
 /**
  * Looks at a store before it is opened for writing, over a read-only connection. Throws, having changed nothing
  * (not its content, its journal mode or the folder, and no safety copy), if it is newer than the app or an applied
- * migration is missing or was changed. A file that does not exist yet is at version 0.
+ * migration is missing or was changed. A file that does not exist yet is at version 0. `immutable` opens it as
+ * openReadOnly does, making no -wal or -shm beside it (node:sqlite only, and only right with no -wal there).
  */
-export function checkCompatible(file: string, list: Migration[], driver: Driver = 'node'): { version: number } {
+export function checkCompatible(
+  file: string,
+  list: Migration[],
+  driver: Driver = 'node',
+  opts: { immutable?: boolean } = {},
+): { version: number } {
   checkList(list);
   if (!fs.existsSync(file)) return { version: 0 };
-  const db = openReadOnly(file, driver);
+  const db = openReadOnly(file, driver, opts);
   try {
     const version = userVersion(db);
     if (version > list.length) throw new NewerDatabaseError(version, list.length);

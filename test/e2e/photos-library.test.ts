@@ -7,7 +7,7 @@ import type { Page } from 'playwright-core';
 import { facts } from '../../src/main/facts.ts';
 import { tempDir } from '../tmp.ts';
 import { makeFamily } from '../unit/family.ts';
-import { F1, FIXTURES, faults, openStory, start } from './app.ts';
+import { F1, FIXTURES, faults, openStory, start, startFolder } from './app.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 type Extra = Record<string, unknown>;
@@ -190,7 +190,7 @@ test('a light folder is made, connected, and given more photos', async (t) => {
     },
   ];
   lib.set({ may: 'ask', afterAsking: 'no', items });
-  const r = await start(t, { ...lib.env, PETSITS_DIR: to });
+  const r = await startFolder(t, { ...lib.env, PETSITS_DIR: to });
   const { page, button } = r;
   const file = path.join(to, 'Timeline', F1, 'Photos library.json');
   const links = () => JSON.parse(fs.readFileSync(file, 'utf8')).photos;

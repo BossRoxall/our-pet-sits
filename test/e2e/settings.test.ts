@@ -178,6 +178,17 @@ test('make a light folder is under advanced', async (t) => {
   await make.waitFor();
 });
 
+test('a full folder is told why it stays a folder', async (t) => {
+  const { page, button } = await start(t);
+  await button('Settings').click();
+  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
+  await page
+    .getByText(
+      'This folder keeps every photo as a file, so it stays as it is. The app can move a light folder into its own store.',
+    )
+    .waitFor();
+});
+
 // ---------- the web site ----------
 const press = (where: Locator, name: string) => where.getByRole('button', { name, exact: true }).click();
 /** Settings, opened afresh. Its line about the web site, and the button beside it. */

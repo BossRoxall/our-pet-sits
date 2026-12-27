@@ -22,8 +22,27 @@ interface Saved {
   opened?: { version: string; on: string };
   /** A ready store has been opened here, so the folder is never used again, even if the store goes. */
   storeActive?: boolean;
+  /** A first launch found nothing, and an empty store is being made: a later launch carries on making it. */
+  fresh?: boolean;
+  /** A first launch found something, so no later launch is a first one. */
+  seen?: boolean;
+  /** The move's staging folder, written just before its rename: until the store is marked active, the handoff. */
+  handoff?: string;
 }
 const file = () => path.join(app.getPath('userData'), 'settings.json');
+/** Whether there were no settings when this launch began. Only a missing file counts: one that can't be read does not. */
+const firstAtStart = (() => {
+  try {
+    fs.lstatSync(file());
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+})();
+/** Whether settings.json didn't exist when this launch began, before anything wrote it. */
+export const firstLaunch = () => firstAtStart;
+/** On a first launch, nothing else is written until what it found is, so settings.json never exists without that. */
+let recorded = !firstAtStart;
 function read(): Saved {
   try {
     return JSON.parse(fs.readFileSync(file(), 'utf8')) || {};
@@ -32,26 +51,39 @@ function read(): Saved {
   }
 }
 const change = oneAtATime(async (part: Saved) => {
+  if (!recorded && !('fresh' in part) && !('seen' in part)) throw new Error('The app’s settings aren’t ready yet.');
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
   await writeSafely(file(), JSON.stringify({ ...read(), ...part }, null, 2));
+  recorded = true;
 });
+/** Written, and flushed with the folder that names it. */
+async function lasting(part: Saved) {
+  await change(part);
+  await flush(path.dirname(file()));
+}
 
 /** Where a light folder is meant to be: in the home folder, which iCloud Drive leaves alone. */
 export const atHome = () => path.join(app.getPath('home'), LIGHT);
 /** The folder someone chose, if they ever did. */
 export const chosenRoot = () => read().root;
 /** Where to look when nobody has chosen: in Documents, a light folder, or beside Documents as the note on moving says. */
-const likely = () => [
+export const likely = () => [
   path.join(app.getPath('documents'), 'PetSits'),
   atHome(),
   path.join(app.getPath('home'), 'PetSits'),
 ];
-export const getRoot = () =>
-  (TRIAL && path.join(TRIAL, 'PetSits')) ||
-  process.env.PETSITS_DIR ||
-  chosenRoot() ||
-  likely().find((d) => fs.existsSync(d)) ||
-  likely()[0];
+/** Tests: the folder must never be looked for, so looking throws. Only in an app that isn't packaged. */
+const TRAP = !app.isPackaged && process.env.PETSITS_ROOT_TRAP === '1';
+/** Every place the folder may be, in the order getRoot looks: one named for tests or chosen, else the likely ones. */
+export function candidates(): string[] {
+  if (TRAP) throw new Error('The PetSits folder was looked for (PETSITS_ROOT_TRAP).');
+  const one = (TRIAL && path.join(TRIAL, 'PetSits')) || process.env.PETSITS_DIR || chosenRoot();
+  return one ? [one] : likely();
+}
+export const getRoot = () => {
+  const all = candidates();
+  return all.find((d) => fs.existsSync(d)) || all[0];
+};
 export const setRoot = (root: string) => change({ root });
 export const getPrefs = () => read().prefs || {};
 export const setPrefs = (prefs: Prefs) => change({ prefs });
@@ -66,8 +98,13 @@ export async function versionSince(version: string, today = new Date().toLocaleD
 export const mayStay = () => !!read().stay;
 export const letStay = () => change({ stay: true });
 export const storeActive = () => !!read().storeActive;
-/** Written, and flushed with the folder that names it, before the store is used. */
-export async function markStoreActive() {
-  await change({ storeActive: true });
-  await flush(path.dirname(file()));
-}
+/** An empty store is being made for a first launch (true), or that is over (false). */
+export const isFresh = () => !!read().fresh;
+export const setFresh = (on: boolean) => lasting({ fresh: on || undefined });
+/** What a first launch found: an empty store to make (`fresh`), or something else (`seen`). */
+export const saveFirst = (part: { fresh: true } | { seen: true }) => lasting({ fresh: undefined, ...part });
+/** The move's staging folder while its rename is the handoff, or none. */
+export const handoff = () => read().handoff;
+export const setHandoff = (staging: string | undefined) => lasting({ handoff: staging });
+/** Written, and flushed with the folder that names it, before the store is used. A handoff is over with it. */
+export const markStoreActive = () => lasting({ storeActive: true, handoff: undefined });

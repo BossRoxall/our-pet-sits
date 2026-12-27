@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { type Db, openDb } from '../../src/main/store/db.ts';
+import { MIGRATIONS } from '../../src/main/store/migrations/index.ts';
 import {
   ChangedMigrationError,
   checkCompatible,
@@ -362,4 +363,59 @@ test('the list is checked', () => {
   assert.throws(() => checkList([{ ...m1, sql: 'PRAGMA user_version = 5;' }]), /pragma/);
   assert.throws(() => checkList([{ ...m1, sql: 'CREATE TABLE q(a);\nBEGIN;\nCOMMIT;' }]), /transaction/);
   assert.throws(() => checkList([{ ...m1, sql: 'commit;' }]), /transaction/);
+});
+
+test('a populated version-1 store upgrades to 2 with every value', () => {
+  const sql = [
+    "INSERT INTO meta(key, value) VALUES('ready', '1'), ('note', 'é')",
+    `INSERT INTO sits(id, key, listed, type, start_day, end_day, place, country, pets_raw, host, arrived, lat, lng, ours, status, status_on, extra, version)
+       VALUES(1, 'k1', 1, 'Sit', '2024-01-01', '2024-01-05', 'Paris', 'France', 'Tom', 'Ann', '10:00', 48.85, 2.35, 1, 'done', '2024-02-01', '{"x":1}', 3),
+             (2, 'k2', 0, 'Home', '2024-03-01', '2024-03-09', 'Leeds', '', '', '', '', NULL, NULL, 0, 'pending', '', '{}', 1)`,
+    "INSERT INTO stories(sit_id, body) VALUES(1, 'A story \u{1F600}')",
+    `INSERT INTO photos(id, sit_id, name, kind, linked, cloud, local, local_for, width, height, lat, lng, own, copy, small, small_for, shared, is_out, is_none, caption, print)
+       VALUES(10, 1, 'a.jpg', 'photo', 1, 'cloud-1', 'loc-1', 'cloud-1', 4000, 3000, 48.8, 2.3, 'files/10.jpg', 'files/10-shared.jpg', 'small/10.jpg', 'cloud-1', 1, 0, 0, 'Hello', 'a.jpg'),
+             (11, 1, 'b.mov', 'video', 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 1, 1, NULL, NULL)`,
+    "INSERT INTO photo_tags(photo_id, pos, tag) VALUES(10, 0, 'cat'), (10, 1, 'sofa')",
+    `INSERT INTO pets(id, type, name, breed, same_as, not_same_as) VALUES('A', 'Cat', 'Tom', 'Tabby', 'B', '["C"]'), ('B', 'Cat', 'Thomas', NULL, NULL, '[]'), ('C', 'Dog', 'Rex', NULL, NULL, '[]')`,
+    "INSERT INTO sit_pets(sit_id, pos, pet_id, type, name) VALUES(1, 0, 'A', 'Cat', 'Tom'), (1, 1, 'C', 'Dog', 'Rex')",
+    "INSERT INTO photo_pets(photo_id, pos, pet_id, card) VALUES(10, 0, 'A', 0), (10, 0, 'A', 1), (10, 1, 'missing', 0)",
+    "INSERT INTO places(name, lat, lng) VALUES('Paris', 48.85, 2.35), ('Leeds', 53.8, -1.55)",
+    "INSERT INTO odd_rows(pos, raw) VALUES(3, 'not,an,entry'), (9, '')",
+    `INSERT INTO odd_details(sit_id, name, record) VALUES(2, 'gone.jpg', '{"file":"gone.jpg"}')`,
+  ];
+  const TABLES = [
+    ['meta', 'key'],
+    ['sits', 'id'],
+    ['stories', 'sit_id'],
+    ['photos', 'id'],
+    ['photo_tags', 'photo_id, pos'],
+    ['pets', 'id'],
+    ['sit_pets', 'sit_id, pos'],
+    ['photo_pets', 'photo_id, card, pos'],
+    ['places', 'name'],
+    ['odd_rows', 'pos'],
+    ['odd_details', 'sit_id, name'],
+  ];
+  const dump = (db: Db) =>
+    Object.fromEntries(
+      TABLES.map(([t, order]) => [t, db.all<object>(`SELECT * FROM ${t} ORDER BY ${order}`).map((r) => ({ ...r }))]),
+    );
+  let before: ReturnType<typeof dump>;
+  upgradeCheck(
+    MIGRATIONS.slice(0, 1),
+    MIGRATIONS,
+    (db) => {
+      for (const s of sql) db.run(s);
+      before = dump(db);
+    },
+    (db) => {
+      assert.equal(version(db), 2);
+      assert.deepEqual(dump(db), before);
+      assert.equal(before.sits.length, 2);
+      assert.equal(before.photo_pets.length, 3);
+      assert.deepEqual(db.all('SELECT * FROM kept'), []);
+      assert.deepEqual(db.all('PRAGMA foreign_key_check'), []);
+      assert.equal(db.get<{ integrity_check: string }>('PRAGMA integrity_check')!.integrity_check, 'ok');
+    },
+  );
 });

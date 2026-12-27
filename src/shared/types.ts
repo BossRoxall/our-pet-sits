@@ -44,6 +44,40 @@ export interface MediaItem extends PhotoDetails {
   thumb?: string;
 }
 
+/** Something odd that the move found in the folder and carried over as it is. */
+export type Noticed = {
+  /** The file it is in, from the folder's root, with '/' between parts. */
+  file: string;
+  /** What was noticed and what was done about it, in a sentence for people. */
+  what: string;
+};
+
+/** What the move page shows before the move: what will move, the room it needs, and anything that stops it. */
+export interface MovePlan {
+  sits: number;
+  stories: number;
+  photos: number;
+  /** Photos shared on the web site: each has its shared copy. */
+  shared: number;
+  /** Photos with a full file here and no cloud id, which come across as "in this app only". */
+  onlyHere: number;
+  /** Files that aren't pictures, kept as they are. */
+  kept: number;
+  /** Bytes of free space the move needs. */
+  need: number;
+  /** Bytes free where the store goes. */
+  free: number;
+  /** An estimate, at least 1. */
+  minutes: number;
+  /** Why the move can't start, for people. Empty means it can. */
+  blocked: string[];
+  noticed: Noticed[];
+}
+export type MoveProgress = { step: 'looking' | 'copying' | 'checking'; done: number; of: number };
+export type MoveResult =
+  /** `moved` is what the page showed, which is what moved: the move refuses a folder that changed since. */
+  { ok: true; moved?: Pick<MovePlan, 'sits' | 'stories' | 'photos'> } | { ok: false; why: string; handedOff: boolean };
+
 export interface LightDone {
   photos: number;
   selected: number;
@@ -253,6 +287,18 @@ export type LoadResult =
       where?: string;
       /** The name of the drive it is on, if that isn't connected. */
       drive?: string;
+    }
+  | {
+      ok: false;
+      /** A light folder, and no store yet: the app offers to move it into its own store. */
+      reason: 'move';
+      plan: MovePlan;
+      /** The folder. */
+      where: string;
+      /** How far the move has come, while it runs. */
+      moving?: MoveProgress;
+      /** How the last move ended, until the page moves on. */
+      result?: MoveResult;
     };
 
 export interface ShareData {
@@ -274,6 +320,10 @@ export interface Api {
   onOtherDrive(): Promise<boolean>;
   /** Shows the whole folder in Finder. */
   showRoot(): Promise<void>;
+  /** The folder the app's store was moved from, if it is still there, and the day it was moved. */
+  oldFolder(): Promise<{ where: string; on: string } | null>;
+  /** Shows the old folder in Finder. It is never opened or changed. */
+  showOldFolder(): Promise<void>;
   /** The day this version was first opened on this computer, as 2030-02-01. */
   versionSince(): Promise<string>;
   getPrefs(): Promise<Partial<Prefs>>;
@@ -297,6 +347,21 @@ export interface Api {
   /** Stops making a light folder, or looking for photos. */
   photosStop(): Promise<void>;
   onPhotosProgress(fn: (done: number, of: number) => void): void;
+  /**
+   * Moves the light folder into the app's own store, as the plan the page was shown says. Only one move runs: asked
+   * again while it runs, this is the same move.
+   */
+  moveStart(): Promise<MoveResult>;
+  /** The move that runs, to wait for its end, or null if none does. It never starts one. */
+  moveJoin(): Promise<MoveResult | null>;
+  /** Not now: the folder is used for this launch, and the move is offered again next time. */
+  moveLater(): Promise<LoadResult>;
+  /** Looks at the folder again, for a new plan. */
+  movePlanAgain(): Promise<LoadResult>;
+  /** The page has said the move worked ("Carry on"): from now on the app opens the store's timeline. */
+  moveSeen(): Promise<LoadResult>;
+  /** How far the move, or the look at the folder before it, has come. The function given back stops listening. */
+  onMoveProgress(fn: (p: MoveProgress) => void): () => void;
   /** Why a photo that is kept in Photos couldn't be had, or null. */
   photoTrouble(folder: string, name: string): Promise<PhotoTrouble | null>;
   /** Shares or unshares a photo. Says where its picture is shown from now. */

@@ -88,6 +88,8 @@ export interface Prepared {
   store: string;
   /** Where the app's "deleted" files go, kept across launches. */
   trash: string;
+  /** Each launch on a light folder answers the move page with Not now, so the app opens the folder as before. */
+  notNow?: boolean;
 }
 /**
  * The invented family, the app's own folder and, with `store`, a ready store imported from the family's folder.
@@ -108,6 +110,39 @@ export async function prepare(
   fs.mkdirSync(p.trash, { recursive: true });
   return p;
 }
+/** As `prepare`, for a test of folder mode: a launch on a light folder says Not now to the move. */
+export async function prepareFolder(t: TestContext, o: Parameters<typeof prepare>[1] = {}): Promise<Prepared> {
+  return { ...(await prepare(t, o)), notNow: true };
+}
+/**
+ * As `prepare`, with the family's folder made a light folder, so a launch is offered the move. Its "Trash" is outside
+ * the folder, so nothing the app throws away changes the folder. `full` shapes the folder before it is made light,
+ * and `family` after.
+ */
+export async function prepareLight(
+  t: TestContext,
+  o: Parameters<typeof prepare>[1] & { full?: (f: ReturnType<typeof makePictures>) => void } = {},
+): Promise<Prepared> {
+  const { light } = await import('../unit/backends.ts');
+  const p = await prepare(t, {
+    ...o,
+    family: async (f) => {
+      o.full?.(f);
+      await light(f);
+      await o.family?.(f);
+    },
+  });
+  fs.rmdirSync(p.trash);
+  return { ...p, trash: tempDir(t, 'pets-trash-') };
+}
+/** As `start`, in folder mode: on a light folder, the move page is answered with Not now. */
+export async function startFolder(
+  t: TestContext,
+  env: Record<string, string> = {},
+  flags: string[] = [],
+): Promise<Running> {
+  return launch(t, await prepareFolder(t), { env, flags });
+}
 /** Imports the family's folder into `p.store` and marks it ready, so the next launch opens the store. */
 export async function makeStore(p: Prepared) {
   const { importFolder } = await import('../../src/main/store/import.ts');
@@ -119,6 +154,8 @@ export interface Running extends Prepared {
   page: Page;
   problems: string[];
   button: (name: string | RegExp) => ReturnType<Page['getByRole']>;
+  /** Settles when the move has stopped at `hold`. */
+  held: Promise<void>;
   /** Everything put on the clipboard so far. */
   copied: () => Promise<string[]>;
   /** Closes the app, as the end of the test would, so another launch can have the same `Prepared`. */
@@ -131,7 +168,16 @@ export async function start(t: TestContext, env: Record<string, string> = {}, fl
 export async function launch(
   t: TestContext,
   p: Prepared,
-  o: { env?: Record<string, string>; flags?: string[]; expect?: string } = {},
+  o: {
+    env?: Record<string, string>;
+    flags?: string[];
+    expect?: string;
+    /**
+     * The move waits once at this step (once `at` of them are done), for `ms`, or until the app is killed, and `held`
+     * says when it has. A fresh store's creation waits at `before-rename` too.
+     */
+    hold?: { step: 'looking' | 'copying' | 'checking' | 'before-rename' | 'after-rename'; at?: number; ms?: number };
+  } = {},
 ): Promise<Running> {
   const problems: string[] = [];
   // When the test ends, the app closes first, then every temporary folder of the test goes (see tmp.ts), then the
@@ -143,10 +189,19 @@ export async function launch(
       ...(process.env as Record<string, string>),
       PETSITS_DIR: p.family.root,
       PETSITS_HIDDEN: '1',
+      ...(o.hold && { PETSITS_MOVE_HOLD: `${o.hold.step}${o.hold.at ? `:${o.hold.at}` : ''}` }),
+      ...(o.hold?.ms && { PETSITS_MOVE_HOLD_MS: String(o.hold.ms) }),
       ...o.env,
       // Last, so neither a store exported where the tests run nor a test's own env can point the app at a real one.
       PETSITS_STORE: p.store,
     },
+  });
+  const held = new Promise<void>((ok) => {
+    let out = '';
+    app.process().stdout?.on('data', (d) => {
+      out += String(d);
+      if (/^held$/m.test(out)) ok();
+    });
   });
   let closed = false;
   app.on('close', () => {
@@ -192,6 +247,12 @@ export async function launch(
       g.copied.push(text);
     };
   });
+  const root = o.env?.PETSITS_DIR ?? p.family.root;
+  if (p.notNow && fs.existsSync(path.join(root, 'Light folder.json'))) {
+    // The move is offered first. Not now, then the page looks again as it does when the window is focused.
+    await page.getByRole('button', { name: 'Not now' }).click();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('focus'));
+  }
   await page.waitForSelector(o.expect ?? 'main.globe-page');
   return {
     ...p,
@@ -199,6 +260,7 @@ export async function launch(
     page,
     problems,
     button: (name) => page.getByRole('button', { name }),
+    held,
     copied: () => app.evaluate(() => (globalThis as unknown as { copied: string[] }).copied),
     quit,
   };
@@ -255,8 +317,9 @@ export const fakeKeychain = ({ app }: Running) =>
 /**
  * The app, with the stand-in site running and the Publish window's parts to hand. Two launches share one site and
  * one userData when the second is given the first's `site` and `prepared`. A site passed in is stopped by whoever made it.
+ * `expect` is the page it waits for, as for `launch`.
  */
-export async function connected(t: TestContext, o: { prepared?: Prepared; site?: StandIn } = {}) {
+export async function connected(t: TestContext, o: { prepared?: Prepared; site?: StandIn; expect?: string } = {}) {
   // Only the files that need the stand-in site load it, and wrangler with it.
   const { KEY, standIn } = await import('../site/stand-in.ts');
   let site = o.site;
@@ -265,7 +328,7 @@ export async function connected(t: TestContext, o: { prepared?: Prepared; site?:
     t.after(made.stop);
     site = made;
   }
-  const r = await launch(t, o.prepared ?? (await prepare(t)));
+  const r = await launch(t, o.prepared ?? (await prepare(t)), { expect: o.expect });
   await fakeKeychain(r);
   const { page } = r;
   const bar = page.locator('.bar .publish');
