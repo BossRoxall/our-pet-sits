@@ -1,3 +1,4 @@
+import type { Why } from './photo-match.ts';
 import type { Online, PublishChoices, Result, SiteInfo, Source } from './site.ts';
 import type { Status } from './status.ts';
 import type { UpdateState } from './updates.ts';
@@ -119,7 +120,7 @@ export interface NearPhoto {
     name: string;
     taken: number | null;
     size?: [number, number];
-    why: 'two' | 'size' | 'name' | 'time';
+    why: Why;
   }[];
 }
 export interface MatchResult {

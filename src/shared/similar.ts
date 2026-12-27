@@ -9,8 +9,11 @@ export interface Look {
   sharp: number;
 }
 
+/** What is compared: the bits and the average colour. */
+export type Print = Pick<Look, 'bits' | 'colour'>;
+
 /** Reads a (SIDE + 1) x SIDE picture. */
-export function fingerprint(rgba: Uint8ClampedArray): Pick<Look, 'bits' | 'colour'> {
+export function fingerprint(rgba: Uint8ClampedArray): Print {
   const n = SIDE * (SIDE + 1);
   const grey = Array.from({ length: n }, (_, i) => rgba[i * 4] * 0.3 + rgba[i * 4 + 1] * 0.59 + rgba[i * 4 + 2] * 0.11);
   const bits = new Uint8Array(SIDE * SIDE);
@@ -38,6 +41,25 @@ export function sharpness(rgba: Uint8ClampedArray, w: number, h: number): number
       n++;
     }
   return n ? sq / n - (sum / n) ** 2 : 0;
+}
+
+/**
+ * How far apart two prints may be to be one photo for sure, and to be offered as maybe the same one. Both are
+ * provisional, until scripts/prints.ts has measured real libraries. alike() keeps its own, for the duplicates dialog.
+ */
+export const SURE = { bits: 10, tint: 12 };
+export const NEAR = { bits: 34, tint: 22 };
+
+/** How many bits differ, and the most that one part of the average colour does. */
+export function apart(a: Print, b: Print): { bits: number; tint: number } {
+  let bits = 0;
+  for (let i = 0; i < a.bits.length; i++) if (a.bits[i] !== b.bits[i]) bits++;
+  return { bits, tint: Math.max(...a.colour.map((v, i) => Math.abs(v - b.colour[i]))) };
+}
+
+export function close(a: Print, b: Print, t: { bits: number; tint: number }): boolean {
+  const d = apart(a, b);
+  return d.bits <= t.bits && d.tint <= t.tint;
 }
 
 export function alike(a: Look, b: Look): boolean {

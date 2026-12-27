@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { makePhotosHelper } from '../../scripts/lib/photos-helper.mjs';
 import { Photos } from '../../src/main/photos.ts';
-import { alike, fingerprint, type Look } from '../../src/shared/similar.ts';
+import { alike, close, fingerprint, type Look, SURE } from '../../src/shared/similar.ts';
 import { makeTemp, removeTemp } from '../tmp.ts';
 
 const fixture = (name: string) => path.join(import.meta.dirname, '..', 'fixtures', name);
@@ -26,9 +26,9 @@ async function look(file: string): Promise<Look> {
   return { name: file, sharp: 0, ...fingerprint(rgba!) };
 }
 
-// NEAR from Task 3; until then alike. Task 3 tightens the first two to SURE.
+// If a smaller copy isn't within SURE, that is for measuring real libraries to settle, never a reason to move SURE.
 test('a smaller copy, and a HEIC saved as a JPG, look alike', async () => {
-  assert.ok(alike(await look(fixture('picture-1.jpg')), await look(fixture('picture-1-smaller.jpg'))));
+  assert.ok(close(await look(fixture('picture-1.jpg')), await look(fixture('picture-1-smaller.jpg')), SURE));
   assert.ok(alike(await look(fixture('picture-5.heic')), await look(fixture('picture-5.jpg'))));
   assert.ok(!alike(await look(fixture('picture-1.jpg')), await look(fixture('picture-2.jpg'))));
 });

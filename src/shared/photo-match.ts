@@ -25,7 +25,8 @@ export interface Asset {
   at?: [number, number];
   edited?: boolean;
 }
-export type Why = 'two' | 'size' | 'name' | 'time';
+/** `here` is that the entry has it already. */
+export type Why = 'two' | 'size' | 'name' | 'time' | 'here';
 export interface Near {
   id: string;
   /** What doesn't agree. "two" is that more than one fits. */
@@ -72,11 +73,11 @@ function sameSize(a?: [number, number], b?: [number, number]) {
   return Math.max(...a) === Math.max(...b) && Math.min(...a) === Math.min(...b);
 }
 /** Further apart than a town. */
-const farApart = (a?: [number, number], b?: [number, number]) =>
+export const farApart = (a?: [number, number], b?: [number, number]) =>
   !!a && !!b && Math.hypot(a[0] - b[0], (a[1] - b[1]) * Math.cos((a[0] * Math.PI) / 180)) > 0.05;
 
 /** A name a camera gave, with a number that goes up by one each time. Two with the same second are the same photo. */
-const CAMERA = /^(?:img|imgp|mvimg|pxl|dscn?|dscf|gopr|cimg|sam|mov|vid)-?\d{4,}(?:-\d+)*$/;
+export const CAMERA = /^(?:img|imgp|mvimg|pxl|dscn?|dscf|gopr|cimg|sam|mov|vid)-?\d{4,}(?:-\d+)*$/;
 /** Whether these are all one photo: the camera's own name, the same second and size, and no edits in Photos. */
 function alike(files: Wanted[], items: Asset[]) {
   const [w] = files;

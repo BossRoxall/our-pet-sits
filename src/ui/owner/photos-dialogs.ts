@@ -436,6 +436,7 @@ const WHY = {
   size: 'It has another size, so it may be cropped',
   name: 'It has another name',
   time: 'There is no time to compare',
+  here: 'This entry has it already',
 };
 
 // ---------- photos for an entry ----------
