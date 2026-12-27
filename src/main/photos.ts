@@ -6,15 +6,30 @@ import type { PhotoTrouble } from '../shared/types.ts';
 
 export type May = 'yes' | 'some' | 'no' | 'restricted' | 'ask';
 /** An item as the helper describes it. `cloud` is the same on every Mac that shares the library. */
-export type Item = Asset & { cloud?: string; live?: boolean };
+export type Item = Asset & {
+  cloud?: string;
+  live?: boolean;
+  /** Seconds, for a video. */
+  duration?: number;
+};
 /** Why something couldn't be had. The words for people are in the window. */
 export type Trouble = Exclude<PhotoTrouble, 'unmatched'>;
 export class PhotosError extends Error {
   readonly why: Trouble;
-  constructor(why: Trouble) {
+  /** Photos said that nothing was made. Only an add says so. */
+  readonly sure: boolean;
+  constructor(why: Trouble, sure = false) {
     super(`Photos: ${why}`);
     this.why = why;
+    this.sure = sure;
   }
+}
+/** What a print tells: `rgba` is the (SIDE + 1) x SIDE picture that `fingerprint()` reads. A video has no picture. */
+export interface Print {
+  rgba?: Uint8ClampedArray;
+  size?: [number, number];
+  duration?: number;
+  animated?: boolean;
 }
 interface Answer {
   n: number;
@@ -30,6 +45,13 @@ interface Answer {
   cloud?: boolean;
   waiting?: number;
   here?: boolean;
+  sure?: boolean;
+  rgba?: string;
+  size?: [number, number];
+  duration?: number;
+  animated?: boolean;
+  local?: string;
+  cloudId?: string;
 }
 interface Job {
   ok(a: Answer): void;
@@ -73,7 +95,7 @@ export class Photos {
       }
       const job = this.jobs.get(a.n);
       if (!job) return;
-      if (a.error) return this.end(a.n, () => job.no(new PhotosError(a.error!)));
+      if (a.error) return this.end(a.n, () => job.no(new PhotosError(a.error!, a.sure)));
       job.quiet.refresh();
       job.heard?.(a);
       if (a.done) this.end(a.n, () => job.ok(a));
@@ -117,19 +139,33 @@ export class Photos {
   async askToLook(): Promise<May> {
     return (await this.ask({ do: 'ask' }, { within: 2 ** 31 - 1 })).may!;
   }
-  /** Everything taken between two moments, in seconds since 1970. */
-  async list(from: number, until: number, heard?: (have: number, of: number) => void, signal?: AbortSignal) {
+  /** Everything taken between two moments, in seconds since 1970. `all` adds hidden items and every frame of a burst. */
+  list(
+    from: number,
+    until: number,
+    heard?: (have: number, of: number) => void,
+    signal?: AbortSignal,
+    how?: { all: true },
+  ) {
+    return this.items({ do: 'list', from, until, ...how }, heard, signal);
+  }
+  /** Items of one size, either way up, or videos of a length between two, from any time, hidden ones too. */
+  find(only: { w: number; h: number } | { dmin: number; dmax: number }, limit: number, signal?: AbortSignal) {
+    return this.items({ do: 'list', ...only, all: true, limit }, undefined, signal);
+  }
+  private async items(
+    request: Record<string, unknown>,
+    heard?: (have: number, of: number) => void,
+    signal?: AbortSignal,
+  ) {
     const items: Item[] = [];
-    await this.ask(
-      { do: 'list', from, until },
-      {
-        signal,
-        heard: (a) => {
-          items.push(...(a.items || []));
-          heard?.(items.length, a.of || 0);
-        },
+    await this.ask(request, {
+      signal,
+      heard: (a) => {
+        items.push(...(a.items || []));
+        heard?.(items.length, a.of || 0);
       },
-    );
+    });
     return items;
   }
   /**
@@ -152,8 +188,44 @@ export class Photos {
   async small(id: string, edge: number, to: string, net: boolean, signal?: AbortSignal) {
     await this.ask({ do: 'small', id, edge, to, net }, { signal });
   }
-  async original(id: string, to: string, net: boolean, heard?: (part: number) => void, signal?: AbortSignal) {
-    await this.ask({ do: 'original', id, to, net }, { signal, heard: (a) => a.part !== undefined && heard?.(a.part) });
+  /** The file as it is now, or as the camera made it if `edited` is false. */
+  async original(
+    id: string,
+    to: string,
+    net: boolean,
+    heard?: (part: number) => void,
+    signal?: AbortSignal,
+    edited = true,
+  ) {
+    await this.ask(
+      { do: 'original', id, to, net, edited },
+      { signal, heard: (a) => a.part !== undefined && heard?.(a.part) },
+    );
+  }
+  /**
+   * A file's print, size and length, which needs no permission, or an item's print from what Photos has on this Mac,
+   * as it is now or, with `original`, as it was taken.
+   */
+  async print(of: { path: string } | { id: string; original?: boolean }, signal?: AbortSignal): Promise<Print> {
+    const { rgba, size, duration, animated } = await this.ask({ do: 'print', ...of }, { signal });
+    return {
+      ...(rgba !== undefined && { rgba: new Uint8ClampedArray(Buffer.from(rgba, 'base64')) }),
+      ...(size && { size }),
+      ...(duration !== undefined && { duration }),
+      ...(animated !== undefined && { animated }),
+    };
+  }
+  /** The identifiers that every Mac shares, for the items that have one yet. */
+  async clouds(local: string[]) {
+    return (await this.ask({ do: 'clouds', local })).ids || {};
+  }
+  /**
+   * Puts one file into Photos, as a new item named `name`. It is never tried again: an answer that doesn't come within
+   * `within` leaves it unknown whether it was made, and only a `PhotosError` with `sure` says that it wasn't.
+   */
+  async add(path: string, kind: 'photo' | 'video', name: string, within = 600_000) {
+    const { local, cloudId } = await this.ask({ do: 'add', path, kind, name }, { within });
+    return { local: local!, ...(cloudId && { cloudId }) };
   }
   /** Whether a folder is in iCloud Drive, and how many of its stories and lists aren't on this Mac yet. Nothing to do with Photos. */
   async cloud(path: string) {

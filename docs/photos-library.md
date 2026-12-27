@@ -19,15 +19,15 @@ A shared photo keeps its original file and not a smaller one. It has the file na
 
 ## Seeing without touching
 
-Electron can't open the Photos library, so a helper does: `photos/helper.swift`, about 250 lines, using Apple's PhotoKit. It starts when it's first needed and ends with the app. The app writes a line of JSON to it and gets lines back. Pictures go into files in the app's cache.
+Electron can't open the Photos library, so a helper does: `photos/helper.swift`, about 400 lines, using Apple's PhotoKit. It starts when it's first needed and ends with the app. The app writes a line of JSON to it and gets lines back. Pictures go into files in the app's cache.
 
-It can say whether it may look, ask for permission, list what was taken between two dates, turn an identifier into an item on this Mac, and hand over a small picture or an original. It has no code that adds, changes or deletes anything, and a test reads the source to keep it so. PhotoKit has no permission for reading only: macOS asks for "full access" because that is the only kind that includes looking.
+It can say whether it may look, ask for permission, list what was taken between two dates, find items of one size or videos of one length, turn an identifier into an item on this Mac and back, make a print of a picture, and hand over a small picture or an original. One request adds a photo or video to Photos, after she has chosen "Add to Photos". That is the only code in it that adds anything, it can't change or delete anything, and a test reads the source to keep it so. PhotoKit has no permission for reading only: macOS asks for "full access" because that is the only kind that includes looking.
 
 Reading the library's database directly would avoid the helper. Its layout is private and changes between versions of macOS, and it would need Full Disk Access.
 
 ## Permission
 
-- macOS asks once. The question names Our Pet Sits, with our own sentence: "Our Pet Sits shows your photos beside your stories. It never changes or deletes anything in Photos."
+- macOS asks once. The question names Our Pet Sits, with our own sentence: "Our Pet Sits shows your photos beside your stories. It adds a photo to Photos only when you ask, and never changes or deletes anything there."
 - The app asks only after someone has chosen "Connect to Photos" and read what is about to happen.
 - `NSPhotoLibraryUsageDescription` goes in the app and in the helper, whose copy is built into the program. So does the entitlement `com.apple.security.personal-information.photos-library`, which the hardened runtime needs. macOS holds the app responsible for what its helper asks, but it isn't documented whether one of the two would be enough.
 - The permission belongs to the signing team and the app's identifier, so it lasts through updates. A build without the certificate counts as a different app.
@@ -137,6 +137,25 @@ The folder takes about 3 GB of iCloud storage there, and a second Mac on the sam
 A full folder doesn't have the button, because its photos are files. If the app may not look in Photos yet, the button leads there and back without losing what was typed.
 
 Photos knows the moment a photo was taken, and doesn't say in which time zone. The name of a new link uses this Mac's own time, or the time by the sun where the photo was taken if that is more than two hours away. A photo that doesn't say where is taken to be from the entry's place. It can be an hour out.
+
+## Photos from outside
+
+Status: being built. The helper's part is done, and tested with real files but never with a real library.
+
+Her own photos come from her iPhone and are in Photos already. Others come from outside: an attachment in an email, a picture from Messages, something saved from the web. When she adds some to an entry, the app looks for each one in Photos before it keeps a copy, because many of them are there too.
+
+It narrows the search by what the file says, so it never reads the whole library:
+
+- With a time in its name or its tags, only the items taken within a few hours of it are listed.
+- Without one, only the items of exactly its size in pixels, either way up. A video is found by its length instead, to within half a second.
+
+These lists include hidden photos and every frame of a burst, which an ordinary list leaves out. They need full access, as adding does.
+
+Mail and Messages often make a picture smaller or save it again, so its bytes differ from the item's even when it is the same photo. The app compares prints instead: the picture made 17 pixels wide and 16 high, from which `src/shared/similar.ts` makes a fingerprint. The helper makes the print of her file from the file itself, which needs no permission, and the print of an item from the small picture Photos keeps on this Mac, so nothing is downloaded. In the test photos, a smaller copy is 8 bits of 256 away from its original, and a different photo more than 100.
+
+An item that is surely the same becomes a link, and no copy is kept. One that might be is shown side by side for her to choose. For the rest she is asked once for the whole batch: "Add to Photos", which is recommended, or "Keep it in this app only".
+
+Adding makes one new item from one file, with the name the file came with, and leaves the file where it is. It is never tried again by itself. If no answer comes, the app can't know whether the item was made, and doesn't risk making it twice. Photos gives the new item's identifier on this Mac at once, and its cloud identifier when it has one, which can take a while.
 
 ## What could go wrong
 

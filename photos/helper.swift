@@ -1,15 +1,18 @@
-// The only part of the app that sees the Photos library, and it can only look.
+// The only part of the app that sees the Photos library. It looks, and it adds a photo or video when she asks.
 //
-// It also says whether the PetSits folder is in iCloud Drive, and has macOS fetch files that aren't here.
+// It also says whether the PetSits folder is in iCloud Drive, has macOS fetch files that aren't here, and makes
+// prints of files from outside, so they can be looked for in Photos.
 //
 // It reads one JSON object from each line of its input and answers with one on its output. Pictures
-// go into a file that the app named, never through the pipe. There is no request here that adds,
+// go into a file that the app named, never through the pipe; only prints, which are tiny, come back in it.
+// `add` is the one request that changes Photos, and all it can do is add one item from one file. Nothing here
 // changes or removes anything in Photos, and test/unit/photos-helper.test.ts keeps it that way.
 //
 // When its input ends, so does it: it never outlives the app.
 import AppKit
 import AVFoundation
 import Foundation
+import ImageIO
 import Photos
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -68,12 +71,36 @@ func resource(_ a: PHAsset, edited: Bool) -> PHAssetResource? {
   return all.first
 }
 
-/// Everything taken between two moments, in lots of 200, with the identifiers that other Macs share.
-func list(_ n: Int, _ from: Double, _ to: Double) {
+/// Everything taken between two moments, in lots of 200, with the identifiers that other Macs share. Or, without
+/// the moments, those of one size either way up (`w`, `h`), or videos of about one length (`dmin`, `dmax`).
+/// `all` adds hidden items and every frame of a burst.
+func list(_ n: Int, _ q: [String: Any]) {
   let o = PHFetchOptions()
-  o.predicate = NSPredicate(
-    format: "creationDate >= %@ AND creationDate <= %@", Date(timeIntervalSince1970: from) as NSDate,
-    Date(timeIntervalSince1970: to) as NSDate)
+  var only: [NSPredicate] = []
+  if let from = q["from"] as? Double, let to = q["until"] as? Double {
+    only.append(
+      NSPredicate(
+        format: "creationDate >= %@ AND creationDate <= %@", Date(timeIntervalSince1970: from) as NSDate,
+        Date(timeIntervalSince1970: to) as NSDate))
+  }
+  if let w = q["w"] as? Int, let h = q["h"] as? Int {
+    only.append(
+      NSPredicate(
+        format: "(pixelWidth == %@ AND pixelHeight == %@) OR (pixelWidth == %@ AND pixelHeight == %@)",
+        w as NSNumber, h as NSNumber, h as NSNumber, w as NSNumber))
+  }
+  if let dmin = q["dmin"] as? Double, let dmax = q["dmax"] as? Double {
+    only.append(
+      NSPredicate(
+        format: "mediaType == %@ AND duration >= %@ AND duration <= %@", PHAssetMediaType.video.rawValue as NSNumber,
+        dmin as NSNumber, dmax as NSNumber))
+  }
+  if !only.isEmpty { o.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: only) }
+  if let limit = q["limit"] as? Int { o.fetchLimit = limit }
+  if q["all"] as? Bool == true {
+    o.includeHiddenAssets = true
+    o.includeAllBurstAssets = true
+  }
   o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
   let found = PHAsset.fetchAssets(with: o)
   var going = true
@@ -101,6 +128,7 @@ func list(_ n: Int, _ from: Double, _ to: Double) {
             x["before"] = [r.pixelWidth, r.pixelHeight]
           }
         }
+        if a.mediaType == .video { x["duration"] = a.duration }
         if let d = a.creationDate { x["taken"] = d.timeIntervalSince1970 }
         if let l = a.location { x["at"] = [l.coordinate.latitude, l.coordinate.longitude] }
         if case .success(let c)? = cloud[a.localIdentifier] { x["cloud"] = c.stringValue }
@@ -131,6 +159,113 @@ func here(_ n: Int, _ cloud: [String]) {
     }
   }
   say(["n": n, "done": true, "ids": out, "several": several, "missing": missing])
+}
+
+/// The identifiers that other Macs share, for those that have one yet.
+func clouds(_ n: Int, _ local: [String]) {
+  var out: [String: String] = [:]
+  for (id, r) in PHPhotoLibrary.shared().cloudIdentifierMappings(forLocalIdentifiers: local) {
+    if case .success(let c) = r { out[id] = c.stringValue }
+  }
+  say(["n": n, "done": true, "ids": out])
+}
+
+// ---------- prints ----------
+// A print is a picture 17 by 16, which src/shared/similar.ts turns into a fingerprint. It survives the resizing
+// and re-saving that Mail and Messages do.
+
+func print17(_ image: CGImage) -> Data {
+  var d = Data(count: 17 * 16 * 4)
+  d.withUnsafeMutableBytes { b in
+    guard
+      let c = CGContext(
+        data: b.baseAddress, width: 17, height: 16, bitsPerComponent: 8, bytesPerRow: 17 * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return }
+    c.interpolationQuality = .high
+    c.draw(image, in: CGRect(x: 0, y: 0, width: 17, height: 16))
+  }
+  return d
+}
+
+/// A file's print and size, the way up it is shown. A video has its length and size instead. Nothing to do with Photos.
+func printOf(_ n: Int, _ path: String) {
+  let url = URL(fileURLWithPath: path)
+  let small: [CFString: Any] = [
+    kCGImageSourceThumbnailMaxPixelSize: 256, kCGImageSourceCreateThumbnailFromImageAlways: true,
+    kCGImageSourceCreateThumbnailWithTransform: true,
+  ]
+  guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(src) > 0,
+    let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+    let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int,
+    let image = CGImageSourceCreateThumbnailAtIndex(src, 0, small as CFDictionary)
+  else { return lengthOf(n, url) }
+  let turned = (5...8).contains(p[kCGImagePropertyOrientation] as? Int ?? 1)
+  say([
+    "n": n, "done": true, "rgba": print17(image).base64EncodedString(), "size": turned ? [h, w] : [w, h],
+    "animated": CGImageSourceGetCount(src) > 1,
+  ])
+}
+
+func lengthOf(_ n: Int, _ url: URL) {
+  Task {
+    let a = AVURLAsset(url: url)
+    guard let track = try? await a.loadTracks(withMediaType: .video).first,
+      let shape = try? await track.load(.naturalSize, .preferredTransform),
+      let length = try? await a.load(.duration), length.seconds.isFinite
+    else { return say(["n": n, "error": "failed"]) }
+    let r = CGRect(origin: .zero, size: shape.0).applying(shape.1)
+    say([
+      "n": n, "done": true, "duration": length.seconds,
+      "size": [Int(abs(r.width).rounded()), Int(abs(r.height).rounded())],
+    ])
+  }
+}
+
+/// An item's print, from the small picture Photos has on this Mac, as it is now or as it was taken.
+func printOf(_ n: Int, _ id: String, original: Bool) {
+  guard let a = asset(id) else { return say(["n": n, "error": "gone"]) }
+  let o = PHImageRequestOptions()
+  o.deliveryMode = .highQualityFormat
+  o.version = original ? .unadjusted : .current
+  o.isNetworkAccessAllowed = false
+  let r = PHImageManager.default().requestImage(
+    for: a, targetSize: CGSize(width: 256, height: 256), contentMode: .aspectFit, options: o
+  ) { image, info in
+    if (info?[PHImageResultIsDegradedKey] as? Bool) == true { return }
+    work.ended(n)
+    if (info?[PHImageCancelledKey] as? Bool) == true { return say(["n": n, "error": "cancelled"]) }
+    guard let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+      let away = (info?[PHImageResultIsInCloudKey] as? Bool) == true
+      return say(["n": n, "error": away ? "away" : problem(info?[PHImageErrorKey] as? Error)])
+    }
+    say(["n": n, "done": true, "rgba": print17(cg).base64EncodedString()])
+  }
+  work.began(n) { PHImageManager.default().cancelImageRequest(r) }
+}
+
+// ---------- adding ----------
+
+/// The one thing here that changes Photos: it makes one new item from one file, which stays where it is.
+/// `sure` means that Photos said nothing was made.
+func addOne(_ n: Int, _ path: String, _ kind: String, _ name: String) {
+  var local: String?
+  PHPhotoLibrary.shared().performChanges {
+    let made = PHAssetCreationRequest.forAsset()
+    let o = PHAssetResourceCreationOptions()
+    o.originalFilename = name
+    o.shouldMoveFile = false
+    made.addResource(with: kind == "video" ? .video : .photo, fileURL: URL(fileURLWithPath: path), options: o)
+    local = made.placeholderForCreatedAsset?.localIdentifier
+  } completionHandler: { ok, e in
+    if !ok || e != nil { return say(["n": n, "error": problem(e), "sure": true]) }
+    guard let local else { return say(["n": n, "error": "failed"]) }
+    var x: [String: Any] = ["n": n, "done": true, "local": local]
+    if case .success(let c)? = PHPhotoLibrary.shared().cloudIdentifierMappings(forLocalIdentifiers: [local])[local] {
+      x["cloudId"] = c.stringValue
+    }
+    say(x)
+  }
 }
 
 func small(_ n: Int, _ id: String, _ edge: Double, _ to: String, _ net: Bool) {
@@ -246,16 +381,23 @@ func answer(_ line: String) {
   let place = URL(fileURLWithPath: q["path"] as? String ?? "/")
   if what == "cloud" { return files.async { cloud(n, place) } }
   if what == "fetched" { return files.async { say(["n": n, "done": true, "here": here(place)]) } }
+  if what == "print", let path = q["path"] as? String { return files.async { printOf(n, path) } }
   let may = PHPhotoLibrary.authorizationStatus(for: .readWrite)
   if what == "may" { return say(["n": n, "done": true, "may": word(may)]) }
   if what == "ask" {
     return PHPhotoLibrary.requestAuthorization(for: .readWrite) { say(["n": n, "done": true, "may": word($0)]) }
   }
+  // Adding, and the lists that look everywhere, need full access.
+  if what == "add" && may != .authorized { return say(["n": n, "error": "denied", "sure": true]) }
   guard may == .authorized || may == .limited else { return say(["n": n, "error": "denied"]) }
+  if q["all"] as? Bool == true && may != .authorized { return say(["n": n, "error": "denied"]) }
   let id = q["id"] as? String ?? "", to = q["to"] as? String ?? "", net = q["net"] as? Bool ?? false
   switch what {
-  case "list": slow.async { list(n, q["from"] as? Double ?? 0, q["until"] as? Double ?? 0) }
+  case "list": slow.async { list(n, q) }
   case "here": slow.async { here(n, q["cloud"] as? [String] ?? []) }
+  case "clouds": slow.async { clouds(n, q["local"] as? [String] ?? []) }
+  case "print": printOf(n, id, original: q["original"] as? Bool ?? false)
+  case "add": addOne(n, q["path"] as? String ?? "", q["kind"] as? String ?? "photo", q["name"] as? String ?? "")
   case "small": small(n, id, q["edge"] as? Double ?? 560, to, net)
   case "original": original(n, id, to, net, q["edited"] as? Bool ?? true)
   default: say(["n": n, "error": "unknown"])
