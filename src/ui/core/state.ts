@@ -78,8 +78,15 @@ export interface Owner {
   form(main: HTMLElement, e: Entry | null): () => void;
   /** It has no file here, only a place in Photos. */
   isAway(m: MediaItem): boolean;
-  /** Why it couldn't be had from there, in words. */
+  /** Why it couldn't be had from there, in words. Nothing for one that is marked, whose note says why. */
   whyAway(e: Entry, m: MediaItem): Promise<string>;
+  /** On its tile: a mark for one that isn't found in Photos. */
+  photoMark(m: MediaItem): Node | '';
+  /**
+   * Under it when it fills the window, for one that isn't found in Photos. With `gone`, a way to take it out of the
+   * entry, and `gone` is called once it is out.
+   */
+  notFoundNote(e: Entry, m: MediaItem, gone: (() => void) | null): Node | '';
   /** Lets go of the pictures of the page that was left. */
   letGo(): void;
   /** Makes a missing small picture. */

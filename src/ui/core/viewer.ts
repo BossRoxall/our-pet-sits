@@ -18,6 +18,8 @@ interface Options {
   caption?: boolean;
   changed?: (m: MediaItem) => void;
   closed?: () => void;
+  /** Called once one has been taken out of its entry from here. Without it, nothing here takes one out. */
+  removed?: (m: MediaItem) => void;
 }
 export const viewer = (e: Entry, list: MediaItem[], first: MediaItem, options: Options = {}) =>
   viewShots(
@@ -32,7 +34,7 @@ export function viewShots(
   list: Shot[],
   first: MediaItem,
   title: string,
-  { slides = false, caption = false, changed = () => {}, closed = () => {} }: Options = {},
+  { slides = false, caption = false, changed = () => {}, closed = () => {}, removed }: Options = {},
 ) {
   closeViewer();
   const mixed = list.some((x) => x.e !== list[0].e);
@@ -46,6 +48,7 @@ export function viewShots(
   const label = h('p', { 'aria-live': 'polite' });
   const select = h('span', { class: 'row-tools' });
   const words = h('p', { class: 'caption', role: 'status' });
+  const notice = h('div', { class: 'notice' });
   const about = app.owner && !slides ? app.owner.aboutPhoto(() => step(1), changed) : null;
   const prev = iconButton('left', 'Previous photo', () => turn(-1), { class: 'arrow' });
   const next = iconButton('right', 'Next photo', () => turn(1), { class: 'arrow' });
@@ -79,6 +82,7 @@ export function viewShots(
     prev,
     stage,
     next,
+    app.owner && notice,
     about ? about.box : words,
     controls?.box,
   );
@@ -105,6 +109,15 @@ export function viewShots(
     loaded = false;
     controls?.begin();
     stage.querySelector('video')?.pause();
+    // Taken out from here, it closes, and the page that opened it draws itself again.
+    const gone =
+      removed && !slides
+        ? () => {
+            d.close();
+            removed(m);
+          }
+        : null;
+    if (app.owner) notice.replaceChildren(app.owner.notFoundNote(e, m, gone));
     if (app.owner?.isAway(m)) fetchAway(e, m);
     else if (m.kind === 'video') {
       stage.replaceChildren(

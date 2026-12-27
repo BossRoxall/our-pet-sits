@@ -202,6 +202,47 @@
 .tile .open[aria-disabled="true"] {
   cursor: not-allowed;
 }
+/* Not found in Photos: a mark in the bottom-left corner of the picture, clear of the share button. The picture is
+   square, so its height is the tile's width. */
+.tile:has(> .not-found) {
+  container-type: inline-size;
+}
+.not-found {
+  position: absolute;
+  left: 0.5rem;
+  top: calc(100cqi - 2.4rem);
+  width: 1.9rem;
+  height: 1.9rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--sheet);
+  color: var(--warn);
+  border: 1.5px solid var(--warn);
+}
+/* Above the word Video. */
+.tile:has(.ph.video) > .not-found {
+  top: calc(100cqi - 4.4rem);
+}
+/* Under the photo that fills the window. */
+.viewer > .notice {
+  grid-column: 1 / -1;
+}
+/* Only Try again, as the note says why. */
+.viewer .getting > .btn:first-child {
+  margin-left: 0;
+}
+.not-found-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2) 1rem;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: var(--s2) 1.2rem;
+  text-align: center;
+}
 .tag-list {
   list-style: none;
   margin: 0;

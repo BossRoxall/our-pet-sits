@@ -199,7 +199,7 @@ export function globePage(main: HTMLElement): () => void {
     said.textContent = [e.place, dates(e), came].filter(Boolean).join('. ');
     const had = card.contains(document.activeElement) ? document.activeElement?.textContent : null;
     card.replaceChildren(
-      pics.length ? carousel(e, pics, (m) => viewer(e, pics, m)) : '',
+      pics.length ? carousel(e, pics, (m) => viewer(e, pics, m, { removed: () => app.render() })) : '',
       h(
         'div',
         { class: 'body' },

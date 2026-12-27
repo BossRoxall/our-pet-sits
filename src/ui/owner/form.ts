@@ -524,7 +524,15 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
               type: 'button',
               class: 'open',
               'aria-label': `Open ${m.name}`,
-              onclick: () => viewer(e!, e!.media, m, { changed: drawOld }),
+              onclick: () =>
+                viewer(e!, e!.media, m, {
+                  changed: drawOld,
+                  // Only its tile goes: what is typed on the others stays.
+                  removed: (out) => {
+                    e!.media = e!.media.filter((x) => x !== out);
+                    drawOld();
+                  },
+                }),
             },
             photo(e!, m),
           ),

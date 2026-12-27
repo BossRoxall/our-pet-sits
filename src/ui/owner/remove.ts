@@ -12,6 +12,8 @@ export async function trashPhotos(e: OwnedEntry, list: MediaItem[]): Promise<str
   const names = list.map((m) => m.name);
   const away = list.filter(isAway);
   const all = away.length === names.length;
+  // Not found in Photos: there is only the small picture to lose.
+  const lost = list.every((m) => m.notFound);
   const go = await ask(
     all
       ? `Take ${plural(names.length, 'photo')} out of this entry?`
@@ -23,7 +25,9 @@ export async function trashPhotos(e: OwnedEntry, list: MediaItem[]): Promise<str
         names.map((n) => h('li', {}, n)),
       ),
       !all && `You can get them back from the ${trashWord}.`,
-      away.length > 0 &&
+      lost && 'It wasn’t found in Photos, so only its small picture is here. Nothing changes in Photos.',
+      !lost &&
+        away.length > 0 &&
         `${all ? 'They are' : `${plural(away.length, 'photo')} of these ${away.length === 1 ? 'is' : 'are'}`} only in Photos, and nothing changes there. ${all ? 'They only leave this entry.' : 'Those only leave this entry.'}`,
     ],
     [

@@ -256,7 +256,8 @@ export function storyPage(main: HTMLElement): () => void {
       'button',
       {
         class: 'btn small main',
-        onclick: () => viewer(e, chosen(e), chosen(e)[0], { changed: refresh, caption: true }),
+        onclick: () =>
+          viewer(e, chosen(e), chosen(e)[0], { changed: refresh, caption: true, removed: () => app.render() }),
       },
       'Write captions',
     );
@@ -308,11 +309,17 @@ export function storyPage(main: HTMLElement): () => void {
             'aria-label': nameOf(m),
             'aria-disabled': !markable(m) && 'true',
             onclick: (k: MouseEvent) =>
-              mode ? mark(m, k.shiftKey) : viewer(e, listed().includes(m) ? listed() : [m], m, { changed: refresh }),
+              mode
+                ? mark(m, k.shiftKey)
+                : viewer(e, listed().includes(m) ? listed() : [m], m, {
+                    changed: refresh,
+                    removed: () => app.render(),
+                  }),
           },
           photo(e, m),
         ),
         badge(m),
+        app.owner?.photoMark(m),
         words(m),
       );
       tiles.set(m, tile);

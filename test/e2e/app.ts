@@ -213,7 +213,11 @@ export async function launch(
   const said = (pattern: RegExp) =>
     new Promise<string>((ok) => {
       const look = () => {
-        const line = out.split('\n').find((l) => pattern.test(l));
+        // Whole lines only: the last piece may be the start of one still coming.
+        const line = out
+          .split('\n')
+          .slice(0, -1)
+          .find((l) => pattern.test(l));
         if (line === undefined) return;
         listening.delete(look);
         ok(line);
