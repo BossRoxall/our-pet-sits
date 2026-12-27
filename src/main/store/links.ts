@@ -11,6 +11,7 @@ import { freeNames, type Linked } from '../links.ts';
 import { oneAtATime } from '../safely.ts';
 import type { Db } from './db.ts';
 import { inside, newSmall, putFile, trashFile } from './files.ts';
+import { missedPhotos } from './misses.ts';
 import { freshIds } from './photos.ts';
 import { type PhotoRow, photoRow } from './rows.ts';
 import { inTransaction } from './runner.ts';
@@ -48,6 +49,50 @@ function linkOf(r: LinkRow): Linked {
   };
 }
 
+/** A link's cloud id, size, place and flags, as the columns cloud, width, height, lat, lng, is_out and is_none. */
+function columnsOf(link: Linked) {
+  const size = pair(link.size) ? link.size : null;
+  const at = pair(link.at) ? link.at : null;
+  return [
+    link.cloud || null,
+    size?.[0] ?? null,
+    size?.[1] ?? null,
+    at?.[0] ?? null,
+    at?.[1] ?? null,
+    link.out === true ? 1 : 0,
+    link.none === true ? 1 : 0,
+  ];
+}
+
+/**
+ * Writes a link over a photo's row, inside the caller's transaction. When the cloud id changes, this Mac's id for it
+ * and its misses go with it, and a small picture fetched for another cloud id is added to `letGo`.
+ */
+function writeLink(db: Db, row: LinkRow, link: Linked, letGo: string[]) {
+  const cloud = link.cloud || null;
+  const moved = row.cloud !== cloud;
+  // Only a picture fetched for another cloud id goes. One made from a file here is still the photo.
+  const stale = row.small && row.small_for !== null && row.small_for !== cloud ? row.small : null;
+  if (stale) letGo.push(stale);
+  db.run(
+    `UPDATE photos SET linked = 1, cloud = ?, width = ?, height = ?, lat = ?, lng = ?, is_out = ?, is_none = ?,
+       local = CASE WHEN ? THEN NULL ELSE local END, local_for = CASE WHEN ? THEN NULL ELSE local_for END,
+       small = CASE WHEN ? THEN NULL ELSE small END, small_for = CASE WHEN ? THEN NULL ELSE small_for END
+     WHERE id = ?`,
+    [...columnsOf(link), moved ? 1 : 0, moved ? 1 : 0, stale ? 1 : 0, stale ? 1 : 0, row.id],
+  );
+  if (moved) db.run('DELETE FROM link_misses WHERE photo_id = ?', [row.id]);
+}
+
+/** Nothing names them now. Each goes to the Trash; one that can't stays where it is, unreferenced. */
+async function trashAll(s: LinkStore, letGo: string[]) {
+  if (s.trash)
+    for (const f of letGo)
+      try {
+        await trashFile(s.dir, f, s.trash);
+      } catch {}
+}
+
 /**
  * putLinksNow's rules: a field given a value sets it, a field given as undefined clears it, and one left out is
  * kept. A name the entry hasn't got becomes a link with no file. All of it is one transaction.
@@ -68,39 +113,56 @@ async function putNow(s: LinkStore, all: Map<string, Map<string, Linked>>) {
   const letGo: string[] = [];
   const next = freshIds(s);
   inTransaction(db, () => {
-    for (const { sit, name, row, link } of work) {
-      const cloud = link.cloud || null;
-      const size = pair(link.size) ? link.size : null;
-      const at = pair(link.at) ? link.at : null;
-      const cols = [cloud, size?.[0] ?? null, size?.[1] ?? null, at?.[0] ?? null, at?.[1] ?? null];
-      const flags = [link.out === true ? 1 : 0, link.none === true ? 1 : 0];
-      if (!row) {
+    for (const { sit, name, row, link } of work)
+      if (row) writeLink(db, row, link, letGo);
+      else
         db.run(
           `INSERT INTO photos(id, sit_id, name, kind, linked, cloud, width, height, lat, lng, is_out, is_none)
              VALUES(?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
-          [next(), sit, name, L.mediaKind(name)!, ...cols, ...flags],
+          [next(), sit, name, L.mediaKind(name)!, ...columnsOf(link)],
         );
-        continue;
-      }
-      const moved = row.cloud !== cloud;
-      // Only a picture fetched for another cloud id goes. One made from a file here is still the photo.
-      const stale = row.small && row.small_for !== null && row.small_for !== cloud ? row.small : null;
-      if (stale) letGo.push(stale);
-      db.run(
-        `UPDATE photos SET linked = 1, cloud = ?, width = ?, height = ?, lat = ?, lng = ?, is_out = ?, is_none = ?,
-           local = CASE WHEN ? THEN NULL ELSE local END, local_for = CASE WHEN ? THEN NULL ELSE local_for END,
-           small = CASE WHEN ? THEN NULL ELSE small END, small_for = CASE WHEN ? THEN NULL ELSE small_for END
-         WHERE id = ?`,
-        [...cols, ...flags, moved ? 1 : 0, moved ? 1 : 0, stale ? 1 : 0, stale ? 1 : 0, row.id],
-      );
-    }
   });
-  // Nothing names them now. Each goes to the Trash; one that can't stays where it is, unreferenced.
-  if (s.trash)
-    for (const f of letGo)
-      try {
-        await trashFile(s.dir, f, s.trash);
-      } catch {}
+  await trashAll(s, letGo);
+}
+
+type Check = Parameters<NonNullable<LinkBook['recordCheck']>>[0];
+
+/**
+ * What a check of the links found, in one transaction. A relink goes through only where the photo is still linked
+ * to the cloud id that missed, as the check saw it, and no other photo in the entry has the one found, so a choice
+ * made in Connect to Photos while the check looked always stands. Then the misses: found ones go, as do those of a
+ * photo with another cloud id now, and with `record`, each photo still on a cloud id that missed has it counted.
+ */
+async function recordNow(s: LinkStore, c: Check, now: number, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const { db } = s;
+  const letGo: string[] = [];
+  const [before, after] = inTransaction(db, () => {
+    const before = missedPhotos(db);
+    for (const r of c.relinks) {
+      const row = photoRow(db, r.folder, r.name) as LinkRow | undefined;
+      if (!row || !row.linked || row.is_out || row.is_none || row.cloud !== r.from) continue;
+      const taken = db.get('SELECT 1 FROM photos WHERE sit_id = ? AND cloud = ? AND id <> ?', [
+        row.sit_id,
+        r.to,
+        row.id,
+      ]);
+      if (!taken) writeLink(db, row, { ...linkOf(row), cloud: r.to }, letGo);
+    }
+    for (const cloud of c.found) db.run('DELETE FROM link_misses WHERE cloud = ?', [cloud]);
+    db.run('DELETE FROM link_misses WHERE cloud IS NOT (SELECT p.cloud FROM photos p WHERE p.id = photo_id)');
+    if (c.record)
+      for (const cloud of new Set(c.missed))
+        db.run(
+          `INSERT INTO link_misses(photo_id, cloud, since, since_launch, last, last_launch)
+             SELECT id, cloud, ?, ?, ?, ? FROM photos WHERE cloud = ? AND linked = 1 AND is_out = 0
+           ON CONFLICT(photo_id) DO UPDATE SET last = excluded.last, last_launch = excluded.last_launch`,
+          [now, c.launch, now, c.launch, cloud],
+        );
+    return [before, missedPhotos(db)];
+  });
+  await trashAll(s, letGo);
+  return before.size !== after.size || [...before].some((k) => !after.has(k));
 }
 
 /** Names and links in one turn of the queue, so two adds at once never take one name. */
@@ -161,6 +223,7 @@ const addLinks = oneAtATime(addNow);
 const keepSmall = oneAtATime(keepNow);
 const rememberLocal = oneAtATime(rememberNow);
 const forgetLocal = oneAtATime(forgetNow);
+const recordCheck = oneAtATime(recordNow);
 
 export class StoreLinks implements LinkBook {
   private readonly s: LinkStore;
@@ -223,5 +286,11 @@ export class StoreLinks implements LinkBook {
   }
   forgetLocal(cloud: string) {
     return forgetLocal(this.s, cloud);
+  }
+  async markedPhotos() {
+    return missedPhotos(this.s.db);
+  }
+  recordCheck(c: Check, now: number, signal?: AbortSignal) {
+    return recordCheck(this.s, c, now, signal);
   }
 }

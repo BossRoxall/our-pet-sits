@@ -25,6 +25,14 @@ export interface Fetched {
 }
 export type Loaded = { entries: OwnedEntry[]; pets: PetRecord[]; problems: string[] };
 
+/** A link that missed, and the cloud id a check found for it instead. */
+export interface Relink {
+  folder: string;
+  name: string;
+  from: string;
+  to: string;
+}
+
 /** The links of each entry, by photo name. `Linked` is the type in links.ts. */
 export interface LinkBook {
   /** Every entry that has a folder or key. */
@@ -52,6 +60,19 @@ export interface LinkBook {
   rememberLocal?(pairs: [cloud: string, local: string][]): Promise<void>;
   /** Queued. Store only. */
   forgetLocal?(cloud: string): Promise<void>;
+  /** The photos marked as not found in Photos because they missed, as `${folder}\n${name}`. Store only. */
+  markedPhotos?(): Promise<Set<string>>;
+  /**
+   * Queued, and one transaction. Store only. Writes what a check of the links found: relinks, made only where the
+   * photo still has the cloud id that missed, misses cleared for the cloud ids found, and with `record`, misses
+   * counted for the ones that missed. Throws, writing nothing, if `signal` is aborted by the time its turn comes.
+   * Says whether that changed which photos are marked.
+   */
+  recordCheck?(
+    c: { found: string[]; missed: string[]; relinks: Relink[]; launch: string; record: boolean },
+    now: number,
+    signal?: AbortSignal,
+  ): Promise<boolean>;
 }
 
 export interface Backend {

@@ -21,6 +21,7 @@ import * as Details from './details.ts';
 import * as E from './entries.ts';
 import { clearIncoming } from './files.ts';
 import { StoreLinks } from './links.ts';
+import { markNotFound } from './misses.ts';
 import { MOVING, openStore } from './paths.ts';
 import * as P from './photos.ts';
 import { readStore } from './read.ts';
@@ -69,8 +70,9 @@ export class StoreBackend implements Backend {
     this.closed = true;
     this.db.close();
   }
+  /** The store as the window sees it: what readStore gives, with the photos not found in Photos marked. */
   async load(): Promise<Loaded | null> {
-    return readStore(this.db);
+    return markNotFound(this.db, readStore(this.db));
   }
   saveEntry(req: SaveRequest): Promise<SaveResult> {
     return E.saveEntry(this.db, req);

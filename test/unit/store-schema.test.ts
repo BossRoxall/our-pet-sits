@@ -1,4 +1,4 @@
-// The first schema: it applies, its cascades and deferred pet links work, and no migration drops what it did not copy.
+// The schema: it applies, its cascades and deferred pet links work, and no migration drops what it did not copy.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -38,15 +38,16 @@ test('the first schema applies and passes its own checks', (t) => {
   db.close();
 });
 
+const tablesOf = (db: Db) =>
+  db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((r) => r.name);
+
 test('the second migration adds kept and nothing else', (t) => {
-  const tablesOf = (db: Db) =>
-    db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((r) => r.name);
   const one = openDb(path.join(tempDir(t, 'store-schema-'), 'pets.db'));
   migrate(one, MIGRATIONS.slice(0, 1));
   const before = tablesOf(one);
   one.close();
-  const db = store(t);
-  assert.equal(LATEST, 2);
+  const db = openDb(path.join(tempDir(t, 'store-schema-'), 'pets.db'));
+  migrate(db, MIGRATIONS.slice(0, 2));
   assert.deepEqual(tablesOf(db), [...before, 'kept'].sort());
   assert.deepEqual(
     db
@@ -66,6 +67,39 @@ test('the second migration adds kept and nothing else', (t) => {
   assert.throws(() => db.run("INSERT INTO kept(path, file, size, kind) VALUES('d', 'kept/4', NULL, 'list')"));
   for (const kind of ['list', 'paper', 'other'])
     db.run('INSERT INTO kept(path, file, size, kind) VALUES(?, ?, 0, ?)', [kind, `kept/${kind}`, kind]);
+  db.close();
+});
+
+test('the third migration adds link_misses and nothing else, and a photo’s misses go with it', (t) => {
+  const two = openDb(path.join(tempDir(t, 'store-schema-'), 'pets.db'));
+  migrate(two, MIGRATIONS.slice(0, 2));
+  const before = tablesOf(two);
+  two.close();
+  const db = store(t);
+  assert.equal(LATEST, 3);
+  assert.deepEqual(tablesOf(db), [...before, 'link_misses'].sort());
+  assert.deepEqual(
+    db
+      .all<{ name: string; type: string; notnull: number; pk: number }>('PRAGMA table_info(link_misses)')
+      .map((c) => [c.name, c.type, c.notnull, c.pk]),
+    [
+      ['photo_id', 'INTEGER', 0, 1],
+      ['cloud', 'TEXT', 1, 0],
+      ['since', 'INTEGER', 1, 0],
+      ['since_launch', 'TEXT', 1, 0],
+      ['last', 'INTEGER', 1, 0],
+      ['last_launch', 'TEXT', 1, 0],
+    ],
+  );
+  db.run(
+    "INSERT INTO sits(id, key, type, start_day, end_day, place) VALUES(1, 'a', 'Sit', '2024-01-01', '2024-01-05', 'Paris')",
+  );
+  db.run("INSERT INTO photos(id, sit_id, name, kind, linked, cloud) VALUES(1, 1, 'p.jpg', 'photo', 1, 'c')");
+  db.run("INSERT INTO link_misses VALUES(1, 'c', 1, 'a', 2, 'b')");
+  assert.throws(() => db.run("INSERT INTO link_misses VALUES(1, 'c', 1, 'a', 2, 'b')"));
+  assert.throws(() => db.run("INSERT INTO link_misses VALUES(2, 'c', 1, 'a', 2, 'b')"), /FOREIGN KEY/);
+  db.run('DELETE FROM photos WHERE id = 1');
+  assert.equal(count(db, 'link_misses'), 0);
   db.close();
 });
 
@@ -139,6 +173,7 @@ test('a migration that has shipped never changes', () => {
   const SHIPPED: Record<number, string> = {
     1: '0730054e2f1d4e71a6c629419c4e1abcafefa5dbe375753eeb311b56a304b4d8',
     2: 'e47bf42a2189cee7435348bfdec41b33f0e8c1ef7c7eef668856ee95cfae998e',
+    3: '7ffd4a9b796427c9ddd9d55b2450cc3e235bb4dd827d4f546ea5ff55d86b9b3c',
   };
   assert.deepEqual(
     Object.fromEntries(MIGRATIONS.filter((m) => m.version in SHIPPED).map((m) => [m.version, sha256(m.sql)])),

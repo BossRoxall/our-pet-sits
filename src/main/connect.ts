@@ -16,11 +16,13 @@ export async function linkCounts(book: LinkBook) {
   let all = 0;
   let found = 0;
   let none = 0;
+  // A photo marked as not found in Photos isn't counted as found, so Connect to Photos offers to look for it.
+  const marked = (await book.markedPhotos?.()) ?? new Set<string>();
   for (const folder of await book.folders()) {
-    for (const l of (await book.links(folder)).values()) {
+    for (const [name, l] of await book.links(folder)) {
       if (l.out) continue;
       all++;
-      if (l.cloud) found++;
+      if (l.cloud && !marked.has(`${folder}\n${name}`)) found++;
       else if (l.none) none++;
     }
   }

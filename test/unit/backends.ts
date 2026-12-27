@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { Backend } from '../../src/main/data/backend.ts';
+import type { Backend, Loaded } from '../../src/main/data/backend.ts';
 import { FolderBackend } from '../../src/main/data/folder.ts';
 import * as D from '../../src/main/details.ts';
 import { makeLight } from '../../src/main/light.ts';
@@ -41,6 +41,15 @@ export async function inStore(t: TestContext, family?: (f: Family) => void | Pro
   stopAtEnd(t, () => b.close());
   return { b, f };
 }
+
+/** The photos a store's load() marks as not found in Photos, as [folder, name, mark]. The folder marks none. */
+export const marksOf = (loaded: Loaded) =>
+  loaded.entries.flatMap((e) => e.media.flatMap((m) => (m.notFound ? [[e.folder, m.name, m.notFound]] : [])));
+/** What load() gives without its marks, which is what the folder gives and what the move compares (read.ts). */
+export const unmarked = (loaded: Loaded): Loaded => ({
+  ...loaded,
+  entries: loaded.entries.map((e) => ({ ...e, media: e.media.map(({ notFound: _, ...m }) => m) })),
+});
 
 const FIXTURES = path.join(import.meta.dirname, '..', 'fixtures');
 /** The photos rich(f) puts in F1, by what each one is for. */
