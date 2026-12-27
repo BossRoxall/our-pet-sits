@@ -81,14 +81,9 @@ function decide(u: Incoming, pool: Candidate[]): Answer {
   const fit = pool.filter((c) => fits(u, wall, c));
   if (fit.some((c) => c.unread || !c.cloud)) return { unsure: true };
 
-  // A video or a moving picture is never sure, so everything that fits is offered.
+  // A video has no picture to compare, so everything that fits is offered, and it is never sure.
   let found: { c: Candidate; gap: number; tint: number }[];
   if (u.kind === 'video') found = fit.map((c) => ({ c, gap: Math.abs(u.duration! - c.duration!), tint: 0 }));
-  else if (!u.still)
-    found = fit.map((c) => {
-      const d = nearest(u.print!, c);
-      return { c, gap: d ? d.bits : Infinity, tint: d ? d.tint : Infinity };
-    });
   else
     found = fit.flatMap((c) => {
       const d = nearest(u.print!, c);

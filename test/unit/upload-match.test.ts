@@ -108,6 +108,14 @@ test('two uploads of one item are both near', () => {
   );
   assert.equal(word(apart.get('u1')), 'sure a');
   assert.equal(word(apart.get('u2')), 'sure b');
+  // One that has it only as near, beside another, leaves the other upload sure of it.
+  const b = HALF + NEAR.bits + 2;
+  const between = matchUploads(
+    [up(), up({ key: 'u2', group: 'g2', print: print(HALF + Math.ceil(NEAR.bits / 2) + 1) })],
+    [item('a'), item('b', { prints: [print(b)] })],
+  );
+  assert.equal(word(between.get('u1')), 'sure a');
+  assert.equal(word(between.get('u2')), 'near two:a,two:b');
 });
 
 test('camera names that disagree are never sure', () => {
@@ -152,5 +160,9 @@ test('a video is never sure', () => {
 });
 
 test('an animated picture is never sure', () => {
-  assert.equal(one(up({ still: false }), item('a', { prints: [print()] })), 'near name:a');
+  const moving = up({ still: false });
+  assert.equal(one(moving, item('a', { prints: [print()] })), 'near name:a');
+  // Only those that look like it, as for a still photo.
+  assert.equal(one(moving, item('a', { prints: [print(FAR)] })), 'none');
+  assert.equal(one(moving, item('a', { prints: [print(FAR)] }), item('b', { prints: [print(HALF)] })), 'near name:b');
 });

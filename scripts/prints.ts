@@ -71,6 +71,9 @@ interface Pools {
   none: number;
   /** Sure answers with the right item taken out of the pool, which are all wrong. */
   out: Gap[];
+  /** Pools whose search by size stopped at OTHERS, and pools the right item was in. */
+  full: number;
+  held: number;
 }
 interface Tally {
   same: Gap[];
@@ -85,7 +88,10 @@ const tally = (): Tally => ({
   original: [],
   other: [],
   pools: Object.fromEntries(
-    MODES.map((m) => [m, { runs: 0, right: [], wrong: [], nearOnly: 0, unsure: 0, none: 0, out: [] }]),
+    MODES.map((m) => [
+      m,
+      { runs: 0, right: [], wrong: [], nearOnly: 0, unsure: 0, none: 0, out: [], full: 0, held: 0 },
+    ]),
   ) as unknown as Record<Mode, Pools>,
 });
 
@@ -161,20 +167,30 @@ export async function measure(photos: Photos, count: number, days: number, dir: 
     };
   };
 
-  const pools = new Map<string, Item[]>();
-  /** What the app would look among: those of its moment in any time zone, or else those of its size. */
-  async function around(wall: number | null, size: [number, number]) {
-    const key = wall !== null ? `at ${wall}` : `size ${Math.max(...size)} ${Math.min(...size)}`;
-    if (!pools.has(key))
-      pools.set(
-        key,
-        wall !== null
-          ? (await photos.list(wall - ZONE, wall + ZONE, undefined, undefined, { all: true })).filter((c) =>
-              sameMoment(wall, c.taken),
-            )
-          : await photos.find({ w: size[0], h: size[1] }, OTHERS),
-      );
-    return pools.get(key)!;
+  const moments = new Map<number, Item[]>();
+  const sized = new Map<string, Item[]>();
+  /**
+   * What the app would look among: those of its moment in any time zone, or else those of its size. `find` gives the
+   * oldest OTHERS of a size, which seldom holds the item or its neighbours, so they are added to that, as the app's
+   * own search would have them. `full` is that the search stopped at OTHERS.
+   */
+  async function around(wall: number | null, size: [number, number], item: Item) {
+    if (wall !== null) {
+      if (!moments.has(wall))
+        moments.set(
+          wall,
+          (await photos.list(wall - ZONE, wall + ZONE, undefined, undefined, { all: true })).filter((c) =>
+            sameMoment(wall, c.taken),
+          ),
+        );
+      return { found: moments.get(wall)!, full: false };
+    }
+    const key = `${Math.max(...size)} ${Math.min(...size)}`;
+    if (!sized.has(key)) sized.set(key, await photos.find({ w: size[0], h: size[1] }, OTHERS));
+    const some = sized.get(key)!;
+    const found = [...some];
+    for (const c of [item, ...neighbours(item)]) if (!found.some((f) => f.id === c.id)) found.push(c);
+    return { found, full: some.length >= OTHERS };
   }
 
   const tallies = new Map(VARIANTS.map((v) => [v.label, tally()]));
@@ -272,13 +288,15 @@ export async function measure(photos: Photos, count: number, days: number, dir: 
             print,
           };
           const wall = clock(upload.name);
-          const found = await around(wall, size);
+          const { found, full } = await around(wall, size, item);
           const pool: Candidate[] = [];
           for (const c of found) if (c.kind === 'photo') pool.push(await candidate(c));
           const isIt = (id: string) => found.some((c) => c.id === id && copyOf(c, item));
           const p = t.pools[mode];
           p.runs++;
+          if (full) p.full++;
           const gapTo = (id: string) => nearestOf(print, pool.find((c) => c.id === id)!.prints)!;
+          if (pool.some((c) => isIt(c.id))) p.held++;
           const a = matchUploads([upload], pool).get('u')!;
           if ('sure' in a) (isIt(a.sure) ? p.right : p.wrong).push(gapTo(a.sure));
           else if ('near' in a && a.near.some((x) => isIt(x.id))) p.nearOnly++;
@@ -323,14 +341,14 @@ function report({ chosen, tallies }: Awaited<ReturnType<typeof measure>>, days: 
     const gaps = t.other.map((o) => o.gap);
     const closest = [...t.other].sort((a, b) => rank(a.gap) - rank(b.gap)).slice(0, 8);
     console.log(
-      `Different photos, ${t.other.length} pairs (${t.other.filter((o) => o.from === 'neighbour').length} neighbours): ${inSure(gaps)} within SURE, ${gaps.filter((d) => within(d, NEAR)).length} within NEAR.`,
+      `Different photos, ${t.other.length} pairs (${t.other.filter((o) => o.from === 'neighbour').length} neighbours, the rest the oldest ${OTHERS} of its size): ${inSure(gaps)} within SURE, ${gaps.filter((d) => within(d, NEAR)).length} within NEAR.`,
     );
     console.log(`  Closest: ${closest.map((o) => `${show(o.gap)} ${o.from}`).join(', ') || '-'}.`);
     for (const mode of MODES) {
       const p = t.pools[mode];
       if (!p.runs) continue;
       console.log(
-        `${mode[0].toUpperCase()}${mode.slice(1)}, ${p.runs} uploads: sure and right ${p.right.length}, sure and wrong ${p.wrong.length}, the right one only near ${p.nearOnly}, unsure ${p.unsure}, none ${p.none}. With the right one taken out, sure ${p.out.length}.`,
+        `${mode[0].toUpperCase()}${mode.slice(1)}, ${p.runs} uploads: sure and right ${p.right.length}, sure and wrong ${p.wrong.length}, the right one only near ${p.nearOnly}, unsure ${p.unsure}, none ${p.none}. With the right one taken out, sure ${p.out.length}. The right one was in ${p.held} pools${mode === 'without its time' ? `, and ${p.full} searches by size stopped at ${OTHERS}` : ''}.`,
       );
       console.log(
         `  False links (wrong, and with it taken out) and right ones kept: ${tighter
