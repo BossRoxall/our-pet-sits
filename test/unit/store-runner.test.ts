@@ -385,7 +385,15 @@ test('a populated version-1 store upgrades to the newest with every value', () =
     },
     (db) => {
       assert.equal(version(db), LATEST);
-      assert.deepEqual(dump(db), before);
+      // Migration 4's photo columns are new, and empty on every row.
+      const after = dump(db);
+      after.photos = after.photos.map((p) => {
+        const { sum, token, app_only, ...rest } = p as Record<string, unknown>;
+        assert.deepEqual([sum, token, app_only], [null, null, 0]);
+        return rest;
+      });
+      assert.deepEqual(after, before);
+      assert.deepEqual(db.all('SELECT * FROM photo_adds'), []);
       assert.equal(before.sits.length, 2);
       assert.equal(before.photo_pets.length, 3);
       assert.deepEqual(db.all('SELECT * FROM kept'), []);

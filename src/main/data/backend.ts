@@ -10,9 +10,11 @@ import type {
   OwnedEntry,
   PetRecord,
   PhotoChange,
+  Ref,
   RowKey,
   SaveRequest,
   SaveResult,
+  Spot,
   Was,
 } from '../../shared/types.ts';
 import type { Linked } from '../links.ts';
@@ -75,9 +77,78 @@ export interface LinkBook {
   ): Promise<boolean>;
 }
 
+/** A photo still waiting to be looked for in Photos, with the file to look for. */
+export interface Waiting extends Spot {
+  ref: Ref;
+  sum: string;
+  kind: 'photo' | 'video';
+  file: string;
+  shared: boolean;
+  hasSmall: boolean;
+  fresh: boolean;
+}
+/** A photo with the same sum as one being looked for. */
+export interface Twin extends Spot {
+  ref: Ref;
+  cloud: string | null;
+  appOnly: boolean;
+  waiting: boolean;
+  size?: [number, number];
+  at?: [number, number];
+}
+/** An add to Photos: null while it is being sent. */
+export interface AddRecord {
+  sum: string;
+  outcome: 'made' | 'unknown' | null;
+  local: string | null;
+  cloud: string | null;
+}
+/** Why a lookup linked a photo. Not `Why` in photo-match.ts, which is why two photos look alike. */
+export type LinkWhy = 'sure' | 'twin' | 'chosen' | 'added';
+/** Everything a lookup decided: the photos to link, and the ones she keeps in this app only. */
+export interface Settle {
+  links: {
+    ref: Ref;
+    cloud: string;
+    why: LinkWhy;
+    local?: string;
+    size?: [number, number];
+    at?: [number, number];
+    small?: string;
+    twin?: { id: number; cloud: string };
+  }[];
+  keep: Ref[];
+}
+
+/** The photos added from outside, and what is known of looking for each in Photos. Store only. */
+export interface UploadBook {
+  /** The waiting photos. `fresh` are those never looked for (no sum yet). */
+  waiting(): Promise<(Spot & { fresh: boolean })[]>;
+  /** Queued. Those still waiting, by spot or all of them, each with its file. A missing sum or token is made and saved. */
+  uploads(which: Spot[] | 'waiting'): Promise<Waiting[]>;
+  /** Every photo that isn't out, by sum, for the sums asked about. */
+  twins(sums: string[]): Promise<Map<string, Twin[]>>;
+  /** Add records, by sum. */
+  adds(sums: string[]): Promise<Map<string, AddRecord>>;
+  /**
+   * Queued, one transaction after the Trash copies: everything a lookup decided. Throws, writing nothing, if `signal`
+   * is aborted when its turn comes. Says the refs written.
+   */
+  settle(s: Settle, trash: Trash, signal?: AbortSignal): Promise<Ref[]>;
+  /**
+   * Queued. Makes an add record for the sum, unless one exists or a photo with that sum is linked or kept. Says the
+   * photos still waiting with that sum, or null.
+   */
+  claim(sum: string, now: number): Promise<Waiting[] | null>;
+  /** Queued. Writes what an add came to. `failed` removes the record. */
+  added(sum: string, r: { local: string; cloud?: string } | { failed: true } | { unknown: true }): Promise<void>;
+}
+
 export interface Backend {
   readonly kind: 'folder' | 'store';
   readonly links: LinkBook;
+  /** Photos added from outside, looked for in Photos. Store only. */
+  readonly uploads?: UploadBook;
   /** Lets go of what it holds open. A store has its database; a folder has nothing. */
   close?(): void;
   load(): Promise<Loaded | null>;

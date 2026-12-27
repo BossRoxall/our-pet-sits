@@ -21,7 +21,7 @@ import { oneAtATime } from '../safely.ts';
 import { compareOf, sizesOf } from '../save.ts';
 import type { Db } from './db.ts';
 import { plainName } from './entries.ts';
-import { flush, inside, newSmall, putFile, sameBytes } from './files.ts';
+import { flush, inside, newSmall, putFile, sameBytes, sumOf } from './files.ts';
 import { FILES, INCOMING, SMALL } from './paths.ts';
 import { detailsOf, type PhotoRow, photoRow, setDetails } from './rows.ts';
 import { inTransaction } from './runner.ts';
@@ -74,7 +74,7 @@ export function freshIds(s: Pick<Store, 'db' | 'dir'>) {
  * Sends a copy of each file to the Trash, under the photo's own name. Each copy is made in a folder of its own in
  * .incoming, so two of one name never meet, and is checked byte for byte first. The store's files stay as they are.
  */
-async function toTrash(dir: string, files: [rel: string, name: string][], trash: Trash) {
+export async function toTrash(dir: string, files: [rel: string, name: string][], trash: Trash) {
   for (const [rel, name] of files) {
     const box = path.join(dir, INCOMING, `trash-${crypto.randomBytes(8).toString('hex')}`);
     try {
@@ -92,7 +92,7 @@ async function toTrash(dir: string, files: [rel: string, name: string][], trash:
 }
 
 /** Removes store files that no row names now. One left behind is harmless. */
-async function letGo(dir: string, files: (string | null)[]) {
+export async function letGo(dir: string, files: (string | null)[]) {
   for (const f of files)
     if (f)
       try {
@@ -139,16 +139,19 @@ async function addAll(s: Store, folder: string, files: string[]) {
       const id = next();
       const own = `${FILES}/${id}${extOf(name)}`;
       await putFile(s.dir, file, own);
-      // In this app only, for now: looking for it in Photos comes later.
+      // The sum of the store's own copy, which is what is looked for in Photos later (uploads.ts).
+      const sum = await sumOf(inside(s.dir, own));
       inTransaction(
         s.db,
         () =>
-          void s.db.run('INSERT INTO photos(id, sit_id, name, kind, own) VALUES(?, ?, ?, ?, ?)', [
+          void s.db.run('INSERT INTO photos(id, sit_id, name, kind, own, sum, token) VALUES(?, ?, ?, ?, ?, ?, ?)', [
             id,
             sit.id,
             name,
             L.mediaKind(name)!,
             own,
+            sum,
+            crypto.randomUUID(),
           ]),
       );
       taken.add(fold(name));

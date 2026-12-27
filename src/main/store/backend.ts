@@ -1,5 +1,6 @@
 // The store side of the Backend. load(), saving entries, statuses and deletions, adding, sharing and removing
-// photos, their captions, tags and pets, and their Photos library links (links.ts).
+// photos, their captions, tags and pets, their Photos library links (links.ts), and the photos added from outside
+// that are looked for in Photos (uploads.ts).
 // Nothing here may import electron.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ import type {
   SaveResult,
   Was,
 } from '../../shared/types.ts';
-import type { Backend, Fetched, LinkBook, Loaded, Trash } from '../data/backend.ts';
+import type { Backend, Fetched, LinkBook, Loaded, Trash, UploadBook } from '../data/backend.ts';
 import type { Db } from './db.ts';
 import * as Details from './details.ts';
 import * as E from './entries.ts';
@@ -25,6 +26,7 @@ import { markNotFound } from './misses.ts';
 import { MOVING, openStore } from './paths.ts';
 import * as P from './photos.ts';
 import { readStore } from './read.ts';
+import { StoreUploads, unfinishedAdds } from './uploads.ts';
 
 export interface StoreOptions {
   /** Makes a 560 px small picture of a file, or null when it can't. */
@@ -41,6 +43,7 @@ export interface StoreOptions {
 export class StoreBackend implements Backend {
   readonly kind = 'store';
   readonly links: LinkBook;
+  readonly uploads: UploadBook;
   readonly dir: string;
   /** Makes a 560 px small picture of a file, or null when it can't. */
   readonly thumb?: (file: string) => Promise<string | null>;
@@ -54,8 +57,10 @@ export class StoreBackend implements Backend {
     // The move's marker comes in with the handoff and goes just after it. One left by a stop between the two means
     // nothing now: this is the store.
     fs.rmSync(path.join(dir, MOVING), { force: true });
+    unfinishedAdds(this.db);
     this.photos = { db: this.db, dir, thumb: opts.thumb, resolves: opts.resolves, trash: opts.trash };
     this.links = new StoreLinks({ db: this.db, dir, trash: opts.trash });
+    this.uploads = new StoreUploads({ db: this.db, dir });
   }
   /** Where the folder this store was moved from was, and the day, when it was made by a move. */
   moved(): { from: string; on: string } | null {

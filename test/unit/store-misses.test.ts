@@ -292,7 +292,7 @@ test('0003 keeps every row', () => {
   let before: ReturnType<typeof dump>;
   upgradeCheck(
     MIGRATIONS.slice(0, 2),
-    MIGRATIONS,
+    MIGRATIONS.slice(0, 3),
     (db) => {
       db.run(
         "INSERT INTO sits(id, key, type, start_day, end_day, place) VALUES(1, 'a', 'Sit', '2024-01-01', '2024-01-05', 'Paris')",

@@ -180,6 +180,9 @@ export interface PhotoColumns {
   is_none: number;
   caption: string | null;
   print: string | null;
+  sum: string | null;
+  token: string | null;
+  app_only: number;
 }
 /** What the store should hold for one entry. */
 export interface ExpectedSit {
@@ -648,6 +651,10 @@ const photoColumns = (p: PhotoPlan): PhotoColumns => {
     is_none: l?.none ? 1 : 0,
     caption: typeof r.caption === 'string' ? r.caption : null,
     print: typeof r.file === 'string' ? r.file : null,
+    // Made when it is first looked for in Photos.
+    sum: null,
+    token: null,
+    app_only: 0,
   };
 };
 

@@ -8,6 +8,16 @@ export type Vehicle = 'Car' | 'Plane' | 'Train' | 'Ferry';
 export type Point = [number, number];
 /** The two folders a photo's file can be in. "Photos" is the Photos library: there is no file here. */
 export type MediaFolder = 'All images' | 'Selected images' | 'Photos';
+/** Where a photo is: its entry's folder (or key) and its name there. */
+export interface Spot {
+  folder: string;
+  name: string;
+}
+/** One photo row as it was when it was read. The token is never reused, so a ref never names a row made since. */
+export interface Ref {
+  id: number;
+  token: string;
+}
 
 /** What someone has said about a photo. */
 export interface PhotoDetails {

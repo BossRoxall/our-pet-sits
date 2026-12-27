@@ -75,8 +75,8 @@ test('the third migration adds link_misses and nothing else, and a photo’s mis
   migrate(two, MIGRATIONS.slice(0, 2));
   const before = tablesOf(two);
   two.close();
-  const db = store(t);
-  assert.equal(LATEST, 3);
+  const db = openDb(path.join(tempDir(t, 'store-schema-'), 'pets.db'));
+  migrate(db, MIGRATIONS.slice(0, 3));
   assert.deepEqual(tablesOf(db), [...before, 'link_misses'].sort());
   assert.deepEqual(
     db
@@ -100,6 +100,47 @@ test('the third migration adds link_misses and nothing else, and a photo’s mis
   assert.throws(() => db.run("INSERT INTO link_misses VALUES(2, 'c', 1, 'a', 2, 'b')"), /FOREIGN KEY/);
   db.run('DELETE FROM photos WHERE id = 1');
   assert.equal(count(db, 'link_misses'), 0);
+  db.close();
+});
+
+test('the fourth migration adds photo_adds and three photo columns, and nothing else', (t) => {
+  const three = openDb(path.join(tempDir(t, 'store-schema-'), 'pets.db'));
+  migrate(three, MIGRATIONS.slice(0, 3));
+  const before = tablesOf(three);
+  const columns = (db: Db, table: string) =>
+    db
+      .all<{ name: string; type: string; notnull: number; dflt_value: string | null; pk: number }>(
+        `PRAGMA table_info(${table})`,
+      )
+      .map((c) => [c.name, c.type, c.notnull, c.dflt_value, c.pk]);
+  const photosBefore = columns(three, 'photos');
+  three.close();
+  const db = store(t);
+  assert.equal(LATEST, 4);
+  assert.deepEqual(tablesOf(db), [...before, 'photo_adds'].sort());
+  assert.deepEqual(columns(db, 'photos'), [
+    ...photosBefore,
+    ['sum', 'TEXT', 0, null, 0],
+    ['token', 'TEXT', 0, null, 0],
+    ['app_only', 'INTEGER', 1, '0', 0],
+  ]);
+  assert.deepEqual(columns(db, 'photo_adds'), [
+    ['sum', 'TEXT', 0, null, 1],
+    ['started', 'INTEGER', 1, null, 0],
+    ['outcome', 'TEXT', 0, null, 0],
+    ['local', 'TEXT', 0, null, 0],
+    ['cloud', 'TEXT', 0, null, 0],
+  ]);
+  assert.ok(
+    db.get("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'photos_by_sum' AND tbl_name = 'photos'"),
+  );
+  db.run("INSERT INTO photo_adds(sum, started) VALUES('s', 1)");
+  assert.throws(() => db.run("INSERT INTO photo_adds(sum, started) VALUES('s', 2)"));
+  assert.throws(() => db.run("INSERT INTO photo_adds(sum, started, outcome) VALUES('t', 1, 'bogus')"), /CHECK/);
+  assert.throws(() => db.run("INSERT INTO photo_adds(sum) VALUES('u')"), /NOT NULL/);
+  for (const outcome of ['made', 'unknown', null])
+    db.run('INSERT INTO photo_adds(sum, started, outcome) VALUES(?, 1, ?)', [`sum-${outcome}`, outcome]);
+  assert.equal(count(db, 'photo_adds'), 4);
   db.close();
 });
 
@@ -174,6 +215,7 @@ test('a migration that has shipped never changes', () => {
     1: '0730054e2f1d4e71a6c629419c4e1abcafefa5dbe375753eeb311b56a304b4d8',
     2: 'e47bf42a2189cee7435348bfdec41b33f0e8c1ef7c7eef668856ee95cfae998e',
     3: '7ffd4a9b796427c9ddd9d55b2450cc3e235bb4dd827d4f546ea5ff55d86b9b3c',
+    4: '8a6913ebd4585663012ee23b5c445e494dc927c9a6fdc2cce940a041d8b2ddbd',
   };
   assert.deepEqual(
     Object.fromEntries(MIGRATIONS.filter((m) => m.version in SHIPPED).map((m) => [m.version, sha256(m.sql)])),
