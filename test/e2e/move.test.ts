@@ -468,9 +468,13 @@ test('Not now while the folder is looked at opens the folder, and the look ends 
     const main = document.querySelector('main')!;
     const side =
       Number.parseFloat(getComputedStyle(main).paddingLeft) + Number.parseFloat(getComputedStyle(main).paddingRight);
-    return [document.querySelector('main progress')!.getBoundingClientRect().width, main.clientWidth - side];
+    return [
+      document.querySelector('main progress')!.getBoundingClientRect().width,
+      main.getBoundingClientRect().width - side,
+    ];
   });
-  assert.equal(Math.round(widths[0]), Math.round(widths[1]), 'as wide as the page, whatever the line says');
+  // Both are fractions of a pixel; a bar that follows the line is hundreds narrower.
+  assert.ok(Math.abs(widths[0] - widths[1]) < 1, `as wide as the page, whatever the line says: ${widths}`);
   await r.button('Not now').click();
   await page.waitForSelector('main.globe-page');
   // The look that was held then ends, and what it answers is the folder's.
