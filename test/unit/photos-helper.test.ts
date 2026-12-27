@@ -54,6 +54,15 @@ test('a whole library is looked up in lots', async (t) => {
   assert.equal(fs.readFileSync(path.join(dir, 'asked.txt'), 'utf8').trim().split('\n').length, 3);
 });
 
+test('here says which it has no item for', async (t) => {
+  const { photos } = library(t);
+  assert.deepEqual(await photos.here(['all-3', 'all-999']), {
+    ids: { 'all-3': 'here-3' },
+    several: [],
+    missing: ['all-999'],
+  });
+});
+
 test('a HEIC in Photos that has the name of a JPG here is handed over as a JPG', async (t) => {
   const { photos, dir } = library(t);
   fs.copyFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'picture-5.heic'), path.join(dir, 'one.jpg'));

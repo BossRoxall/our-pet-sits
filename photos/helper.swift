@@ -113,19 +113,24 @@ func list(_ n: Int, _ from: Double, _ to: Double) {
   say(["n": n, "done": true, "of": found.count])
 }
 
-/// From the identifiers that every Mac shares to the ones this Mac uses.
+/// From the identifiers that every Mac shares to the ones this Mac uses. `missing` is those Photos says it has no
+/// item for. Any other failure is no answer at all.
 func here(_ n: Int, _ cloud: [String]) {
   var out: [String: String] = [:]
   var several: [String] = []
+  var missing: [String] = []
   let ids = cloud.map { PHCloudIdentifier(stringValue: $0) }
   for (c, r) in PHPhotoLibrary.shared().localIdentifierMappings(for: ids) {
     switch r {
     case .success(let id): out[c.stringValue] = id
     case .failure(let e):
-      if (e as NSError).code == PHPhotosError.multipleIdentifiersFound.rawValue { several.append(c.stringValue) }
+      let e = e as NSError
+      guard e.domain == PHPhotosErrorDomain else { continue }
+      if e.code == PHPhotosError.multipleIdentifiersFound.rawValue { several.append(c.stringValue) }
+      if e.code == PHPhotosError.identifierNotFound.rawValue { missing.append(c.stringValue) }
     }
   }
-  say(["n": n, "done": true, "ids": out, "several": several])
+  say(["n": n, "done": true, "ids": out, "several": several, "missing": missing])
 }
 
 func small(_ n: Int, _ id: String, _ edge: Double, _ to: String, _ net: Bool) {
