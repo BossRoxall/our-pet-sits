@@ -160,8 +160,8 @@ function writeLink(db: Db, r: Row, link: Link, small: string | null) {
 async function settleNow(s: UploadStore, settle: Settle, trash: Trash, signal?: AbortSignal): Promise<Ref[]> {
   signal?.throwIfAborted();
   const { db, dir } = s;
-  // First the files, outside the transaction: each link's small picture put in place, and the file it lets go of
-  // copied to the Trash. A link either can't be done for is refused, and its photo keeps its file.
+  // First the files, outside the transaction: a small picture for each link to a photo with none, and the file it
+  // lets go of copied to the Trash. A link either can't be done for is refused, and its photo keeps its file.
   const planned: { link: Link; goes: string | null; small: string | null }[] = [];
   const unnamed: string[] = [];
   const taken = new Set<string>();
@@ -170,7 +170,8 @@ async function settleNow(s: UploadStore, settle: Settle, trash: Trash, signal?: 
     if (!r) continue;
     let small: string | null = null;
     try {
-      if (link.small) {
+      // A small picture the photo has already is kept: one made from her file is the photo itself.
+      if (link.small && !r.small) {
         small = newSmall(dir, r.id);
         await putFile(dir, link.small, small);
       }
@@ -189,16 +190,18 @@ async function settleNow(s: UploadStore, settle: Settle, trash: Trash, signal?: 
     const now = new Set<string>();
     for (const p of planned) {
       const r = rowFor(db, p.link, p.small, now);
+      // One that has a small picture now keeps it, and the one put for it is let go.
+      const small = r?.small ? null : p.small;
+      if (p.small && !small) goes.push(p.small);
       // Its Trash copy was made for this file: one that names another now is left alone.
       if (!r || goesOf(r) !== p.goes) {
-        if (p.small) goes.push(p.small);
+        if (small) goes.push(small);
         continue;
       }
-      writeLink(db, r, p.link, p.small);
+      writeLink(db, r, p.link, small);
       now.add(`${r.sit_id}\n${p.link.cloud}`);
       written.push(p.link.ref);
       if (p.goes) goes.push(p.goes);
-      if (p.small && r.small) goes.push(r.small);
     }
     for (const ref of settle.keep) {
       const r = waitingRow(db, ref);
@@ -216,10 +219,11 @@ async function claimNow(s: UploadStore, sum: string, now: number): Promise<Waiti
   return inTransaction(db, () => {
     if (db.get('SELECT 1 FROM photo_adds WHERE sum = ?', [sum])) return null;
     if (db.get('SELECT 1 FROM photos WHERE sum = ? AND (linked = 1 OR app_only = 1)', [sum])) return null;
+    // A photo taken out or deleted since it was read has nothing to add, and its record would hold the sum back.
+    const waiting = db.all<Row>(`${ROWS} WHERE p.sum = ? AND ${WAITING} ORDER BY p.id`, [sum]);
+    if (!waiting.length) return null;
     db.run('INSERT INTO photo_adds(sum, started) VALUES(?, ?)', [sum, now]);
-    return db
-      .all<Row>(`${ROWS} WHERE p.sum = ? AND ${WAITING} ORDER BY p.id`, [sum])
-      .map((r) => waitingOf(dir, r, false));
+    return waiting.map((r) => waitingOf(dir, r, false));
   });
 }
 

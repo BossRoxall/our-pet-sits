@@ -548,6 +548,41 @@ test('claim takes each sum once', async (t) => {
   });
 });
 
+test('a link keeps the small picture a photo has', async (t) => {
+  const s = await storeOf(t);
+  const before = s.row(R.one);
+  // A small picture made from her own file: the photo itself.
+  const kept = `small/${before.id}-made.jpg`;
+  fs.copyFileSync(fixture('picture-4.jpg'), path.join(s.dir, kept));
+  s.write('UPDATE photos SET small = ? WHERE id = ?', [kept, before.id]);
+  const w = await s.waiting(F1, R.one);
+  assert.equal(w.hasSmall, true);
+  const smalls = () => fs.readdirSync(path.join(s.dir, 'small')).filter((n) => n.startsWith(`${before.id}-`));
+  assert.deepEqual(
+    await s.book.settle({ links: [linkOf(w, 'cloud-k', { small: s.small })], keep: [] }, trashIn(t).trash),
+    [w.ref],
+  );
+  const r = s.row(R.one);
+  assert.deepEqual([r.linked, r.cloud, r.small, r.small_for], [1, 'cloud-k', kept, null]);
+  assert.equal(sha(path.join(s.dir, kept)), sha(fixture('picture-4.jpg')));
+  assert.deepEqual(smalls(), [`${before.id}-made.jpg`]);
+  // The one it was given is the caller's, and stays where it was.
+  assert.ok(fs.existsSync(s.small));
+});
+
+test('claim answers null for a sum with no photo waiting, and writes nothing', async (t) => {
+  const s = await storeOf(t);
+  const adds = () => s.read((db) => db.all('SELECT * FROM photo_adds'));
+  const [out, gone] = await s.add(F2, s.file('IMG_0600.JPG'), s.file('IMG_0601.JPG'));
+  const [wo, wg] = [await s.waiting(F2, out), await s.waiting(F2, gone)];
+  // Taken out, and deleted, between the read and the claim.
+  s.write('UPDATE photos SET is_out = 1 WHERE id = ?', [wo.ref.id]);
+  assert.deepEqual((await s.b.trashPhotos(F2, [gone], trashIn(t).trash)).failed, []);
+  assert.equal(await s.book.claim(wo.sum, T), null);
+  assert.equal(await s.book.claim(wg.sum, T), null);
+  assert.deepEqual(adds(), []);
+});
+
 test('an add left unfinished is unknown when the store opens again', async (t) => {
   const s = await storeOf(t);
   const [a, b] = await s.add(F2, s.file('IMG_0500.JPG'), s.file('IMG_0501.JPG'));
