@@ -237,7 +237,7 @@ test('Advanced in store mode explains moving and shows the old folder', async (t
     };
   });
   await button('Move my sits').click();
-  await page.getByText('Your sits have moved.').waitFor();
+  await page.getByText('All done! Your sits are in the app.').waitFor();
   await button('Carry on').click();
   await page.waitForSelector('main.globe-page');
   await button('Settings').click();

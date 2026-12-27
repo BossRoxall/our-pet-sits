@@ -74,7 +74,9 @@ export interface MovePlan {
   noticed: Noticed[];
 }
 export type MoveProgress = { step: 'looking' | 'copying' | 'checking'; done: number; of: number };
-export type MoveResult = { ok: true } | { ok: false; why: string; handedOff: boolean };
+export type MoveResult =
+  /** `moved` is what the page showed, which is what moved: the move refuses a folder that changed since. */
+  { ok: true; moved?: Pick<MovePlan, 'sits' | 'stories' | 'photos'> } | { ok: false; why: string; handedOff: boolean };
 
 export interface LightDone {
   photos: number;

@@ -14,13 +14,15 @@ const settingsOf = (p: Prepared) => JSON.parse(fs.readFileSync(path.join(p.userD
 test('after a move that worked, its page stays until it has been seen', async (t) => {
   const r = await launch(t, await prepareLight(t), { expect: OFFERED });
   const first = await load(r.page);
-  assert.equal(first.ok === false && first.reason, 'move');
-  assert.deepEqual(await r.page.evaluate(() => window.petsits!.moveStart()), { ok: true });
+  assert.ok(!first.ok && first.reason === 'move' && !first.result);
+  const { sits, stories, photos } = first.plan;
+  const done = { ok: true, moved: { sits, stories, photos } };
+  assert.deepEqual(await r.page.evaluate(() => window.petsits!.moveStart()), done, 'it says what moved');
   // A focus reload before Carry on still draws the move's page, with how it ended.
   for (let n = 0; n < 2; n++) {
     const again = await load(r.page);
     assert.ok(!again.ok && again.reason === 'move', 'the move page');
-    assert.deepEqual(again.result, { ok: true });
+    assert.deepEqual(again.result, done);
     assert.equal('manifest' in again.plan, false, 'the page never gets the manifest');
   }
   const seen = await r.page.evaluate(() => window.petsits!.moveSeen());

@@ -483,7 +483,7 @@ function moveStart(): Promise<MoveResult> {
       if (p) return { ok: false, why: p.message, handedOff: true };
       cloud.is = false;
       // useStore has started keeping small pictures for the new backend.
-      return { ok: true };
+      return { ok: true, moved: { sits: shown.sits, stories: shown.stories, photos: shown.photos } };
     } catch (e) {
       return { ok: false, why: plainly(e, root, NOT_OPENED), handedOff: true };
     }
@@ -526,7 +526,7 @@ ipcMain.handle('move-plan-again', () => {
 });
 ipcMain.handle('move-seen', () => {
   notWhileMoving();
-  // Only a move that worked is waiting to be seen: the page has said "Your sits have moved".
+  // Only a move that worked is waiting to be seen: the page has said that the sits are in the app.
   if (moved?.ok) {
     moved = undefined;
     offered = null;
@@ -898,7 +898,7 @@ ipcMain.handle('light-make', async () => {
     const r = await dialog.showSaveDialog(win!, {
       title: 'Make a light folder',
       buttonLabel: 'Make folder',
-      defaultPath: path.join(app.getPath('desktop'), L.LIGHT),
+      defaultPath: settings.atHome(),
       properties: ['createDirectory'],
     });
     if (r.canceled) return null;

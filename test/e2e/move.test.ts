@@ -68,13 +68,25 @@ test('oddities are listed, and the button still works', async (t) => {
   assert.ok((await page.locator('main.welcome li').count()) >= 1, 'each oddity is listed');
   await r.button('Move my sits').click();
   await page
-    .getByText('Your sits have moved.')
+    .getByText('All done! Your sits are in the app.')
     .waitFor()
     .catch(async (e) => {
       throw new Error(`${e}\n${await page.locator('body').innerText()}`);
     });
   await r.button('Carry on').click();
   await page.waitForSelector('main.globe-page');
+});
+
+test('a count that arrives after the answer never draws Looking over it', async (t) => {
+  const r = await launch(t, await prepareLight(t), { expect: OFFERED });
+  const { page } = r;
+  await r.button('Move my sits').waitFor();
+  await r.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].webContents.send('move-progress', { step: 'looking', done: 1, of: 2 }),
+  );
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('main.looking').count(), 0, 'Looking isn’t drawn');
+  assert.equal(await r.button('Move my sits').count(), 1, 'the answer stays');
 });
 
 test('the page has no accessibility faults', async (t) => {
@@ -159,7 +171,7 @@ test('a page drawn again while the move runs shows it running, and ends with it'
   assert.equal(await main.getAttribute('aria-busy'), 'true');
   assert.equal(await r.button('Move my sits').count(), 0);
   assert.equal(await page.getByRole('heading').evaluate((e) => e === document.activeElement), true, 'focus is on it');
-  await page.getByText('Your sits have moved.').waitFor();
+  await page.getByText('All done! Your sits are in the app.').waitFor();
   assert.equal(await page.getByRole('heading').evaluate((e) => e === document.activeElement), true, 'and on the end');
 });
 
@@ -208,13 +220,18 @@ async function offered(r: Running) {
 /** Presses Move my sits, and Carry on once it says the sits have moved. */
 async function move(r: Running) {
   await offered(r);
+  const counts = /It will move (.+)\. It should/.exec(await r.page.locator('main.welcome').innerText())?.[1];
+  assert.ok(counts, 'the page says what will move');
   await r.button('Move my sits').click();
   await r.page
-    .getByText('Your sits have moved.')
+    .getByText('All done! Your sits are in the app.')
     .waitFor({ timeout: 30_000 })
     .catch(async (e) => {
       throw new Error(`${e}\n${await r.page.locator('body').innerText()}`);
     });
+  const done = await r.page.locator('main.welcome').innerText();
+  assert.ok(done.includes(`All ${counts} have moved, and the app checked every one.`), done);
+  assert.ok(done.includes('You can find it in Settings, under Advanced.'), done);
   await r.button('Carry on').click();
   await r.page.waitForSelector('main.globe-page');
   assert.equal(await where(r.page), 'store');
@@ -316,8 +333,8 @@ test('a window focus during the move shows progress, and a second start does not
   assert.equal(await r.button('Move my sits').count(), 0);
 
   const second = await page.evaluate(() => window.petsits!.moveStart());
-  assert.deepEqual(second, { ok: true });
-  await page.getByText('Your sits have moved.').waitFor();
+  assert.equal(second?.ok, true);
+  await page.getByText('All done! Your sits are in the app.').waitFor();
   const first = await load(page);
   assert.ok(!first.ok && first.reason === 'move', 'the page shows how the move ended');
   assert.deepEqual(first.result, second, 'the same as the move the button started');
@@ -444,6 +461,16 @@ test('Not now while the folder is looked at opens the folder, and the look ends 
   await r.held;
   const since = Date.now();
   await page.getByText('Looking at the PetSits folder').waitFor();
+  // The colours are there while the first load still waits on the look.
+  assert.match(await page.evaluate(() => document.documentElement.style.cssText), /--[a-z-]+:/);
+  assert.equal(await page.locator('main.looking progress').count(), 1, 'with a bar');
+  const widths = await page.evaluate(() => {
+    const main = document.querySelector('main')!;
+    const side =
+      Number.parseFloat(getComputedStyle(main).paddingLeft) + Number.parseFloat(getComputedStyle(main).paddingRight);
+    return [document.querySelector('main progress')!.getBoundingClientRect().width, main.clientWidth - side];
+  });
+  assert.equal(Math.round(widths[0]), Math.round(widths[1]), 'as wide as the page, whatever the line says');
   await r.button('Not now').click();
   await page.waitForSelector('main.globe-page');
   // The look that was held then ends, and what it answers is the folder's.

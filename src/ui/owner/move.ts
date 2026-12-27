@@ -1,7 +1,7 @@
 import type { LoadResult, MoveProgress, MoveResult } from '../../shared/types.ts';
 import { h } from '../core/dom.ts';
 import { app } from '../core/state.ts';
-import { plural } from '../core/words.ts';
+import { count, pacer, plural } from '../core/words.ts';
 import { accept, api } from './owner.ts';
 
 type Move = Extract<LoadResult, { reason: 'move' }>;
@@ -38,19 +38,28 @@ function list(items: string[]) {
   return h('details', {}, h('summary', {}, 'Show them'), ul);
 }
 
+/** Kept outside the line, so a page drawn again on a window focus carries on with the pace so far. */
+const paceOf = pacer();
+
 /**
- * The progress line. Only the step's name is announced, and only when it changes: the counts beside it change often
- * and stay out of the live region.
+ * The progress line and its bar. Only the step's name is announced, and only when it changes: the counts and the time
+ * left beside it change often and stay out of the live region. The time left goes by this step's own pace.
  */
 function line(first: MoveProgress | undefined) {
   const step = h('span', { role: 'status' });
-  const count = h('span');
+  const numbers = h('span');
+  const bar = h('progress', { 'aria-label': 'How far it has come' }) as HTMLProgressElement;
   const set = (p: MoveProgress) => {
     if (step.textContent !== LINE[p.step]) step.textContent = LINE[p.step];
-    count.textContent = p.of > 0 ? `: ${p.done} of ${p.of}` : '';
+    const left = paceOf(p);
+    numbers.textContent = p.of > 0 ? `: ${count(p.done)} of ${count(p.of)}${left ? `, ${left}` : ''}` : '';
+    if (p.of > 0) {
+      bar.max = p.of;
+      bar.value = p.done;
+    } else bar.removeAttribute('value');
   };
   set(first ?? { step: 'copying', done: 0, of: 0 });
-  return { el: h('p', {}, step, count), set };
+  return { el: h('div', { class: 'move-progress' }, h('p', {}, step, numbers), bar), set };
 }
 
 /** The progress line, kept up to date for as long as its page is on the screen. */
@@ -97,15 +106,30 @@ function finished(result: MoveResult) {
   return focused(outcome(result));
 }
 function outcome(result: MoveResult) {
-  if (result.ok)
+  if (result.ok) {
+    const m = result.moved;
     return shell(
-      h('h1', {}, 'Your sits have moved.'),
+      h('h1', {}, 'All done! Your sits are in the app.'),
+      h(
+        'p',
+        {},
+        m
+          ? `All ${plural(m.sits, 'sit')}, ${plural(m.stories, 'story', 'stories')} and ${plural(m.photos, 'photo')} have moved, and the app checked every one.`
+          : 'Everything has moved, and the app checked every one.',
+      ),
+      h('p', {}, 'From now on the app looks after them itself, so there’s no folder to look after.'),
+      h(
+        'p',
+        {},
+        'Your PetSits folder is still where it was, untouched, as a copy to fall back on. You can find it in Settings, under Advanced.',
+      ),
       h(
         'div',
         { class: 'tools' },
         h('button', { class: 'btn main', onclick: async () => accept(await api.moveSeen()) }, 'Carry on'),
       ),
     );
+  }
   // The store is in charge now. Its own pages say what is wrong.
   if (result.handedOff) {
     queueMicrotask(async () => accept(await api.load()));
@@ -122,7 +146,14 @@ function outcome(result: MoveResult) {
 const again = (main: boolean) =>
   h(
     'button',
-    { class: `btn${main ? ' main' : ''}`, onclick: async () => accept(await api.movePlanAgain()) },
+    {
+      class: `btn${main ? ' main' : ''}`,
+      onclick: async (e: Event) => {
+        // The page waits for a new look at the folder, and shows it going on.
+        (e.currentTarget as HTMLElement).closest('main')?.classList.add('asked');
+        accept(await api.movePlanAgain());
+      },
+    },
     'Try again',
   );
 const later = () => h('button', { class: 'btn', onclick: async () => accept(await api.moveLater()) }, 'Not now');
@@ -184,8 +215,9 @@ export function watchLooking() {
   api.onMoveProgress((p) => {
     if (p.step !== 'looking') return;
     const page = app.root.firstElementChild;
-    // A move that runs has its own line.
-    if (page && (!page.classList.contains('move') || page.hasAttribute('aria-busy'))) return;
+    // Only while an answer is waited for: the first load, or Try again. A count that comes after the answer never
+    // covers it, and a move that runs has its own line.
+    if (page && !page.classList.contains('looking') && !page.classList.contains('asked')) return;
     if (page?.classList.contains('looking') && set) return set(p);
     const l = line(p);
     set = l.set;
