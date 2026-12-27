@@ -26,13 +26,24 @@ const NOT_FOUND = {
     'Not found in Photos. It may have been deleted there, or iCloud may not have brought it to this Mac yet. The app keeps its small picture.',
   never: 'Only a small picture of this is here. It hasn’t been found in Photos.',
 };
-/** On the tile of one that isn't found in Photos, with the words as its tip. */
+/**
+ * On the tile of one that isn't found in Photos, with the words as its tip. It lies over the tile's button, so a click
+ * on it is passed on to that, Shift and all.
+ */
 export function photoMark(m: MediaItem) {
   if (!m.notFound) return '';
   const tip = NOT_FOUND[m.notFound];
   return h(
     'span',
-    { class: 'not-found', role: 'img', 'aria-label': 'Not found in Photos', 'data-tip': tip, 'aria-description': tip },
+    {
+      class: 'not-found',
+      role: 'img',
+      'aria-label': 'Not found in Photos',
+      'data-tip': tip,
+      'aria-description': tip,
+      onclick: (c: MouseEvent) =>
+        (c.currentTarget as Element).parentElement?.querySelector('.open')?.dispatchEvent(new MouseEvent('click', c)),
+    },
     icon('unfound'),
   );
 }

@@ -147,6 +147,7 @@ test('a photo missing from Photos on two launches a day apart is marked, and fou
   await r.quit();
 
   set({ items: [item('c1'), item('c2'), item('c3'), item('c9')] });
+  fs.rmSync(path.join(lib, 'asked.txt'));
   const again = await launch(t, p, { env });
   assert.match(await again.said(/^links: /m), /^links: 4 checked, 0 missed, 0 found again$/);
   assert.equal((await marks(again))[N.c9], undefined);
@@ -265,6 +266,26 @@ test('a photo never found in Photos has the same kind of mark', async (t) => {
   assert.equal(await mark.getAttribute('data-tip'), NEVER_WORDS);
   assert.match((await open(r, 'IMG_0109')) ?? '', /^Only a small picture of this is here\. /);
   await viewer(r).locator('.not-found-note').getByRole('button', { name: 'Take it out of this entry' }).waitFor();
+});
+
+test('a click on the mark does what a click on its tile does', async (t) => {
+  const { p, env } = await linked(t, {
+    links: { [N.c1]: { cloud: 'c1' }, [N.c2]: { cloud: 'c2' }, [N.c3]: { cloud: 'c3' }, [N.c9]: { size: [40, 30] } },
+    smalls: [N.c9],
+  });
+  const r = await launch(t, p, { env });
+  await openStory(r);
+  const mark = () => tile(r, 'IMG_0109').locator('.not-found');
+  await mark().click();
+  await viewer(r).locator('.not-found-note').waitFor();
+  await r.page.keyboard.press('Escape');
+  await viewer(r).waitFor({ state: 'detached' });
+
+  await r.page.locator('.photos-head').getByRole('button', { name: 'Remove photos' }).click();
+  await mark().click();
+  await r.page.locator('.tile.marked-remove').waitFor();
+  assert.equal(await tile(r, 'IMG_0109').getAttribute('class'), 'tile marked-remove');
+  await r.page.getByText('Removing photos: 1 marked').waitFor();
 });
 
 test('a photo that is found shows no mark', async (t) => {

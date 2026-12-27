@@ -222,8 +222,11 @@ export function startOwner() {
   });
   // A dialog leaves the page as it closes (overlay.ts), so its close event never gets this far: its going is watched.
   new MutationObserver((changes) => {
-    if (kept && changes.some((c) => [...c.removedNodes].some((n) => n instanceof HTMLDialogElement)))
-      look().catch(problem);
+    if (!kept || !changes.some((c) => [...c.removedNodes].some((n) => n instanceof HTMLDialogElement))) return;
+    // After a macrotask, so whatever the dialog's answer sets off (a write to the store, say) goes first.
+    setTimeout(() => {
+      if (kept) look().catch(problem);
+    });
   }).observe(document.body, { childList: true });
   api.onProblem((text) => note(text));
   startPhotos();
