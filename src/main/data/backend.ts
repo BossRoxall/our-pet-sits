@@ -128,6 +128,11 @@ export interface UploadBook {
   uploads(which: Spot[] | 'waiting'): Promise<Waiting[]>;
   /** The photos these refs still name that are waiting and have a sum, in the order asked. Writes nothing. */
   named(refs: Ref[]): Promise<Waiting[]>;
+  /**
+   * The sums of the photos with a file of their own once that each cloud id is linked to, out or not. A photo linked
+   * straight from Photos has no sum. Writes nothing.
+   */
+  heldBy(clouds: string[]): Promise<Map<string, Set<string>>>;
   /** Every photo that isn't out, by sum, for the sums asked about. */
   twins(sums: string[]): Promise<Map<string, Twin[]>>;
   /** Add records, by sum. */

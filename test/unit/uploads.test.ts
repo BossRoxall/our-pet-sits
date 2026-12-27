@@ -7,7 +7,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Trash, UploadBook } from '../../src/main/data/backend.ts';
-import { type Item, Photos } from '../../src/main/photos.ts';
+import { type Item, Photos, PhotosError } from '../../src/main/photos.ts';
 import { oneAtATime } from '../../src/main/safely.ts';
 import { StoreBackend } from '../../src/main/store/backend.ts';
 import { openReadOnly } from '../../src/main/store/db.ts';
@@ -358,6 +358,64 @@ test('one already linked elsewhere follows its link', async (t) => {
   );
 });
 
+test('an item another upload is linked to is near, not sure', async (t) => {
+  const w = await world(t);
+  w.inPhotos(null, { id: 'p1', cloud: 'c1', taken: AT, print: PRINT });
+  const first = w.file(`${W} IMG_0100.JPG`);
+  const other = w.file(`${W} IMG_0100.JPG`);
+  w.set({ prints: { [sha(first)]: PRINT, [sha(other)]: PRINT } });
+  const [a] = await w.add(F1, first);
+  assert.equal(found(await w.look([{ folder: F1, name: a }])).found, 1);
+  assert.equal(linkedTo(w.row(a)), 'c1');
+  // Other bytes, in another entry, in a later lookup: c1 is another photo's already.
+  const [b] = await w.add(F2, other);
+  const r = found(await w.look([{ folder: F2, name: b }]));
+  assert.equal(r.found, 0);
+  assert.deepEqual(
+    r.near.map((n) => n.like.map((l) => [l.cloud, l.why])),
+    [[['c1', 'two']]],
+  );
+  assert.ok(waiting(w.row(b, F2)));
+  assert.deepEqual(w.sent, [a], 'only the first file went to the Trash');
+});
+
+test('an item linked only straight from Photos can still be sure', async (t) => {
+  const w = await world(t);
+  w.inPhotos(null, { id: 'p1', cloud: 'c1', taken: AT, print: PRINT });
+  await w.b.links.add(F1, [[`${W} IMG_0100.JPG`, { cloud: 'c1' }]]);
+  const file = w.file(`${W} IMG_0100.JPG`);
+  w.set({ prints: { [sha(file)]: PRINT } });
+  const [name] = await w.add(F2, file);
+  const r = found(await w.look([{ folder: F2, name }]));
+  assert.equal(r.found, 1);
+  assert.equal(linkedTo(w.row(name, F2)), 'c1');
+});
+
+test('an add whose item is gone from Photos is unsure', async (t) => {
+  const w = await world(t);
+  const file = w.file(`${W} IMG_0100.JPG`);
+  const [a] = await w.add(F1, file);
+  assert.equal((await w.addAll([{ folder: F1, name: a, refs: [w.ref(a)] }])).added, 1);
+  assert.equal(linkedTo(w.row(a)), 'added-cloud-1');
+  // She deleted it in Photos, then added the same file to another entry.
+  w.set({ items: [] });
+  const [b] = await w.add(F2, file);
+  const r = found(await w.look([{ folder: F2, name: b }]));
+  assert.deepEqual(r, {
+    looked: 1,
+    found: 0,
+    near: [],
+    left: [],
+    unsure: [{ folder: F2, name: b, refs: [w.ref(b, F2)] }],
+  });
+  assert.ok(waiting(w.row(b, F2)));
+  assert.equal(w.sent.length, 1, 'her second file stays');
+  // With no clear answer from Photos, it is unsure too.
+  w.set({ unsure: ['added-cloud-1'] });
+  assert.equal(found(await w.look([{ folder: F2, name: b }])).unsure.length, 1);
+  assert.ok(waiting(w.row(b, F2)));
+});
+
 test('a twin whose link is gone is looked for', async (t) => {
   const w = await world(t);
   const file = w.file(`${W} IMG_0100.JPG`);
@@ -414,6 +472,25 @@ test('two dialogs, one file, one add', async (t) => {
 });
 
 // ---------- what can't be seen ----------
+
+test('a failure names no photo or place', async (t) => {
+  const w = await world(t);
+  const [name] = await w.add(F1, w.file(`${W} IMG_0100.JPG`));
+  const secret = '/Users/someone/Pictures/2030-02-02 11.00.00 IMG_0100.JPG';
+  for (const [error, why] of [
+    [new Error(`ENOENT: no such file, open '${secret}'`), 'failed'],
+    [new PhotosError('offline'), 'offline'],
+  ] as const) {
+    const photos = wrap(w.photos, {
+      list: async () => {
+        throw error;
+      },
+    });
+    const r = await w.look([{ folder: F1, name }], { photos });
+    assert.deepEqual(r, { skipped: 'failed', why });
+    assert.ok(!JSON.stringify(r).includes('Pictures'));
+  }
+});
 
 test('an unreadable candidate makes it unsure', async (t) => {
   const w = await world(t);

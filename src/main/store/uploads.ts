@@ -274,6 +274,16 @@ export class StoreUploads implements UploadBook {
     }
     return out;
   }
+  async heldBy(clouds: string[]) {
+    const out = new Map<string, Set<string>>();
+    for (const cloud of new Set(clouds)) {
+      const sums = this.s.db
+        .all<{ sum: string }>('SELECT DISTINCT sum FROM photos WHERE cloud = ? AND sum IS NOT NULL', [cloud])
+        .map((r) => r.sum);
+      if (sums.length) out.set(cloud, new Set(sums));
+    }
+    return out;
+  }
   async twins(sums: string[]) {
     const out = new Map<string, Twin[]>();
     for (const sum of new Set(sums)) {

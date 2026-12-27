@@ -81,11 +81,13 @@ async function picturesOf(book: UploadBook, which: Which): Promise<Pic[]> {
 async function fromWhatIsKnown(book: UploadBook, photos: Ph, pics: Pic[]) {
   const adds = await book.adds(pics.map((p) => p.sum));
   const locals = new Map<string, Pic[]>();
+  /** Records with a cloud id, followed only once Photos says it still has the item. */
+  const made = new Map<Pic, { cloud: string; local?: string }>();
   for (const p of pics) {
     const r = adds.get(p.sum);
     if (!r) continue;
     if (r.outcome !== 'made') p.noLeft = true;
-    else if (r.cloud) p.follow = { cloud: r.cloud, ...(r.local && { local: r.local }) };
+    else if (r.cloud) made.set(p, { cloud: r.cloud, ...(r.local && { local: r.local }) });
     else if (r.local) locals.set(r.local, [...(locals.get(r.local) || []), p]);
     else p.unsure = true;
   }
@@ -97,13 +99,20 @@ async function fromWhatIsKnown(book: UploadBook, photos: Ph, pics: Pic[]) {
         else p.unsure = true;
       }
   }
-  const open = pics.filter((p) => !p.follow && !p.unsure);
+  const open = pics.filter((p) => !p.follow && !p.unsure && !made.has(p));
   const linked = (p: Pic) => p.twins.filter((t) => t.cloud !== null && !t.waiting);
-  const clouds = [...new Set(open.flatMap((p) => linked(p).map((t) => t.cloud!)))];
+  const clouds = [
+    ...new Set([...[...made.values()].map((m) => m.cloud), ...open.flatMap((p) => linked(p).map((t) => t.cloud!))]),
+  ];
   const { ids, missing } = clouds.length
     ? await photos.here(clouds)
     : { ids: {} as Record<string, string>, missing: [] as string[] };
   const gone = new Set(missing);
+  // One whose item is gone, or unclear, is unsure: never left, since its record keeps it from being added again.
+  for (const [p, m] of made) {
+    if (ids[m.cloud]) p.follow = m;
+    else p.unsure = true;
+  }
   for (const p of open) {
     const to = linked(p).find((t) => ids[t.cloud!]);
     if (to) p.follow = { cloud: to.cloud!, twin: { id: to.ref.id, cloud: to.cloud! } };
@@ -274,8 +283,14 @@ export async function lookUp(
       asked.map((p) => p.incoming!),
       pool,
     );
+    // The matcher only knows the claims in this batch. An item that another upload, of other bytes, is linked to
+    // already is offered, never sure: a photo straight from Photos (no sum) may be in two sits, a file can't be two.
+    const sureClouds = [...verdicts.values()].flatMap((v) => ('sure' in v ? [items.get(v.sure)!.cloud!] : []));
+    const held = sureClouds.length ? await book.heldBy(sureClouds) : new Map<string, Set<string>>();
     for (const p of asked) {
-      const v = verdicts.get(p.sum)!;
+      let v = verdicts.get(p.sum)!;
+      if ('sure' in v && [...(held.get(items.get(v.sure)!.cloud!) ?? [])].some((sum) => sum !== p.sum))
+        v = { near: [{ id: v.sure, why: 'two' }] };
       if ('sure' in v) p.sure = items.get(v.sure);
       else if ('near' in v && !p.noLeft)
         p.near = v.near.flatMap(({ id, why }) => {
@@ -353,7 +368,8 @@ export async function lookUp(
   } catch (e) {
     if (signal?.aborted) return { skipped: 'stopped' };
     if (e instanceof PhotosError && e.why === 'denied') return { skipped: 'not allowed' };
-    return { skipped: 'failed', why: (e as Error).message || String(e) };
+    // Fixed words only: a message could name a photo or where it is.
+    return { skipped: 'failed', why: e instanceof PhotosError ? e.why : 'failed' };
   }
 }
 
