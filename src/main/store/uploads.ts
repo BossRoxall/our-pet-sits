@@ -266,6 +266,14 @@ export class StoreUploads implements UploadBook {
   uploads(which: Spot[] | 'waiting') {
     return uploads(this.s, which);
   }
+  async named(refs: Ref[]) {
+    const out: Waiting[] = [];
+    for (const ref of refs) {
+      const r = waitingRow(this.s.db, ref);
+      if (r && r.sum !== null && !out.some((w) => w.ref.id === r.id)) out.push(waitingOf(this.s.dir, r, false));
+    }
+    return out;
+  }
   async twins(sums: string[]) {
     const out = new Map<string, Twin[]>();
     for (const sum of new Set(sums)) {

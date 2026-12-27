@@ -126,6 +126,8 @@ export interface UploadBook {
   waiting(): Promise<(Spot & { fresh: boolean })[]>;
   /** Queued. Those still waiting, by spot or all of them, each with its file. A missing sum or token is made and saved. */
   uploads(which: Spot[] | 'waiting'): Promise<Waiting[]>;
+  /** The photos these refs still name that are waiting and have a sum, in the order asked. Writes nothing. */
+  named(refs: Ref[]): Promise<Waiting[]>;
   /** Every photo that isn't out, by sum, for the sums asked about. */
   twins(sums: string[]): Promise<Map<string, Twin[]>>;
   /** Add records, by sum. */

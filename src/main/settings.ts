@@ -28,6 +28,8 @@ interface Saved {
   seen?: boolean;
   /** The move's staging folder, written just before its rename: until the store is marked active, the handoff. */
   handoff?: string;
+  /** She has been offered a look in Photos for the photos added from outside, so it isn't offered again. */
+  lookOffered?: boolean;
 }
 const file = () => path.join(app.getPath('userData'), 'settings.json');
 /** Whether there were no settings when this launch began. Only a missing file counts: one that can't be read does not. */
@@ -108,3 +110,6 @@ export const handoff = () => read().handoff;
 export const setHandoff = (staging: string | undefined) => lasting({ handoff: staging });
 /** Written, and flushed with the folder that names it, before the store is used. A handoff is over with it. */
 export const markStoreActive = () => lasting({ storeActive: true, handoff: undefined });
+/** Whether she has been offered a look in Photos for the photos added from outside. */
+export const lookOffered = () => !!read().lookOffered;
+export const setLookOffered = () => change({ lookOffered: true });

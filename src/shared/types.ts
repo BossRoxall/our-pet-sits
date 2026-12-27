@@ -109,6 +109,9 @@ export interface PhotosState {
   found: number;
   /** Those that someone said aren't there. */
   none: number;
+  /** Photos added from outside that are still to be looked for in Photos, and those never looked for. 0 for a folder. */
+  waiting: number;
+  fresh: number;
 }
 /** One that wasn't sure, and what it might be. */
 export interface NearPhoto {
@@ -122,6 +125,39 @@ export interface NearPhoto {
     size?: [number, number];
     why: Why;
   }[];
+}
+/** One picture, and every waiting photo with its sum: they share one answer. */
+export interface Group extends Spot {
+  refs: Ref[];
+}
+/** One added from outside that wasn't sure, and what it might be. */
+export interface NearUpload extends Group {
+  like: NearPhoto['like'];
+}
+/** What a lookup of photos added from outside found. `looked` and `found` count pictures, not photos. */
+export interface UploadsFound {
+  looked: number;
+  found: number;
+  near: NearUpload[];
+  /** Not in Photos: hers to add to it, or keep in this app only. */
+  left: Group[];
+  /** Neither found nor surely missing, so never offered for adding. */
+  unsure: Group[];
+}
+export type UploadsLook =
+  UploadsFound | { skipped: 'not a store' | 'not allowed' | 'stopped' | 'failed'; why?: string };
+/** A link she chose for a whole group. */
+export interface UploadChoice {
+  refs: Ref[];
+  cloud: string;
+  size?: [number, number];
+}
+export interface UploadsAdded {
+  added: number;
+  failed: number;
+  unknown: number;
+  /** Of those added, the ones Photos gave no cloud id for yet. */
+  noCloud: number;
 }
 export interface MatchResult {
   found: number;
@@ -357,6 +393,18 @@ export interface Api {
   photosAskAgain(): Promise<number>;
   photosSuggest(want: Wanting): Promise<Suggested[]>;
   photosAdd(folder: string, some: Suggested[]): Promise<string[]>;
+  /** Looks for photos added from outside in Photos: these, or every one still waiting. Links the sure ones. */
+  uploadsLook(which: Spot[] | 'waiting'): Promise<UploadsLook>;
+  /** Links the ones she chose, each whole group to its item. Says how many photos were linked. */
+  uploadsLink(chosen: UploadChoice[]): Promise<number>;
+  /** Puts each group into Photos once, and links it. */
+  uploadsAdd(groups: Group[]): Promise<UploadsAdded>;
+  /** Keeps these in this app only. Says how many. */
+  uploadsKeep(refs: Ref[]): Promise<number>;
+  /** How many photos to offer to look for, once: those never looked for, until she has been offered. */
+  uploadsOffer(): Promise<number>;
+  /** She has been offered it, so it isn't offered again. */
+  uploadsOffered(): Promise<void>;
   lightPlan(): Promise<{ photos: number; selected: number; bytes: number }>;
   /** Asks where. Null if they changed their mind, then or later. */
   lightMake(): Promise<LightDone | null>;
