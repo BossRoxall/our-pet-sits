@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { AxeResults, RunOptions } from 'axe-core';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
@@ -143,10 +144,19 @@ export async function startFolder(
 ): Promise<Running> {
   return launch(t, await prepareFolder(t), { env, flags });
 }
-/** Imports the family's folder into `p.store` and marks it ready, so the next launch opens the store. */
+/**
+ * Imports the family's folder into `p.store` and marks it ready, so the next launch opens the store. Every photo in it
+ * is kept in this app only, so nothing is waiting to be looked for in Photos: a test that wants some makes them.
+ */
 export async function makeStore(p: Prepared) {
   const { importFolder } = await import('../../src/main/store/import.ts');
   await importFolder(p.family.root, p.store, { ready: true });
+  const db = new DatabaseSync(path.join(p.store, 'pets.db'));
+  try {
+    db.exec('UPDATE photos SET app_only = 1');
+  } finally {
+    db.close();
+  }
 }
 
 export interface Running extends Prepared {

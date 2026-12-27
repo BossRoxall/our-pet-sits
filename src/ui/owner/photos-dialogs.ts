@@ -7,15 +7,16 @@ import { app } from '../core/state.ts';
 import { dates, longDay, plural } from '../core/words.ts';
 import { api, inStore, reload } from './owner.ts';
 import { chooseSame } from './same-photo.ts';
+import { lookDialog } from './uploads.ts';
 
 const btn = (text: string, run: () => unknown, kind = '') =>
   h('button', { type: 'button', class: `btn ${kind}`, onclick: () => run() }, text);
 const gigabytes = (n: number) => (n < 1e9 ? `${Math.max(1, Math.round(n / 1e6))} MB` : `${(n / 1e9).toFixed(1)} GB`);
-const things = (n: number) => plural(n, 'photo or video', 'photos and videos');
+export const things = (n: number) => plural(n, 'photo or video', 'photos and videos');
 
 let moving: ((done: number, of: number) => void) | null = null;
 /** Shows how far something has come, with a button that stops it. */
-function progress(d: Dialog, title: string, text: string) {
+export function progress(d: Dialog, title: string, text: string) {
   const bar = h('progress', { 'aria-label': title });
   const count = h('p', { class: 'hint' });
   moving = (done, of) => {
@@ -31,7 +32,7 @@ function progress(d: Dialog, title: string, text: string) {
   stop.focus();
 }
 /** A window with work in it that isn't left half way by accident. */
-function working(title: string, kind = '', closed?: () => void) {
+export function working(title: string, kind = '', closed?: () => void) {
   let busy = false;
   const d = dialog(title, [], {
     class: kind,
@@ -155,7 +156,7 @@ export async function connectDialog(then?: () => void, closed?: () => void) {
       d.fill(
         TITLE,
         'The app can show the full photos from the Photos app on this Mac.',
-        'Your Mac will ask whether Our Pet Sits may see your photos. Choose “Allow Full Access”. That is what Apple calls it, but the app only looks. It never changes or deletes anything in Photos.',
+        'Your Mac will ask whether Our Pet Sits may see your photos. Choose “Allow Full Access”. That is what Apple calls it. The app looks, and adds a photo to Photos only when you choose Add to Photos. It never changes or deletes anything there.',
         buttons(
           btn('Not now', () => d.close()),
           btn(
@@ -209,6 +210,14 @@ export async function connectDialog(then?: () => void, closed?: () => void) {
             `You said that ${things(s.none)} ${s.none === 1 ? 'isn’t' : 'aren’t'} in Photos. `,
             btn('Ask me again', again, 'small'),
           ),
+        s.may === 'yes' &&
+          s.waiting > 0 &&
+          h(
+            'p',
+            {},
+            `${things(s.waiting)} ${s.waiting === 1 ? 'is' : 'are'} only in this app, not in Photos. `,
+            btn('Look for them', lookWaiting, 'small'),
+          ),
         buttons(
           ...(s.may === 'some' ? [btn('Open System Settings', () => api.photosSettings().catch(problem))] : []),
           ...(left
@@ -220,6 +229,11 @@ export async function connectDialog(then?: () => void, closed?: () => void) {
         ),
       );
     d.box.querySelector<HTMLElement>('.main')?.focus();
+  }
+  /** Photos added from outside, in a window of their own. */
+  async function lookWaiting() {
+    await leave();
+    await lookDialog('waiting');
   }
   /** Forgets every "none of these", and looks for those photos again. */
   async function again() {
