@@ -392,6 +392,10 @@ test('a populated version-1 store upgrades to the newest with every value', () =
         assert.deepEqual([sum, token, app_only], [null, null, 0]);
         return rest;
       });
+      // Migration 5's store id is new.
+      const id = after.meta.find((r) => (r as { key: string }).key === 'store_id') as { value: string } | undefined;
+      assert.match(id?.value ?? '', /^[0-9a-f]{32}$/);
+      after.meta = after.meta.filter((r) => r !== id);
       assert.deepEqual(after, before);
       assert.deepEqual(db.all('SELECT * FROM photo_adds'), []);
       assert.equal(before.sits.length, 2);

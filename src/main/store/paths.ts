@@ -20,6 +20,9 @@ export const MOVING = '.moving';
 /** `PETSITS_STORE` when it is set, read each time as `PETSITS_DIR` is; else the store folder in userData. */
 export const storeDir = (userData: string) => process.env.PETSITS_STORE || path.join(userData, 'store');
 
+/** `PETSITS_COPIES` when it is set, read each time as `PETSITS_STORE` is; else the safety copies' folder in userData. */
+export const copiesDir = (userData: string) => process.env.PETSITS_COPIES || path.join(userData, 'Safety copies');
+
 /** Where a path really is: links followed as far as the part of it that exists. */
 export function realOf(p: string): string {
   let at = path.resolve(p);
@@ -76,7 +79,8 @@ export function storeState(dir: string): StoreState {
 }
 
 const two = (n: number) => String(n).padStart(2, '0');
-const stamp = (d: Date) =>
+/** A time as a name, in local time: 2030-02-01 09.30.00. */
+export const stamp = (d: Date) =>
   `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
 
 /**

@@ -6,6 +6,7 @@ import { type Db, openDb } from '../../src/main/store/db.ts';
 import { LATEST, MIGRATIONS } from '../../src/main/store/migrations/index.ts';
 import { inTransaction, migrate, sha256 } from '../../src/main/store/runner.ts';
 import { tempDir } from '../tmp.ts';
+import { upgradeCheck } from './upgrade.ts';
 
 function store(t: Parameters<typeof tempDir>[0]) {
   const db = openDb(path.join(tempDir(t, 'store-schema-'), 'pets.db'));
@@ -116,7 +117,7 @@ test('the fourth migration adds photo_adds and three photo columns, and nothing 
   const photosBefore = columns(three, 'photos');
   three.close();
   const db = store(t);
-  assert.equal(LATEST, 4);
+  assert.equal(LATEST, 5);
   assert.deepEqual(tablesOf(db), [...before, 'photo_adds'].sort());
   assert.deepEqual(columns(db, 'photos'), [
     ...photosBefore,
@@ -142,6 +143,45 @@ test('the fourth migration adds photo_adds and three photo columns, and nothing 
     db.run('INSERT INTO photo_adds(sum, started, outcome) VALUES(?, 1, ?)', [`sum-${outcome}`, outcome]);
   assert.equal(count(db, 'photo_adds'), 4);
   db.close();
+});
+
+test('the fifth migration gives each store an id of its own, and keeps every row', (t) => {
+  /** Every row of every table but _migrations, with the store id left out. */
+  const rows = (db: Db) =>
+    Object.fromEntries(
+      tablesOf(db)
+        .filter((name) => name !== '_migrations' && name !== 'sqlite_sequence')
+        .map((name) => [
+          name,
+          db
+            .all<Record<string, unknown>>(`SELECT * FROM ${name}`)
+            .filter((r) => !(name === 'meta' && r.key === 'store_id')),
+        ]),
+    );
+  let had: ReturnType<typeof rows> = {};
+  upgradeCheck(
+    MIGRATIONS.slice(0, 4),
+    MIGRATIONS.slice(0, 5),
+    (db) => {
+      db.run("INSERT INTO meta(key, value) VALUES('ready', '1')");
+      db.run(
+        "INSERT INTO sits(id, key, type, start_day, end_day, place) VALUES(1, 'a', 'Sit', '2024-01-01', '2024-01-05', 'Paris')",
+      );
+      db.run("INSERT INTO photos(id, sit_id, name, kind, own, sum) VALUES(1, 1, 'p.jpg', 'photo', 'files/1.jpg', 's')");
+      db.run("INSERT INTO kept(path, file, size, kind) VALUES('a.txt', 'kept/1.txt', 3, 'other')");
+      db.run("INSERT INTO photo_adds(sum, started, outcome) VALUES('s', 1, 'made')");
+      had = rows(db);
+    },
+    (db) => {
+      assert.deepEqual(rows(db), had);
+      assert.match(db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'store_id'")!.value, /^[0-9a-f]{32}$/);
+    },
+  );
+  const id = (db: Db) => db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'store_id'")!.value;
+  const [a, b] = [store(t), store(t)];
+  assert.notEqual(id(a), id(b));
+  a.close();
+  b.close();
 });
 
 test('deleting a sit takes its story, photos and their tags and pets with it', (t) => {
