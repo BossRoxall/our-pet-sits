@@ -44,11 +44,13 @@ export function sharpness(rgba: Uint8ClampedArray, w: number, h: number): number
 }
 
 /**
- * How far apart two prints may be to be one photo for sure, and to be offered as maybe the same one. Both are
- * provisional, until scripts/prints.ts has measured real libraries. alike() keeps its own, for the duplicates dialog.
+ * How far apart two prints may be to be one photo for sure, and to be offered as maybe the same one, set from
+ * scripts/prints.ts on a real library: one photo resized, recompressed or saved as JPEG came out at most 33 bits and
+ * 4 of tint apart, and no different photo was ever sure while the right one was there to be found. Tighter bits
+ * made fewer right ones sure without stopping burst frames. alike() keeps its own, for the duplicates dialog.
  */
-export const SURE = { bits: 10, tint: 12 };
-export const NEAR = { bits: 34, tint: 22 };
+export const SURE = { bits: 10, tint: 6 };
+export const NEAR = { bits: 40, tint: 22 };
 
 /** How many bits differ, and the most that one part of the average colour does. */
 export function apart(a: Print, b: Print): { bits: number; tint: number } {

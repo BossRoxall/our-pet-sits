@@ -7,7 +7,7 @@ import { FolderBackend } from '../../src/main/data/folder.ts';
 import { FromPhotos } from '../../src/main/from-photos.ts';
 import type * as L from '../../src/main/library.ts';
 import { Photos } from '../../src/main/photos.ts';
-import { fingerprint } from '../../src/shared/similar.ts';
+import { fingerprint, NEAR } from '../../src/shared/similar.ts';
 import { flip, rgbaFor } from '../prints.ts';
 import { stopAtEnd, tempDir } from '../tmp.ts';
 
@@ -150,8 +150,7 @@ test('prints come from files and from items', async (t) => {
   assert.equal(file.animated, false);
   assert.deepEqual((await photos.print({ id: 'here-3' })).rgba, file.rgba);
   assert.deepEqual((await photos.print({ path: one })).rgba, file.rgba);
-  // NEAR.bits from Task 3; until then alike's 34.
-  assert.ok(far(file.rgba!, (await photos.print({ path: other })).rgba!) > 34);
+  assert.ok(far(file.rgba!, (await photos.print({ path: other })).rgba!) > NEAR.bits);
 
   const bits = flip(new Uint8Array(256), 40);
   change(dir, {

@@ -22,6 +22,7 @@ import {
   type Which,
 } from '../../src/main/uploads.ts';
 import { clock } from '../../src/shared/photo-match.ts';
+import { NEAR, SURE } from '../../src/shared/similar.ts';
 import type { Group, Ref, UploadsFound, UploadsLook } from '../../src/shared/types.ts';
 import { flip, rgbaFor } from '../prints.ts';
 import { stopAtEnd, tempDir } from '../tmp.ts';
@@ -33,10 +34,10 @@ const sha = (file: string) => crypto.createHash('sha256').update(fs.readFileSync
 const b64 = (rgba: Uint8ClampedArray) => Buffer.from(rgba).toString('base64');
 const W = '2030-02-02 11.00.00';
 const AT = clock(`${W} x.jpg`)!;
-/** A print, and one that is between SURE and NEAR from it. */
+/** A print, and one that is between SURE and NEAR from it, whatever those are set to. */
 const BITS = Uint8Array.from({ length: 256 }, (_, i) => ((i * 7) % 3 === 0 ? 1 : 0));
 const PRINT = b64(rgbaFor(BITS));
-const NEARBY = b64(rgbaFor(flip(BITS, 20)));
+const NEARBY = b64(rgbaFor(flip(BITS, Math.round((SURE.bits + NEAR.bits) / 2))));
 
 type Ph = Parameters<typeof lookUp>[2];
 interface Row {
