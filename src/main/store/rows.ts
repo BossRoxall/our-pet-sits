@@ -18,6 +18,12 @@ export interface PhotoRow {
   is_out: number;
   is_none: number;
   caption: string | null;
+  /** SHA-256 of its file as the store holds it, made when it is added or first looked for in Photos. */
+  sum: string | null;
+  /** Random, and never given to another row: what a Ref is checked against. */
+  token: string | null;
+  /** She chose to keep it in this app only. */
+  app_only: number;
 }
 
 /** The photo called `name` in the entry with this key. Names are kept in NFC. */

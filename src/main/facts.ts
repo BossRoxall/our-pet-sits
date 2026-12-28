@@ -70,6 +70,17 @@ function exifTaken(buf: Buffer): string {
     return ''; // tags cut short or damaged
   }
 }
+/** Whether the plain date tag is the only time it has. Photos doesn't go by that one, and dates the item by the file. */
+function onlyPlainTime(buf: Buffer): boolean {
+  try {
+    const x = exif(buf);
+    if (!x) return false;
+    const more = x.find(x.u32(4), 0x8769);
+    return !(more && (x.find(more, 0x9003) || x.find(more, 0x9004))) && !!x.find(x.u32(4), 0x0132);
+  } catch {
+    return false;
+  }
+}
 function exifPlace(buf: Buffer): [number, number] | undefined {
   try {
     const x = exif(buf);
@@ -154,6 +165,8 @@ export interface Facts {
   /** Pixels, either way up. */
   size?: [number, number];
   at?: [number, number];
+  /** Its only time is the plain date tag, which Photos doesn't use. */
+  plain?: true;
 }
 /** As much as the file says. One that can't be read says nothing. */
 export async function facts(file: string): Promise<Facts> {
@@ -173,6 +186,7 @@ export async function facts(file: string): Promise<Facts> {
       return out;
     }
     const buf = await headAndTail(file);
+    if (onlyPlainTime(buf)) out.plain = true;
     if (/\.png$/i.test(file)) {
       if (buf.toString('latin1', 12, 16) === 'IHDR') out.size = [buf.readUInt32BE(16), buf.readUInt32BE(20)];
       return out;

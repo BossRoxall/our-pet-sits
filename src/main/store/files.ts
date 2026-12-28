@@ -53,6 +53,13 @@ export async function sameBytes(a: string, b: string): Promise<boolean> {
   }
 }
 
+/** The SHA-256 of a file, in hex, read a piece at a time: a video can be gigabytes. */
+export async function sumOf(file: string): Promise<string> {
+  const hash = crypto.createHash('sha256');
+  for await (const piece of fs.createReadStream(file)) hash.update(piece);
+  return hash.digest('hex');
+}
+
 type Step = 'copy' | 'fsync' | 'rename';
 let failing: Step | undefined;
 /** For tests: the next putFile stops with an error just after `step`, as if the app had stopped there. */

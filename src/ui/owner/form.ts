@@ -14,6 +14,7 @@ import type {
   Place,
   Point,
   SaveRequest,
+  Spot,
   Suggested,
 } from '../../shared/types.ts';
 import { ZOOM } from '../core/basemaps.ts';
@@ -30,10 +31,11 @@ import { dates, plural } from '../core/words.ts';
 import { BROKEN_HELP, short } from './broken.ts';
 import { send } from './change.ts';
 import { duplicatesDialog } from './duplicates.ts';
-import { accept, api, own, selectButton, trashWord } from './owner.ts';
+import { accept, api, inStore, own, selectButton, trashWord } from './owner.ts';
 import { suggestDialog } from './photos-dialogs.ts';
 import { storyEditor } from './story-editor.ts';
 import { shrinkBlob } from './thumbs.ts';
+import { lookDialog } from './uploads.ts';
 
 const PET_TYPES = ['Dog', 'Cat', 'Fish', 'Chicken', 'Rabbit', 'Horse', 'Bird', 'Tortoise', 'Guinea pig'];
 const twoPlaces = (n: number) => String(Math.round(n * 100) / 100);
@@ -678,6 +680,8 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
         }
       }
       let added = 0;
+      /** Every photo added from a file here, to look for in Photos. */
+      const spots: Spot[] = [];
       if (r.folder && adding.length) {
         // A few at a time, so the count moves.
         const failed: string[] = [];
@@ -688,6 +692,7 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
             adding.slice(i, i + 5).map((x) => x.file),
           );
           added += a.added.length;
+          for (const name of a.names) if (name) spots.push({ folder: r.folder, name });
           for (const [n, name] of a.names.entries()) {
             const caption = adding[i + n].caption.value;
             if (name && cleanCaption(caption)) await api.changePhotos(r.folder, [name], { caption });
@@ -721,6 +726,13 @@ export function formPage(main: HTMLElement, given: unknown): () => void {
       if (added > 1 || (added && e?.media.length)) {
         const now = app.entries.find((x) => x.id === id);
         if (now) await duplicatesDialog(own(now), true);
+      }
+      // While the files are still here, so that duplicates are compared first. Those it took away aren't looked for.
+      if (inStore() && spots.length) {
+        const now = app.entries.find((x) => x.id === id);
+        const kept = now ? new Set(now.media.map((m) => m.name)) : null;
+        const left = kept ? spots.filter((s) => kept.has(s.name)) : spots;
+        if (left.length) await lookDialog(left);
       }
     } catch (err) {
       wrong.textContent = reason(err);

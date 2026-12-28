@@ -39,9 +39,15 @@ const megapixels = (i?: FileInfo) => (i?.w && i.h ? (i.w * i.h) / 1e6 : 0);
 const sizeText = (i?: FileInfo) =>
   [i?.w ? `${i.w} × ${i.h}` : '', i ? `${(i.size / 1048576).toFixed(1)} MB` : ''].filter(Boolean).join(', ');
 
+/** Resolves once its window has closed and whatever was chosen has gone. */
 export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Promise<void> {
   const bar = h('progress', { max: e.media.length, value: 0 });
   let stopped = false;
+  let shut = () => {};
+  const closed = new Promise<void>((ok) => {
+    shut = ok;
+  });
+  let removing: Promise<void> = Promise.resolve();
   let ticks = false; // someone has changed what is ticked
   const d = dialog(
     'Looking for duplicates',
@@ -64,6 +70,7 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
         )) === 'yes',
       closed: () => {
         stopped = true;
+        shut();
       },
     },
   );
@@ -115,6 +122,8 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
       return;
     }
     results(sets, info);
+    await closed;
+    await removing;
   } catch (err) {
     d.close();
     problem(err);
@@ -232,6 +241,10 @@ export async function duplicatesDialog(e: OwnedEntry, quietIfNone = false): Prom
       )
         return;
       d.close();
+      // Before the wait for the close goes on, which is a microtask away.
+      removing = trashAll();
+    }
+    async function trashAll() {
       let done = 0;
       const failed: string[] = [];
       for (const [s, set] of ticked) {

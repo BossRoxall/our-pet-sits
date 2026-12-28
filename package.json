@@ -17,6 +17,7 @@
     "format": "biome check --write",
     "typecheck": "tsc && tsc -p site && tsc -p updates",
     "test": "node --test \"test/unit/*.test.ts\"",
+    "test:helper": "node --test \"test/helper/*.test.ts\"",
     "test:site": "node --test \"test/site/*.test.ts\"",
     "test:e2e": "npm run build && npm run test:e2e:files -- \"test/e2e/*.test.ts\"",
     "test:e2e:files": "node --test --test-concurrency=1",

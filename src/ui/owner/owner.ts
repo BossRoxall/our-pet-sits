@@ -1,6 +1,7 @@
 // The parts only the family has: adding, editing, choosing photos and sharing.
 import type { Api, Entry, LoadResult, MediaItem, OwnedEntry } from '../../shared/types.ts';
 import { h, icon, note, problem } from '../core/dom.ts';
+import { ask } from '../core/overlay.ts';
 import { setting } from '../core/settings.ts';
 import { app, go, indexOf, stepTextSize } from '../core/state.ts';
 import { aboutPhoto } from './about-photo.ts';
@@ -11,7 +12,7 @@ import { formPage } from './form.ts';
 import { cloudOnce, cloudSettings } from './in-cloud.ts';
 import { labels } from './labels.ts';
 import { movePage, watchLooking } from './move.ts';
-import { photosSettings, startPhotos } from './photos-dialogs.ts';
+import { photosSettings, startPhotos, things } from './photos-dialogs.ts';
 import { isAway, notFoundNote, photoMark, whyAway } from './photos-library.ts';
 import { publishDialog, startPublishing } from './publish/dialog.ts';
 import { publishButton, recount } from './publish/since.ts';
@@ -21,6 +22,7 @@ import { siteStatus } from './site-status.ts';
 import { nextPendingButton, statusBar, statusFilter, statusMark } from './status.ts';
 import { makeThumb } from './thumbs.ts';
 import { startUpdates, updateDialog, updatesSettings } from './update.ts';
+import { lookDialog } from './uploads.ts';
 import { welcome } from './welcome.ts';
 
 export const api = window.petsits as Api;
@@ -51,6 +53,10 @@ export function accept(r: LoadResult | null) {
     return welcome(r);
   }
   where = r.where;
+  if (where === 'store' && !offering) {
+    offering = true;
+    offerLook().catch(() => {}); // asked again next time
+  }
   if (r.problems.join() !== told) note(r.problems[0] || '');
   told = r.problems.join();
   if (r.cloud) cloudOnce();
@@ -67,6 +73,27 @@ export function accept(r: LoadResult | null) {
   app.render();
 }
 export const reload = async () => accept(await api.load());
+
+let offering = false;
+/** Once, after the move: the files that came across without a link into Photos, to look for there. */
+async function offerLook() {
+  if ((await api.photosState()).may !== 'yes') return;
+  const n = await api.uploadsOffer();
+  if (!n) return api.uploadsOffered();
+  const solo = n === 1;
+  const answer = await ask(
+    'Look for these in Photos?',
+    [
+      `${things(n)} in your entries ${solo ? 'is a file' : 'are files'} kept only in this app, not in Photos. The app can look for ${solo ? 'it' : 'them'} in Photos now. Nothing is added to Photos unless you say so.`,
+    ],
+    [
+      { text: 'Not now', value: '' },
+      { text: 'Look for them', value: 'look', main: true },
+    ],
+  );
+  await api.uploadsOffered();
+  if (answer === 'look') await lookDialog('waiting');
+}
 
 async function toggle(e: Entry, m: MediaItem) {
   const on = !m.selected;

@@ -894,6 +894,25 @@ dialog.photos-dialog:has(.which, .pairs) {
   width: min(60rem, 94vw);
   max-width: none;
 }
+/* The pictures of those Photos doesn't have, small, a few to a row. */
+.upload-pictures {
+  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+  max-height: 40vh;
+  overflow: auto;
+}
+.upload-pictures .ph {
+  aspect-ratio: 1;
+  width: 100%;
+}
+/* Beside a button's words, in the button's colours the other way round. */
+.btn .tag {
+  padding: 0 0.4rem;
+  border-radius: 4px;
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--on-accent);
+}
 
 /* Done, skipped or still to do. Always in words, so the colour is never the only sign. */
 .status-bar {

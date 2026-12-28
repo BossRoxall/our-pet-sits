@@ -28,11 +28,16 @@ import type {
   MoveResult,
   PhotoChange,
   PhotosState,
+  Ref,
   RowKey,
   SaveRequest,
   ShareData,
   MovePlan as Shown,
+  Spot,
   Suggested,
+  UploadChoice,
+  UploadsAdded,
+  UploadsLook,
   Wanting,
   Was,
 } from '../shared/types.ts';
@@ -63,6 +68,7 @@ import * as L from './library.ts';
 import { isLight, MARK, makeLight, planLight } from './light.ts';
 import { PHOTOS } from './links.ts';
 import { previewFile, startOnline } from './online.ts';
+import { PhotosError } from './photos.ts';
 import { findPlaces } from './places.ts';
 import { writeSafely } from './safely.ts';
 import * as settings from './settings.ts';
@@ -72,6 +78,7 @@ import { type Barrier, FAILED, type MovePlan, moveFolder, plainly, planMove } fr
 import { storeDir, storeState } from './store/paths.ts';
 import { LIMITS, tidy } from './tidy-cache.ts';
 import { offerToMove, startUpdates } from './updates.ts';
+import { addToPhotos, keepInApp, linkChosen, lookUp, type Which } from './uploads.ts';
 
 const BACKGROUND = settings.trial || process.env.PETSITS_BACKGROUND;
 /** Tests: the window is never shown and there is no Dock icon, so the Mac stays free to use. */
@@ -101,6 +108,17 @@ protocol.registerSchemesAsPrivileged([
 let win: BrowserWindow | null = null;
 let library: L.Library | null = null;
 let backend: Backend | null = null;
+/** Adds to Photos queued or being sent (uploads-add). */
+let addsRunning = 0;
+/**
+ * Every store this launch opens. Opening one marks each add to Photos still being sent as unknown (unfinishedAdds),
+ * which is only true after a quit. A store is never swapped once in use, and an add needs one, so none can be
+ * running here; this refuses rather than mark a live add unknown, should that ever change.
+ */
+function openStoreBackend(dir: string) {
+  if (addsRunning) throw new Error('Photos is still being added to. Please try again in a moment.');
+  return new StoreBackend(dir, storeOptions);
+}
 let unsaved = false;
 /** Photos marked for removing on the page, which closing the window would forget. */
 let marked = 0;
@@ -135,7 +153,7 @@ const choose = (first: boolean) =>
     store: storeAt(),
     active: settings.storeActive(),
     root: settings.getRoot,
-    open: (dir) => new StoreBackend(dir, storeOptions),
+    open: openStoreBackend,
     folder: folderAt,
     light: (root) => fs.existsSync(path.join(root, MARK)),
     first,
@@ -255,7 +273,7 @@ function openTheStore(b?: Backend): Promise<StoreProblem | null> {
         store: storeAt(),
         active: true,
         root: () => '',
-        open: (dir) => new StoreBackend(dir, storeOptions),
+        open: openStoreBackend,
         folder: () => null,
         light: () => false,
         first: false,
@@ -481,7 +499,7 @@ function moveStart(): Promise<MoveResult> {
     // Handed off. This comes before anything that can fail, so no load from now on can reach the folder.
     toStore();
     try {
-      const p = await openTheStore(new StoreBackend(store, storeOptions));
+      const p = await openTheStore(openStoreBackend(store));
       if (p) return { ok: false, why: p.message, handedOff: true };
       cloud.is = false;
       // useStore has started keeping small pictures for the new backend.
@@ -901,7 +919,8 @@ async function photosState(ask = false): Promise<PhotosState> {
   const may =
     photos && (light || counts.all) ? await (ask ? photos.askToLook() : photos.may()).catch(() => null) : null;
   if (may === 'yes') checkSoon();
-  return { may, light, ...counts };
+  const waiting = (await data().uploads?.waiting()) ?? [];
+  return { may, light, ...counts, waiting: waiting.length, fresh: waiting.filter((w) => w.fresh).length };
 }
 ipcMain.handle('photos-state', () => photosState());
 ipcMain.handle('photos-ask', () => photosState(true));
@@ -929,6 +948,95 @@ ipcMain.handle('photos-add', async (_e, folder: string, some: Suggested[]) => {
   return added;
 });
 ipcMain.handle('photos-stop', () => photosWork.abort());
+
+// ---------- photos added from outside, looked for in Photos (uploads.ts) ----------
+const uploadsBook = () => {
+  const u = data().uploads;
+  if (!u) throw new Error('Only the app’s own data has photos to look for in Photos.');
+  return u;
+};
+const uploadsWith = { trash: (file: string) => shell.trashItem(file), thumb: storeOptions.thumb! };
+const isRef = (r: unknown): r is Ref =>
+  !!r && typeof r === 'object' && Number.isInteger((r as Ref).id) && typeof (r as Ref).token === 'string';
+const refsOf = (v: unknown): Ref[] => (Array.isArray(v) ? v.filter(isRef).map(({ id, token }) => ({ id, token })) : []);
+const isSpot = (s: unknown): s is Spot =>
+  !!s && typeof s === 'object' && typeof (s as Spot).folder === 'string' && typeof (s as Spot).name === 'string';
+const whichOf = (v: unknown): Which =>
+  v === 'waiting' ? v : Array.isArray(v) ? v.filter(isSpot).map(({ folder, name }) => ({ folder, name })) : [];
+const pairOf = (v: unknown): [number, number] | undefined =>
+  Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ? [v[0], v[1]]
+    : undefined;
+function logLook(r: UploadsLook) {
+  if (!('skipped' in r))
+    console.info(
+      `uploads: ${r.looked} looked for, ${r.found} in Photos, ${r.near.length} maybe, ${r.left.length} not found, ${r.unsure.length} unsure`,
+    );
+  else if (r.skipped === 'not allowed') console.info('uploads: not looked for, Photos not allowed');
+  else if (r.skipped === 'failed') console.info(`uploads: not looked for, ${r.why}`);
+}
+ipcMain.handle('uploads-look', async (_e, which: unknown): Promise<UploadsLook> => {
+  const photos = fromPhotos.photos;
+  const b = data();
+  const r: UploadsLook = !photos
+    ? { skipped: 'not allowed' }
+    : ((await stoppable((signal, heard) =>
+        lookUp(b.uploads, b.links, photos, whichOf(which), { ...uploadsWith, signal, heard }),
+      )) ?? { skipped: 'stopped' });
+  logLook(r);
+  if ('found' in r && r.found) fillSmalls();
+  return r;
+});
+ipcMain.handle('uploads-link', async (_e, chosen: unknown) => {
+  const some: UploadChoice[] = Array.isArray(chosen)
+    ? chosen.flatMap((c) => {
+        if (!c || typeof c !== 'object' || typeof c.cloud !== 'string' || !c.cloud) return [];
+        const size = pairOf(c.size);
+        return [{ refs: refsOf(c.refs), cloud: c.cloud, ...(size && { size }) }];
+      })
+    : [];
+  const n = await linkChosen(uploadsBook(), photosApp(), some, uploadsWith);
+  if (n) fillSmalls();
+  return n;
+});
+/** Adds to Photos, one call at a time, on a chain of their own: the store's queue is never held while one is sent. */
+let adding: Promise<unknown> = Promise.resolve();
+ipcMain.handle('uploads-add', async (_e, groups: unknown): Promise<UploadsAdded> => {
+  const book = uploadsBook();
+  const photos = photosApp();
+  const some = Array.isArray(groups)
+    ? groups
+        .filter(isSpot)
+        .map((g) => ({ folder: g.folder, name: g.name, refs: refsOf((g as { refs?: unknown }).refs) }))
+    : [];
+  addsRunning++;
+  const run = adding.then(() => addToPhotos(book, photos, some, uploadsWith)).finally(() => addsRunning--);
+  adding = run.catch(() => {});
+  const r = await run.catch((e) => {
+    // Fixed words only: a message could name a photo or where it is.
+    console.info(`uploads: not added, ${e instanceof PhotosError ? e.why : 'failed'}`);
+    throw e;
+  });
+  console.info(
+    `uploads: ${r.added} added to Photos, ${r.failed} not added, ${r.unknown} not known${r.noCloud ? `, ${r.noCloud} without a cloud id yet` : ''}`,
+  );
+  if (r.added > r.noCloud) fillSmalls();
+  return r;
+});
+ipcMain.handle('uploads-keep', async (_e, refs: unknown) => {
+  const book = uploadsBook();
+  // The question of what to do with those not found needs full access, as looking does.
+  if ((await photosApp().may()) !== 'yes') return 0;
+  const n = await keepInApp(book, refsOf(refs));
+  console.info(`uploads: ${n} kept in this app only`);
+  return n;
+});
+ipcMain.handle('uploads-offer', async () => {
+  const u = data().uploads;
+  if (settings.lookOffered() || !u) return 0;
+  return (await u.waiting()).filter((w) => w.fresh).length;
+});
+ipcMain.handle('uploads-offered', () => settings.setLookOffered());
 ipcMain.handle('light-plan', () => {
   folderOnly();
   return planLight(lib());
