@@ -7,6 +7,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import { takenAt } from '../../src/main/facts.ts';
+import { NEAR, SURE } from '../../src/shared/similar.ts';
 import { flip, rgbaFor } from '../prints.ts';
 import { tempDir } from '../tmp.ts';
 import {
@@ -28,10 +29,10 @@ const HEIC = path.join(FIXTURES, 'phone-on-its-side.heic');
 const AT = Date.parse('2030-02-04T17:31:00Z') / 1000;
 const sha = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const b64 = (rgba: Uint8ClampedArray) => Buffer.from(rgba).toString('base64');
-/** A print, and one that is between SURE and NEAR from it. */
+/** A print, and one that is between SURE and NEAR from it, whatever those are set to. */
 const BITS = Uint8Array.from({ length: 256 }, (_, i) => ((i * 7) % 3 === 0 ? 1 : 0));
 const PRINT = b64(rgbaFor(BITS));
-const NEARBY = b64(rgbaFor(flip(BITS, 20)));
+const NEARBY = b64(rgbaFor(flip(BITS, Math.round((SURE.bits + NEAR.bits) / 2))));
 
 type Item = Record<string, unknown>;
 /** An item at the HEIC's moment, with a small picture to show. Its size fits none of the undated files. */
@@ -307,6 +308,65 @@ test('a near one chosen before Escape is still linked', async (t) => {
   await until('linked', () => one(p, 'phone-on-its-side').cloud === 'c1');
   assert.ok(waitingRow(one(p, 'garden')), 'the one skipped stays waiting');
   assert.equal(await question(r).count(), 0);
+});
+
+test('Finish later goes on to the question, with those that are none of these', async (t) => {
+  const lib = nearLibrary(t);
+  const p = await prepare(t, { store: true });
+  const r = await launch(t, p, { env: lib.env });
+  await addTo(
+    r,
+    files(t, ['phone-on-its-side.heic', HEIC], ['garden.jpg', 'picture-4.jpg'], ['park.jpg', 'picture-2.jpg']),
+  );
+  await which(r);
+  await r.page.getByText('1 of 2.').waitFor();
+  await r.button('None of these').click();
+  await r.page.getByText('2 of 2.').waitFor();
+  await r.button('Finish later').click();
+  // The one not found, and the one that is none of these. The one left for later isn't asked about.
+  await question(r).getByText('The app looked in Photos and didn’t find these 2.').waitFor();
+  assert.equal(await question(r).locator('.ph').count(), 2);
+  for (const n of ['phone-on-its-side', 'garden', 'park']) assert.ok(waitingRow(one(p, n)), n);
+});
+
+test('an answer after the last one changes nothing', async (t) => {
+  const lib = library(t, { items: [item({ print: NEARBY })], prints: { [sha(HEIC)]: PRINT } });
+  const p = await prepare(t, { store: true });
+  const r = await launch(t, p, { env: lib.env });
+  await addTo(r, files(t, ['phone-on-its-side.heic', HEIC]));
+  await which(r);
+  // A second press, as soon as the first has been taken in and while the link is still being made.
+  const late = await r.page.evaluate(async () => {
+    const press = (name: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === name);
+    const like = document.querySelector<HTMLButtonElement>('dialog .like');
+    if (!like) throw new Error('no item to choose');
+    like.click();
+    await new Promise((ok) => setTimeout(ok));
+    const again = press('None of these');
+    again?.click();
+    return !!again;
+  });
+  assert.equal(late, false, 'the page was put away');
+  await until('linked', () => one(p, 'phone-on-its-side').cloud === 'c1');
+  await settled(r);
+  assert.equal(await question(r).count(), 0);
+});
+
+test('Keep with Photos gone keeps nothing, and says so', async (t) => {
+  const lib = library(t);
+  const p = await prepare(t, { store: true });
+  const r = await launch(t, p, { env: lib.env });
+  await addTo(r, files(t, ['park.jpg', 'picture-2.jpg']));
+  const q = question(r);
+  await q.getByText('The app looked in Photos and didn’t find this one.').waitFor();
+  lib.set({ may: 'no' });
+  await q.getByRole('button', { name: 'Keep it in this app only' }).click();
+  await r.page
+    .getByText('Nothing was changed. Photos can’t be reached just now, so the app will ask again later.')
+    .waitFor();
+  await q.waitFor({ state: 'detached' });
+  assert.ok(waitingRow(one(p, 'park')));
 });
 
 test('adding in chunks with one that fails looks up the rest', async (t) => {

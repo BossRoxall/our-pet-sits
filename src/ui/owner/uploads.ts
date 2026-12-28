@@ -15,6 +15,8 @@ const SHOWN = 12;
 const btn = (text: string, run: () => unknown, kind = '') =>
   h('button', { type: 'button', class: `btn ${kind}`, onclick: () => run() }, text);
 const FAILED = 'The app couldn’t look in Photos just now. Connect to Photos can look again.';
+/** Keep needs full access, as looking does, so without it nothing is kept. */
+const NOT_KEPT = 'Nothing was changed. Photos can’t be reached just now, so the app will ask again later.';
 const groupOf = ({ folder, name, refs }: Group): Group => ({ folder, name, refs });
 
 /** Looks for these, or for every one still waiting, in Photos, and asks what it has to. Resolves once it is over. */
@@ -66,7 +68,11 @@ export function lookDialog(which: Spot[] | 'waiting'): Promise<void> {
       const keep = btn(solo ? 'Keep it in this app only' : 'Keep them in this app only', async () => {
         keep.disabled = add.disabled = true;
         try {
-          if (await api.uploadsKeep(groups.flatMap((g) => g.refs))) changed = true;
+          if (!(await api.uploadsKeep(groups.flatMap((g) => g.refs)))) {
+            note(NOT_KEPT);
+            return d.close();
+          }
+          changed = true;
           then();
         } catch (e) {
           problem(e);
@@ -132,6 +138,7 @@ export function lookDialog(which: Spot[] | 'waiting'): Promise<void> {
         keep.disabled = true;
         try {
           if (await api.uploadsKeep(groups.flatMap((g) => g.refs))) changed = true;
+          else note(NOT_KEPT);
         } catch (e) {
           problem(e);
         }
@@ -171,22 +178,30 @@ export function lookDialog(which: Spot[] | 'waiting'): Promise<void> {
       // So that the photos here have their pictures.
       await reload().catch(problem);
       if (!d.box.open) return;
+      let chose = false;
+      /** Done, or Finish later: what she chose is linked, and those not found are asked about. Only once. */
+      const onward = async () => {
+        if (chose) return;
+        chose = true;
+        d.fill(TITLE, h('p', { role: 'status' }, 'One moment...'));
+        await link();
+        next([...left, ...[...none].map(groupOf)], unsure);
+      };
       chooseSame(d, r.near, {
         decide: async (p, cloud) => {
+          if (chose) return;
           chosen.delete(p);
           none.delete(p);
           if (cloud) chosen.set(p, cloud);
           else none.add(p);
         },
         undecide: async (p) => {
+          if (chose) return;
           chosen.delete(p);
           none.delete(p);
         },
-        leave: () => d.close(),
-        done: async () => {
-          await link();
-          next([...left, ...[...none].map(groupOf)], unsure);
-        },
+        leave: onward,
+        done: onward,
       });
     })();
   });
