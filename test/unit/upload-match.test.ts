@@ -52,6 +52,15 @@ test('a resized photo with its time is sure', () => {
   assert.equal(one(up(), item('a'), item('b', { taken: at(T) + 1800, prints: [print(FAR)] })), 'sure a');
 });
 
+test('one whose only time is the plain date tag is looked for by its time and by its size', () => {
+  // Photos may have dated the item by the file instead, so the same size at another time is it too.
+  const later = { taken: at(T) + 86_400 * 30, size: [1600, 1200] as [number, number] };
+  assert.equal(one(up({ plain: true }), item('a', later)), 'sure a');
+  assert.equal(one(up(), item('a', later)), 'none');
+  // And the time still finds a resized copy of one Photos did date by that tag.
+  assert.equal(one(up({ plain: true }), item('a')), 'sure a');
+});
+
 test('a burst is never sure', () => {
   const frames = [item('a', { prints: [print(SURE.bits)] }), item('b', { prints: [print(HALF)] })];
   assert.equal(one(up(), ...frames), 'near two:b,two:a');

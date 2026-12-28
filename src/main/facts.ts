@@ -186,6 +186,7 @@ export async function facts(file: string): Promise<Facts> {
       return out;
     }
     const buf = await headAndTail(file);
+    if (onlyPlainTime(buf)) out.plain = true;
     if (/\.png$/i.test(file)) {
       if (buf.toString('latin1', 12, 16) === 'IHDR') out.size = [buf.readUInt32BE(16), buf.readUInt32BE(20)];
       return out;
@@ -194,7 +195,6 @@ export async function facts(file: string): Promise<Facts> {
     if (size) out.size = [size.w, size.h];
     const at = exifPlace(buf);
     if (at) out.at = at;
-    if (onlyPlainTime(buf)) out.plain = true;
   } catch {
     // It says what it had said until then.
   }

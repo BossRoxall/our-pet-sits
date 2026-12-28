@@ -6,7 +6,7 @@
 // is still the one that was read. Nothing goes into Photos without her asking, and nothing goes in twice: an add is
 // claimed in the store before it is sent, and one whose answer was lost is never sent again. Nothing here may import
 // electron.
-import { farApart, sameMoment } from '../shared/photo-match.ts';
+import { clock, farApart } from '../shared/photo-match.ts';
 import { fingerprint, type Print } from '../shared/similar.ts';
 import type {
   Group,
@@ -18,7 +18,7 @@ import type {
   UploadsAdded,
   UploadsLook,
 } from '../shared/types.ts';
-import { type Candidate, type Incoming, matchUploads, wallOf } from '../shared/upload-match.ts';
+import { bySize, type Candidate, type Incoming, matchUploads, timeOrSize } from '../shared/upload-match.ts';
 import type { LinkBook, Settle, Trash, Twin, UploadBook, Waiting } from './data/backend.ts';
 import { facts } from './facts.ts';
 import { joinLive, mediaItem } from './library.ts';
@@ -39,8 +39,6 @@ const STAMP = /^\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d /;
 
 const bySpot = (a: Spot, b: Spot) =>
   a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
-const sameSize = (a?: [number, number], b?: [number, number]) =>
-  !!a && !!b && Math.max(...a) === Math.max(...b) && Math.min(...a) === Math.min(...b);
 
 /** One picture in a lookup: every waiting photo with its sum, by entry and name, and what was decided for it. */
 interface Pic {
@@ -160,8 +158,7 @@ async function inTurn<T>(list: T[], n: number, fn: (x: T) => Promise<void>) {
 /** Whether a photo item could be this one by kind and time or size, so it is worth printing. */
 function worthPrinting(u: Incoming, i: Item) {
   if (i.kind !== 'photo' || u.kind !== 'photo' || farApart(u.at, i.at)) return false;
-  const wall = wallOf(u);
-  return wall !== null ? sameMoment(wall, i.taken) : sameSize(u.size, i.size) || sameSize(u.size, i.before);
+  return timeOrSize(u, i);
 }
 
 /** Every item any of them could be, with its prints and where it is linked already. */
@@ -179,7 +176,7 @@ async function candidatesOf(
   // The dated ones of each entry over their days, one entry at a time.
   const times = new Map<string, number[]>();
   for (const p of pics) {
-    const t = wallOf(p.incoming!);
+    const t = clock(p.rows[0].name);
     if (t !== null) times.set(p.rows[0].folder, [...(times.get(p.rows[0].folder) || []), t]);
   }
   for (const some of times.values())
@@ -188,7 +185,7 @@ async function candidatesOf(
   const alike = new Map<string, { only: Parameters<Ph['find']>[0]; pics: Pic[] }>();
   for (const p of pics) {
     const u = p.incoming!;
-    if (wallOf(u) !== null) continue;
+    if (!bySize(u)) continue;
     let only: Parameters<Ph['find']>[0] | null = null;
     if (u.kind === 'photo' && u.size) only = { w: Math.max(...u.size), h: Math.min(...u.size) };
     if (u.kind === 'video' && u.duration !== undefined) only = { dmin: u.duration - LENGTH, dmax: u.duration + LENGTH };

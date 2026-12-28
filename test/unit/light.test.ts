@@ -21,7 +21,7 @@ import * as L from '../../src/main/library.ts';
 import { makeLight } from '../../src/main/light.ts';
 import { Photos } from '../../src/main/photos.ts';
 import { setStatus } from '../../src/main/save.ts';
-import { plainTime } from '../exif.ts';
+import { stampExif } from '../exif.ts';
 import { stopAtEnd, tempDir } from '../tmp.ts';
 import { F1, makeFamily } from './family.ts';
 
@@ -139,11 +139,28 @@ test('files say how large they are, videos too', async () => {
 });
 
 test('a photo whose only time is the plain date tag says so', async (t) => {
-  const file = path.join(tempDir(t, 'pets-plain-'), 'web.jpg');
-  fs.copyFileSync(path.join(FIXTURES, 'picture-1.jpg'), file);
-  assert.equal((await facts(file)).plain, undefined);
-  plainTime(file, '2030:02:02 11:00:00');
-  assert.equal((await facts(file)).plain, true);
+  const dir = tempDir(t, 'pets-plain-');
+  const jpg = (name: string, times?: Parameters<typeof stampExif>[1]) => {
+    const file = path.join(dir, name);
+    fs.copyFileSync(path.join(FIXTURES, 'picture-1.jpg'), file);
+    if (times) stampExif(file, times);
+    return file;
+  };
+  const T = '2030:02:02 11:00:00';
+  assert.equal((await facts(jpg('none.jpg'))).plain, undefined);
+  assert.equal((await facts(jpg('plain.jpg', { plain: T }))).plain, true);
+  assert.equal((await facts(jpg('both.jpg', { plain: T, taken: T }))).plain, undefined);
+  assert.equal((await facts(jpg('taken.jpg', { taken: T }))).plain, undefined);
+  const png = path.join(dir, 'shot.png');
+  const ihdr = Buffer.alloc(25);
+  ihdr.write('\x89PNG\r\n\x1a\n', 0, 'latin1');
+  ihdr.writeUInt32BE(13, 8);
+  ihdr.write('IHDR', 12, 'latin1');
+  ihdr.writeUInt32BE(40, 16);
+  ihdr.writeUInt32BE(30, 20);
+  fs.writeFileSync(png, ihdr);
+  stampExif(png, { plain: T });
+  assert.deepEqual(await facts(png), { size: [40, 30], plain: true });
   assert.equal((await facts(path.join(FIXTURES, 'clip.mp4'))).plain, undefined);
 });
 

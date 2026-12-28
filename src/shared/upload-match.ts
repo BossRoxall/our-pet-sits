@@ -24,8 +24,6 @@ export interface Incoming {
   /** The time in its name came from the plain date tag, which Photos doesn't date an item by. */
   plain?: true;
 }
-/** The time to find it by in Photos, or null to find it by its size or length instead. */
-export const wallOf = (u: Pick<Incoming, 'name' | 'plain'>) => (u.plain ? null : clock(u.name));
 /** An item in the Photos library that it could be. */
 export interface Candidate {
   id: string;
@@ -53,11 +51,18 @@ const MOST = 6;
 const sameSize = (a?: [number, number], b?: [number, number]) =>
   !!a && !!b && Math.max(...a) === Math.max(...b) && Math.min(...a) === Math.min(...b);
 
+/** Whether to look for it by its size or length too: it has no time, or only one Photos may not have dated it by. */
+export const bySize = (u: Pick<Incoming, 'name' | 'plain'>) => !!u.plain || clock(u.name) === null;
+/** Whether an item could be it by its time, or by its size where the time isn't enough. */
+export function timeOrSize(u: Incoming, c: Pick<Candidate, 'taken' | 'size' | 'before'>) {
+  const wall = clock(u.name);
+  if (wall !== null && sameMoment(wall, c.taken)) return true;
+  return bySize(u) && (sameSize(u.size, c.size) || sameSize(u.size, c.before));
+}
+
 /** Whether it can be this item at all, from everything but the picture. */
-function fits(u: Incoming, wall: number | null, c: Candidate) {
-  if (c.kind !== u.kind || farApart(u.at, c.at)) return false;
-  if (wall !== null ? !sameMoment(wall, c.taken) : !sameSize(u.size, c.size) && !sameSize(u.size, c.before))
-    return false;
+function fits(u: Incoming, c: Candidate) {
+  if (c.kind !== u.kind || farApart(u.at, c.at) || !timeOrSize(u, c)) return false;
   return (
     u.kind !== 'video' ||
     (u.duration !== undefined && c.duration !== undefined && Math.abs(u.duration - c.duration) <= LENGTH)
@@ -78,11 +83,10 @@ function nearest(p: Print, c: Candidate) {
 type Answer = { sure: Candidate } | { near: { c: Candidate; why: Why }[] } | { unsure: true } | { none: true };
 
 function decide(u: Incoming, pool: Candidate[]): Answer {
-  const wall = wallOf(u);
   if (u.kind === 'photo' && !u.print) return { unsure: true };
-  if (wall === null && !u.size) return { unsure: true };
+  if (clock(u.name) === null && !u.size) return { unsure: true };
   if (u.kind === 'video' && u.duration === undefined) return { unsure: true };
-  const fit = pool.filter((c) => fits(u, wall, c));
+  const fit = pool.filter((c) => fits(u, c));
   if (fit.some((c) => c.unread || !c.cloud)) return { unsure: true };
 
   // A video has no picture to compare, so everything that fits is offered, and it is never sure.
