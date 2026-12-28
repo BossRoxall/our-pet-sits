@@ -218,7 +218,7 @@ function checkCopiesPlace(store: string, copies: string) {
 }
 
 /** Makes a folder, flushing each new one in the folder that names it. */
-async function makeDir(dir: string) {
+export async function makeDir(dir: string) {
   const first = await fsp.mkdir(dir, { recursive: true });
   if (!first) return;
   for (let at = path.resolve(dir); ; at = path.dirname(at)) {
