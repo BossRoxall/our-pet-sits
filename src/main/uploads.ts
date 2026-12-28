@@ -6,7 +6,7 @@
 // is still the one that was read. Nothing goes into Photos without her asking, and nothing goes in twice: an add is
 // claimed in the store before it is sent, and one whose answer was lost is never sent again. Nothing here may import
 // electron.
-import { clock, farApart, sameMoment } from '../shared/photo-match.ts';
+import { farApart, sameMoment } from '../shared/photo-match.ts';
 import { fingerprint, type Print } from '../shared/similar.ts';
 import type {
   Group,
@@ -18,7 +18,7 @@ import type {
   UploadsAdded,
   UploadsLook,
 } from '../shared/types.ts';
-import { type Candidate, type Incoming, matchUploads } from '../shared/upload-match.ts';
+import { type Candidate, type Incoming, matchUploads, wallOf } from '../shared/upload-match.ts';
 import type { LinkBook, Settle, Trash, Twin, UploadBook, Waiting } from './data/backend.ts';
 import { facts } from './facts.ts';
 import { joinLive, mediaItem } from './library.ts';
@@ -143,6 +143,7 @@ async function readFiles(photos: Ph, pics: Pic[], signal?: AbortSignal) {
       ...(f.at && { at: f.at }),
       ...(print.rgba && { print: fingerprint(print.rgba) }),
       ...(print.duration !== undefined && { duration: print.duration }),
+      ...(f.plain && { plain: true }),
     };
   }
 }
@@ -159,7 +160,7 @@ async function inTurn<T>(list: T[], n: number, fn: (x: T) => Promise<void>) {
 /** Whether a photo item could be this one by kind and time or size, so it is worth printing. */
 function worthPrinting(u: Incoming, i: Item) {
   if (i.kind !== 'photo' || u.kind !== 'photo' || farApart(u.at, i.at)) return false;
-  const wall = clock(u.name);
+  const wall = wallOf(u);
   return wall !== null ? sameMoment(wall, i.taken) : sameSize(u.size, i.size) || sameSize(u.size, i.before);
 }
 
@@ -178,7 +179,7 @@ async function candidatesOf(
   // The dated ones of each entry over their days, one entry at a time.
   const times = new Map<string, number[]>();
   for (const p of pics) {
-    const t = clock(p.rows[0].name);
+    const t = wallOf(p.incoming!);
     if (t !== null) times.set(p.rows[0].folder, [...(times.get(p.rows[0].folder) || []), t]);
   }
   for (const some of times.values())
@@ -187,7 +188,7 @@ async function candidatesOf(
   const alike = new Map<string, { only: Parameters<Ph['find']>[0]; pics: Pic[] }>();
   for (const p of pics) {
     const u = p.incoming!;
-    if (clock(u.name) !== null) continue;
+    if (wallOf(u) !== null) continue;
     let only: Parameters<Ph['find']>[0] | null = null;
     if (u.kind === 'photo' && u.size) only = { w: Math.max(...u.size), h: Math.min(...u.size) };
     if (u.kind === 'video' && u.duration !== undefined) only = { dmin: u.duration - LENGTH, dmax: u.duration + LENGTH };

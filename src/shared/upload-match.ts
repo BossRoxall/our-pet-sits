@@ -21,7 +21,11 @@ export interface Incoming {
   print?: Print;
   /** Seconds, for a video. */
   duration?: number;
+  /** The time in its name came from the plain date tag, which Photos doesn't date an item by. */
+  plain?: true;
 }
+/** The time to find it by in Photos, or null to find it by its size or length instead. */
+export const wallOf = (u: Pick<Incoming, 'name' | 'plain'>) => (u.plain ? null : clock(u.name));
 /** An item in the Photos library that it could be. */
 export interface Candidate {
   id: string;
@@ -74,7 +78,7 @@ function nearest(p: Print, c: Candidate) {
 type Answer = { sure: Candidate } | { near: { c: Candidate; why: Why }[] } | { unsure: true } | { none: true };
 
 function decide(u: Incoming, pool: Candidate[]): Answer {
-  const wall = clock(u.name);
+  const wall = wallOf(u);
   if (u.kind === 'photo' && !u.print) return { unsure: true };
   if (wall === null && !u.size) return { unsure: true };
   if (u.kind === 'video' && u.duration === undefined) return { unsure: true };

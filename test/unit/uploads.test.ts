@@ -24,6 +24,7 @@ import {
 import { clock } from '../../src/shared/photo-match.ts';
 import { NEAR, SURE } from '../../src/shared/similar.ts';
 import type { Group, Ref, UploadsFound, UploadsLook } from '../../src/shared/types.ts';
+import { plainTime } from '../exif.ts';
 import { flip, rgbaFor } from '../prints.ts';
 import { stopAtEnd, tempDir } from '../tmp.ts';
 import { F1, F2, makeFamily } from './family.ts';
@@ -733,6 +734,27 @@ test('an add whose answer was lost is never sent again', async (t) => {
     assert.deepEqual(r.unsure, [group]);
     assert.equal(w.asked().filter((q) => q.do === 'add').length, 1);
   }
+});
+
+test('another copy of a picture dated only by the plain date tag is found after it was added', async (t) => {
+  // Photos dates the item it makes by the file, not by that tag, so the time in the name finds nothing.
+  const w = await world(t);
+  const [a, b] = [w.file(`${W} web-a.jpg`), w.file(`${W} web-b.jpg`)];
+  for (const f of [a, b]) plainTime(f, '2030:02:02 11:00:00');
+  w.set({ prints: { [sha(a)]: PRINT, [sha(b)]: PRINT } });
+  const [na] = await w.add(F1, a);
+  const ga = { folder: F1, name: na, refs: [w.ref(na)] };
+  assert.deepEqual(found(await w.look([{ folder: F1, name: na }])).left, [ga]);
+  assert.equal((await w.addAll([ga])).added, 1);
+  const [nb] = await w.add(F2, b);
+  const r = found(await w.look([{ folder: F2, name: nb }]));
+  assert.deepEqual(r.left, []);
+  assert.deepEqual(r.unsure, []);
+  assert.deepEqual(
+    r.near.map((n) => n.like.map((l) => l.id)),
+    [['added-1']],
+  );
+  assert.equal(w.asked().filter((q) => q.do === 'add').length, 1);
 });
 
 test('an add with only a local id is linked by the next lookup', async (t) => {
