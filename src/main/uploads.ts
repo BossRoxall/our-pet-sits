@@ -390,7 +390,8 @@ export async function linkChosen(
     for (const r of await book.named(c.refs)) {
       const small = r.hasSmall ? undefined : await o.thumb(r.file).catch(() => null);
       if (small === null) continue;
-      links.push({ ref: r.ref, cloud: c.cloud, why: 'chosen', size: c.size, small });
+      const f = await facts(r.file);
+      links.push({ ref: r.ref, cloud: c.cloud, why: 'chosen', size: c.size ?? f.size, at: f.at, small });
     }
   }
   return links.length ? (await book.settle({ links, keep: [] }, o.trash)).length : 0;
@@ -440,7 +441,9 @@ export async function addToPhotos(
     const links: Settle['links'] = [];
     for (const r of claimed) {
       const small = r.hasSmall ? undefined : await o.thumb(r.file).catch(() => null);
-      if (small !== null) links.push({ ref: r.ref, cloud: made.cloudId, why: 'added', local: made.local, small });
+      if (small === null) continue;
+      const f = await facts(r.file);
+      links.push({ ref: r.ref, cloud: made.cloudId, why: 'added', local: made.local, size: f.size, at: f.at, small });
     }
     if (links.length) await book.settle({ links, keep: [] }, o.trash).catch(() => {});
   }

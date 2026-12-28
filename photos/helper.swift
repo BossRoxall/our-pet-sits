@@ -5,7 +5,7 @@
 //
 // It reads one JSON object from each line of its input and answers with one on its output. Pictures
 // go into a file that the app named, never through the pipe; only prints, which are tiny, come back in it.
-// `add` is the one request that changes Photos, and all it can do is add one item from one file. Nothing here
+// `add` is the one request that changes Photos, and all it can do is add one item from one file. Nothing else here
 // changes or removes anything in Photos, and test/unit/photos-helper.test.ts keeps it that way.
 //
 // When its input ends, so does it: it never outlives the app.

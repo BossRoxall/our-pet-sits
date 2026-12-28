@@ -293,17 +293,33 @@ function everywhere(code: string, word: string) {
   return at;
 }
 
-test('the real helper adds and does nothing else to a library', () => {
-  const swift = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'photos', 'helper.swift'), 'utf8');
+/** The one closure of `addOne` that changes Photos, as it must read, with the whitespace made plain. */
+const ADD_CHANGE =
+  'let made = PHAssetCreationRequest.forAsset() let o = PHAssetResourceCreationOptions() o.originalFilename = name ' +
+  'o.shouldMoveFile = false made.addResource(with: kind == "video" ? .video : .photo, ' +
+  'fileURL: URL(fileURLWithPath: path), options: o) local = made.placeholderForCreatedAsset?.localIdentifier';
+
+/** Fails unless this source can add one item from one file, and change or delete nothing. */
+function checkHelper(swift: string) {
   const code = swift.replace(/\/\/.*$/gm, '');
   const defined = everywhere(code, 'func addOne');
   assert.equal(defined.length, 1);
   const body = blockOf(code, defined[0]);
-  for (const word of ['performChanges', 'PHAssetCreationRequest.forAsset()', 'addResource(']) {
-    const at = everywhere(code, word);
-    assert.equal(at.length, 1, word);
-    assert.ok(at[0] > body.open && at[0] < body.close, word);
-  }
+  // Exactly one change, and its closure is exactly this: nothing can be added to it without this test failing.
+  const changes = everywhere(code, 'performChanges');
+  assert.equal(changes.length, 1, 'performChanges');
+  assert.ok(changes[0] > body.open && changes[0] < body.close, 'performChanges is in addOne');
+  const change = blockOf(code, changes[0]);
+  assert.equal(
+    code
+      .slice(change.open + 1, change.close)
+      .replace(/\s+/g, ' ')
+      .trim(),
+    ADD_CHANGE,
+  );
+  assert.equal(everywhere(code, 'PHAssetCreationRequest').length, 1, 'PHAssetCreationRequest');
+  assert.equal(everywhere(code, 'PHAssetCreationRequest.forAsset()').length, 1, 'forAsset()');
+  assert.equal(everywhere(code, 'addResource(').length, 1, 'addResource(');
   const calls = everywhere(code, 'addOne(').filter((i) => !code.slice(0, i).endsWith('func '));
   assert.equal(calls.length, 1);
   const [add] = everywhere(code, 'case "add"');
@@ -312,13 +328,40 @@ test('the real helper adds and does nothing else to a library', () => {
   assert.ok(calls[0] > add && calls[0] < end, 'addOne is called from the add request only');
   for (const word of [
     'ChangeRequest',
+    'PHAssetChangeRequest',
+    'PHAssetCollectionChangeRequest',
     'PHContentEditing',
     'canHandleAdjustmentData',
     'creationRequestForAsset',
+    'PHAssetCreationRequest(',
+    'revertAssetContentToOriginal',
+    'isHidden',
+    'isFavorite',
+    '.location =',
+    'creationDate =',
     'deleteAssets',
     'addOnly',
     'Process(',
     'URLSession',
   ])
     assert.ok(!code.includes(word), word);
+}
+
+const helperSource = () =>
+  fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'photos', 'helper.swift'), 'utf8');
+
+test('the real helper adds and does nothing else to a library', () => {
+  checkHelper(helperSource());
+});
+
+test('the check on the helper refuses a change to an existing item', () => {
+  const swift = helperSource();
+  const line = '    local = made.placeholderForCreatedAsset?.localIdentifier';
+  assert.ok(swift.includes(line));
+  for (const more of [
+    'PHAssetCreationRequest(for: asset("x")!).isHidden = true',
+    'made.addResource(with: .photo, fileURL: URL(fileURLWithPath: path), options: o)',
+    'PHAssetChangeRequest.deleteAssets([])',
+  ])
+    assert.throws(() => checkHelper(swift.replace(line, `${line}\n    ${more}`)), more);
 });

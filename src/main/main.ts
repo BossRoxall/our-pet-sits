@@ -68,6 +68,7 @@ import * as L from './library.ts';
 import { isLight, MARK, makeLight, planLight } from './light.ts';
 import { PHOTOS } from './links.ts';
 import { previewFile, startOnline } from './online.ts';
+import { PhotosError } from './photos.ts';
 import { findPlaces } from './places.ts';
 import { writeSafely } from './safely.ts';
 import * as settings from './settings.ts';
@@ -1011,7 +1012,11 @@ ipcMain.handle('uploads-add', async (_e, groups: unknown): Promise<UploadsAdded>
   addsRunning++;
   const run = adding.then(() => addToPhotos(book, photos, some, uploadsWith)).finally(() => addsRunning--);
   adding = run.catch(() => {});
-  const r = await run;
+  const r = await run.catch((e) => {
+    // Fixed words only: a message could name a photo or where it is.
+    console.info(`uploads: not added, ${e instanceof PhotosError ? e.why : 'failed'}`);
+    throw e;
+  });
   console.info(
     `uploads: ${r.added} added to Photos, ${r.failed} not added, ${r.unknown} not known${r.noCloud ? `, ${r.noCloud} without a cloud id yet` : ''}`,
   );

@@ -50,6 +50,10 @@ interface Row {
   sum: string | null;
   token: string | null;
   app_only: number;
+  width: number | null;
+  height: number | null;
+  lat: number | null;
+  lng: number | null;
 }
 interface Lib {
   may?: string;
@@ -850,4 +854,28 @@ test('linkChosen links a whole group', async (t) => {
   const like = near.like[0];
   assert.equal(await linkChosen(w.book, w.photos, [{ refs: near.refs, cloud: like.cloud, size: like.size }], w), 2);
   assert.deepEqual([linkedTo(w.row(a)), linkedTo(w.row(b))], ['c1', 'c1']);
+});
+
+// ---------- what a link remembers ----------
+
+test('an added link carries the size and place of its file', async (t) => {
+  const w = await world(t);
+  const file = w.file(`${W} IMG_0104.HEIC`, 'phone-on-its-side.heic');
+  const [name] = await w.add(F1, file);
+  const r = found(await w.look([{ folder: F1, name }]));
+  assert.deepEqual(await w.addAll(r.left), { added: 1, failed: 0, unknown: 0, noCloud: 0 });
+  const row = w.row(name)!;
+  assert.deepEqual([row.width, row.height, row.lat, row.lng], [480, 640, 51.57, -0.78]);
+});
+
+test('a chosen link carries the size and place of its file', async (t) => {
+  const w = await world(t);
+  const file = w.file(`${W} IMG_0105.HEIC`, 'phone-on-its-side.heic');
+  w.set({ prints: { [sha(file)]: PRINT } });
+  w.inPhotos(null, { id: 'p1', cloud: 'c1', taken: AT, print: NEARBY });
+  const [name] = await w.add(F1, file);
+  const [near] = found(await w.look([{ folder: F1, name }])).near;
+  assert.equal(await linkChosen(w.book, w.photos, [{ refs: near.refs, cloud: near.like[0].cloud }], w), 1);
+  const row = w.row(name)!;
+  assert.deepEqual([row.width, row.height, row.lat, row.lng], [480, 640, 51.57, -0.78]);
 });
