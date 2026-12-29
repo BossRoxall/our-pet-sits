@@ -170,8 +170,8 @@ function safetyCopies() {
       cloud,
     ),
     setting(
-      'Restore from a safety copy',
-      h('button', { class: 'btn', onclick: restoreDialog }, 'Restore from a safety copy'),
+      'Restore to a previous version',
+      h('button', { class: 'btn', onclick: restoreDialog }, 'Restore to a previous version'),
       'Puts your sits back to how they were on the day of a copy. What you have now is kept in a copy of its own first.',
     ),
   );

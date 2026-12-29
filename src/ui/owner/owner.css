@@ -1027,3 +1027,12 @@ dialog.photos-dialog:has(.which, .pairs) {
 .copy > span {
   display: grid;
 }
+/* Which kind of copy, in words beside its time. */
+.copy-kind {
+  padding: 0 0.4rem;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  font-size: 0.8em;
+  font-weight: 700;
+  background: var(--wash);
+}

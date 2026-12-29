@@ -6,7 +6,7 @@ import { buttons, dialog } from '../core/overlay.ts';
 import { count, longDayAt, plural } from '../core/words.ts';
 import { api } from './owner.ts';
 
-const TITLE = 'Restore from a safety copy';
+const TITLE = 'Restore to a previous version';
 const COULD_NOT = 'The app couldn’t restore that safety copy, so nothing has changed.';
 const STEPS = {
   fetching: 'Fetching the copy from iCloud Drive...',
@@ -80,10 +80,16 @@ export function restoreDialog() {
         h(
           'span',
           {},
-          h('span', {}, longDayAt(c.made)),
+          h(
+            'span',
+            {},
+            longDayAt(c.made),
+            ' ',
+            h('span', { class: 'copy-kind' }, c.why === 'daily' ? 'Daily' : 'Before a restore'),
+          ),
+          c.why === 'before restore' && h('span', { class: 'hint' }, 'What you had just before a restore'),
           h('span', { class: 'hint' }, `${plural(c.sits, 'sit')}, ${plural(c.photos, 'photo')}`),
           h('span', { class: 'hint' }, c.where === 'here' ? 'On this Mac' : 'In iCloud Drive'),
-          c.why === 'before restore' && h('span', { class: 'hint' }, 'Made before a restore'),
         ),
       );
     });

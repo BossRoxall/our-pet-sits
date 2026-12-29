@@ -61,7 +61,7 @@ const OK = (made: string) =>
   `Your sits are back to how they were on ${longDayAt(made)}. What you had before is in a safety copy made just now.`;
 /** What the notice after a restart says. The window asks the app for it itself, once, after it loads. */
 async function said(r: Running) {
-  const d = r.page.locator('dialog:not(.settings)', { hasText: 'Restore from a safety copy' });
+  const d = r.page.locator('dialog:not(.settings)', { hasText: 'Restore to a previous version' });
   await d.waitFor();
   return d.locator('p').first().textContent();
 }
@@ -429,8 +429,8 @@ async function advanced(r: Running) {
 /** The restore dialog, opened from Advanced. */
 async function restoring(r: Running) {
   const open = await advanced(r);
-  await open.getByRole('button', { name: 'Restore from a safety copy', exact: true }).click();
-  return r.page.locator('dialog:not(.settings)', { hasText: 'Restore from a safety copy' });
+  await open.getByRole('button', { name: 'Restore to a previous version', exact: true }).click();
+  return r.page.locator('dialog:not(.settings)', { hasText: 'Restore to a previous version' });
 }
 
 test('Settings shows the last copy and the iCloud Drive setting', unpackaged, async (t) => {
@@ -458,6 +458,7 @@ test('restoring from Settings', unpackaged, async (t) => {
   const d = await restoring(r);
   const restore = d.getByRole('button', { name: 'Restore', exact: true });
   assert.equal(await restore.isDisabled(), true, 'nothing is chosen yet');
+  await d.getByText('Daily', { exact: true }).waitFor();
   await d.getByRole('radio').first().check();
   await d.getByText('Everything goes back to how it was on', { exact: false }).waitFor();
   const gone = new Promise<void>((ok) => r.app.once('close', () => ok()));
@@ -471,7 +472,8 @@ test('restoring from Settings', unpackaged, async (t) => {
   await notice.getByRole('button', { name: 'OK', exact: true }).click();
   await notice.waitFor({ state: 'detached' });
   const again = await restoring(back);
-  await again.getByText('Made before a restore').waitFor();
+  await again.getByText('What you had just before a restore').waitFor();
+  await again.getByText('Before a restore', { exact: true }).waitFor();
 });
 
 test('a refused restore says why and changes nothing', unpackaged, async (t) => {

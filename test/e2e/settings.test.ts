@@ -472,5 +472,5 @@ test('a folder’s Advanced has no safety copies', async (t) => {
   await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
   await page.getByRole('button', { name: 'Make a light folder', exact: true }).waitFor();
   assert.equal(await page.getByText('Safety copies', { exact: true }).count(), 0);
-  assert.equal(await page.getByRole('button', { name: 'Restore from a safety copy', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Restore to a previous version', exact: true }).count(), 0);
 });

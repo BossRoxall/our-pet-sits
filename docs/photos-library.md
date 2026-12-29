@@ -169,7 +169,7 @@ A copy is a folder named by its local time, such as `2026-12-28 09.05.12`. It ho
 
 Each store has a random `store_id`, and an iCloud copy's folder name ends with its first 8 characters. Pruning in iCloud counts only this store's copies. A pool file is let go only when no note names it and it is more than a week old, so a copy from another Mac whose note hasn't arrived yet keeps its files.
 
-"Restore from a safety copy" in Settings lists the copies, newest first. A restore runs across a restart, so nothing else is running when the store is swapped:
+"Restore to a previous version" in Settings lists the copies, newest first, each marked "Daily" or "Before a restore". A restore runs across a restart, so nothing else is running when the store is swapped:
 
 1. Before the restart, the app builds the copy beside the store in `<store>.restoring-<id>`, checks it, and reads every file's sum. For an iCloud copy it fetches each file first. A copy made by a newer version of the app is refused before anything is made. So is one that fails its check, can't be fetched, or doesn't fit. In each case nothing has changed.
 2. It notes the restore in `settings.json` and restarts.
