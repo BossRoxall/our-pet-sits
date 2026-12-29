@@ -89,6 +89,10 @@ export interface Prepared {
   store: string;
   /** Where the app's "deleted" files go, kept across launches. */
   trash: string;
+  /** The app's safety copies, in a folder of the test's own. */
+  copies: string;
+  /** Stands in for iCloud Drive. A test that wants none sets it to a path that isn't there. */
+  icloud: string;
   /** Each launch on a light folder answers the move page with Not now, so the app opens the folder as before. */
   notNow?: boolean;
 }
@@ -105,7 +109,14 @@ export async function prepare(
   assert.ok(family.root.startsWith(os.tmpdir()), 'tests must run in a temporary folder');
   await o.family?.(family);
   const userData = tempDir(t, 'pets-app-');
-  const p = { family, userData, store: path.join(userData, 'store'), trash: path.join(family.root, 'Trash') };
+  const p = {
+    family,
+    userData,
+    store: path.join(userData, 'store'),
+    trash: path.join(family.root, 'Trash'),
+    copies: tempDir(t, 'pets-copies-'),
+    icloud: tempDir(t, 'pets-icloud-'),
+  };
   if (o.store) await makeStore(p);
   // The computer's own Trash is left alone: "deleted" files land in a folder here.
   fs.mkdirSync(p.trash, { recursive: true });
@@ -176,6 +187,31 @@ export interface Running extends Prepared {
 export async function start(t: TestContext, env: Record<string, string> = {}, flags: string[] = []): Promise<Running> {
   return launch(t, await prepare(t), { env, flags });
 }
+/** What the app is launched with: the test's own folders, and `env`. */
+function envFor(p: Prepared, env: Record<string, string> = {}): Record<string, string> {
+  return {
+    ...(process.env as Record<string, string>),
+    PETSITS_DIR: p.family.root,
+    PETSITS_HIDDEN: '1',
+    ...env,
+    // Last, so neither a store, copies or an iCloud Drive exported where the tests run, nor a test's own env, can
+    // point the app at real ones.
+    PETSITS_STORE: p.store,
+    PETSITS_COPIES: p.copies,
+    PETSITS_ICLOUD: p.icloud,
+  };
+}
+/**
+ * Runs the app on `p`, without Playwright, until it quits by itself before it has a window, and gives what it
+ * printed. For a launch that a test stops part way.
+ */
+export function runToEnd(p: Prepared, env: Record<string, string> = {}): string {
+  return execFileSync(program, [...(packaged ? [] : [project]), `--user-data-dir=${p.userData}`], {
+    env: envFor(p, env),
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+}
 /** Launches the app on `p` and waits for `expect`, the globe unless a test expects another page. */
 export async function launch(
   t: TestContext,
@@ -197,16 +233,11 @@ export async function launch(
   const app = await _electron.launch({
     executablePath: program,
     args: [...(packaged ? [] : [project]), `--user-data-dir=${p.userData}`, ...(o.flags ?? [])],
-    env: {
-      ...(process.env as Record<string, string>),
-      PETSITS_DIR: p.family.root,
-      PETSITS_HIDDEN: '1',
+    env: envFor(p, {
       ...(o.hold && { PETSITS_MOVE_HOLD: `${o.hold.step}${o.hold.at ? `:${o.hold.at}` : ''}` }),
       ...(o.hold?.ms && { PETSITS_MOVE_HOLD_MS: String(o.hold.ms) }),
       ...o.env,
-      // Last, so neither a store exported where the tests run nor a test's own env can point the app at a real one.
-      PETSITS_STORE: p.store,
-    },
+    }),
   });
   // Everything the app prints from the moment it starts, for `held` and `said`.
   let out = '';

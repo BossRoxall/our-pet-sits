@@ -359,6 +359,27 @@ export interface ShareData {
   pets?: PetRecord[];
 }
 
+/** The safety copies: when the newest daily one was made, when the newest in iCloud Drive was, and how many stay. */
+export interface CopiesState {
+  /** ISO, the newest daily copy. */
+  last: string | null;
+  cloudLast: string | null;
+  keep: number;
+  cloud: 'on' | 'off' | 'no-drive';
+}
+export interface CopyListed {
+  name: string;
+  where: 'here' | 'icloud';
+  /** ISO. */
+  made: string;
+  why: 'daily' | 'before restore';
+  sits: number;
+  photos: number;
+}
+/** ok: the app restarts now. */
+export type RestoreResult = { ok: true } | { ok: false; why: string };
+export type Restored = { ok: true; made: string } | { ok: false; why: string; made: string };
+
 /** What the window may ask the app to do. Shared copies have none of this. */
 export interface Api {
   platform: string;
@@ -507,4 +528,13 @@ export interface Api {
   onUpdateAsked(fn: () => void): void;
   /** Something that finished later didn't work. */
   onProblem(fn: (text: string) => void): void;
+  copiesState(): Promise<CopiesState>;
+  /** Also keeps the safety copies in iCloud Drive, or stops. Throws when there is no iCloud Drive to turn on. */
+  setCloudCopies(on: boolean): Promise<CopiesState>;
+  /** Every copy here and in iCloud Drive, newest first, and how many in iCloud Drive couldn't be read. */
+  listCopies(): Promise<{ copies: CopyListed[]; unread: number }>;
+  restoreCopy(name: string, where: 'here' | 'icloud'): Promise<RestoreResult>;
+  /** What the last restart's restore did, asked once after load; then null. */
+  restored(): Promise<Restored | null>;
+  onRestoreProgress(fn: (p: { step: 'fetching' | 'copying' | 'checking'; done: number; of: number }) => void): void;
 }

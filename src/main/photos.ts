@@ -1,5 +1,6 @@
 // Talks to the helper that can see the Photos library (photos/helper.swift). One line of JSON each way.
 import { type ChildProcess, spawn } from 'node:child_process';
+import fsp from 'node:fs/promises';
 import readline from 'node:readline';
 import type { Asset } from '../shared/photo-match.ts';
 import type { PhotoTrouble } from '../shared/types.ts';
@@ -235,6 +236,11 @@ export class Photos {
   /** Whether a file's contents are on this Mac. If not, they are sent for. */
   async fetched(path: string) {
     return (await this.ask({ do: 'fetched', path }, { within: 10_000 })).here !== false;
+  }
+  /** As `fetched`, but only a clear yes for a file that is there counts: for reading a safety copy from iCloud Drive. */
+  async fetchedSurely(path: string) {
+    if ((await this.ask({ do: 'fetched', path }, { within: 10_000 })).here !== true) return false;
+    return !!(await fsp.stat(path).catch(() => null))?.isFile();
   }
   stop() {
     this.helper?.stdin?.end();

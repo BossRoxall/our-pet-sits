@@ -1,6 +1,6 @@
 // Stands in for photos/helper.swift, with a library made of invented pictures. The folder it is given has
 // library.json: { may, afterAsking, offline, unsure, prints, sizes, durations, addFails, addLost, addNoCloud, addTaken,
-// items: [{ id, cloud, name, kind, taken, size, at, duration, file, away, print, hidden, unreadable }] }.
+// addDelay, items: [{ id, cloud, name, kind, taken, size, at, duration, file, away, print, hidden, unreadable }] }.
 // A cloud id with no item is missing, unless it is in `unsure`: those Photos gives no clear answer for.
 // `prints`, `sizes` and `durations` are keyed by the SHA-256 of a file's bytes, and a print is base64.
 // It writes down everything it is asked in asked.txt, and it reads library.json again each time.
@@ -88,6 +88,8 @@ readline
       return say({ n, done: true, ids });
     }
     if (q.do === 'add') {
+      // An add that takes this many ms.
+      if (lib.addDelay) await new Promise((r) => setTimeout(r, lib.addDelay));
       if (lib.addFails) return say({ n, error: 'failed', sure: true });
       const k = lib.items.filter((i) => i.id.startsWith('added-')).length + 1;
       const copy = `added-${k}${path.extname(q.path)}`;

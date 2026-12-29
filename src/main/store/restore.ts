@@ -279,7 +279,14 @@ async function carryAdds(store: string, staging: string) {
 export async function applyRestore(
   store: string,
   p: Pending,
-  o: { copies: string; app: string; save: Save; trash: Trash },
+  o: {
+    copies: string;
+    app: string;
+    save: Save;
+    trash: Trash;
+    /** Tests only: just after the swap's first rename, to stop there. */
+    afterFirstRename?: () => Promise<void>;
+  },
 ): Promise<Outcome> {
   if (p.store !== realOf(store)) return { did: 'none' };
   let at = p;
@@ -317,6 +324,7 @@ export async function applyRestore(
       // Already swapped.
     } else if (there(at.store) && there(at.staging)) {
       await fsp.rename(at.store, at.aside);
+      await o.afterFirstRename?.();
       await fsp.rename(at.staging, at.store);
     } else if (there(at.aside) && there(at.staging)) await fsp.rename(at.staging, at.store);
     else if (!there(at.store) && there(at.aside))

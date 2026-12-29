@@ -1,0 +1,351 @@
+// Safety copies as the app makes them, puts them in iCloud Drive and restores them across a restart. Every launch
+// makes its copy at once and quits instead of relaunching, so a test launches again itself.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { type TestContext, test } from 'node:test';
+import { CLOUD_FOLDER, cloudName, leftOut } from '../../src/main/store/cloud-copies.ts';
+import { listCopies } from '../../src/main/store/copies.ts';
+import { openReadOnly } from '../../src/main/store/db.ts';
+import { NEWER, NOT_OPENED } from '../../src/main/store/restore.ts';
+import type { CopyListed, LoadResult, OwnedEntry } from '../../src/shared/types.ts';
+import { tempDir } from '../tmp.ts';
+import { editCopy } from '../unit/copy-fixture.ts';
+import { F1, FIXTURES, launch, type Prepared, prepare, type Running, runToEnd } from './app.ts';
+
+const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
+const ENV = { PETSITS_COPY_SOON_MS: '0', PETSITS_RESTART: 'exit' };
+const HOUR = 3600_000;
+const WAIT = 20_000;
+const CHANGED = 'Pip ate the post.';
+
+const settingsOf = (p: Prepared) => JSON.parse(fs.readFileSync(path.join(p.userData, 'settings.json'), 'utf8'));
+/** The app's log line, or a failure once it has been too long. */
+const heard = (r: Running, line: RegExp) =>
+  Promise.race([
+    r.said(line),
+    new Promise<never>((_ok, no) => setTimeout(() => no(new Error(`never said ${line}`)), WAIT)),
+  ]);
+/** Waits for what the app does in its own time. */
+async function until(what: string, yes: () => boolean | Promise<boolean>) {
+  const by = Date.now() + WAIT;
+  while (!(await yes())) {
+    if (Date.now() > by) throw new Error(`never ${what}`);
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+}
+const loaded = async (r: Running) => {
+  const l = (await r.page.evaluate(() => window.petsits!.load())) as LoadResult;
+  assert.ok(l.ok, 'it loads');
+  return l;
+};
+const entry = async (r: Running) => (await loaded(r)).entries.find((e) => e.folder === F1) as OwnedEntry | undefined;
+const storyOf = async (r: Running) => (await entry(r))!.story;
+async function changeStory(r: Running, story: string) {
+  const e = (await entry(r))!;
+  const was = { folder: e.folder, row: e.row, storyHash: e.storyHash };
+  await r.page.evaluate(([w, s]) => window.petsits!.saveEntry({ was: w, fields: {}, story: s }), [was, story] as const);
+  assert.match(await storyOf(r), /Pip ate the post/);
+}
+const listed = (r: Running) => r.page.evaluate(() => window.petsits!.listCopies());
+async function daily(r: Running): Promise<CopyListed> {
+  const c = (await listed(r)).copies.find((x) => x.where === 'here' && x.why === 'daily');
+  assert.ok(c, 'a daily copy is listed');
+  return c;
+}
+const restored = (r: Running) => r.page.evaluate(() => window.petsits!.restored());
+/** Restores a copy, which says it is restarting, and waits for the app to quit. `answered` runs before it has. */
+async function restore(r: Running, name: string, where: 'here' | 'icloud' = 'here', answered = () => {}) {
+  const gone = new Promise<void>((ok) => r.app.once('close', () => ok()));
+  const answer = await r.page.evaluate(([n, w]) => window.petsits!.restoreCopy(n, w), [name, where] as const);
+  assert.deepEqual(answer, { ok: true });
+  answered();
+  await gone;
+}
+/** A store, launched, with its first daily copy made. */
+async function withCopy(t: TestContext, o: { env?: Record<string, string> } = {}) {
+  const p = await prepare(t, { store: true });
+  const r = await launch(t, p, { env: { ...ENV, ...o.env } });
+  await heard(r, /^copies: made /);
+  return { p, r };
+}
+/** The copy folders in iCloud Drive. */
+const inCloud = (p: Prepared) =>
+  new Set(
+    (fs.existsSync(path.join(p.icloud, CLOUD_FOLDER, 'copies'))
+      ? fs.readdirSync(path.join(p.icloud, CLOUD_FOLDER, 'copies'))
+      : []
+    ).filter((n) => !n.startsWith('.')),
+  );
+/** Makes every folder under `dir` read-only, or writable again. */
+function readOnly(dir: string, on: boolean) {
+  fs.chmodSync(dir, on ? 0o555 : 0o755);
+  for (const d of fs.readdirSync(dir, { withFileTypes: true }))
+    if (d.isDirectory()) readOnly(path.join(dir, d.name), on);
+}
+const sitsNamed = (file: string, key: string) => {
+  const db = new DatabaseSync(file);
+  try {
+    return (db.prepare('SELECT count(*) AS n FROM sits WHERE key = ?').get(key) as { n: number }).n;
+  } finally {
+    db.close();
+  }
+};
+
+test('a copy is made soon after the store opens, and once a day', async (t) => {
+  const { p, r } = await withCopy(t);
+  const copies = await listCopies(p.copies);
+  assert.equal(copies.length, 1, 'the copy is in its folder');
+  assert.equal(copies[0].note.why, 'daily');
+  assert.deepEqual(await r.page.evaluate(() => window.petsits!.copiesState()), {
+    last: copies[0].note.made,
+    cloudLast: null,
+    keep: 7,
+    cloud: 'off',
+  });
+  await r.quit();
+
+  const again = await launch(t, p, { env: ENV });
+  assert.equal(await heard(again, /^copies: /), 'copies: none due');
+  assert.equal((await listCopies(p.copies)).length, 1);
+});
+
+test('iCloud Drive gets every copy, and an outage loses none', async (t) => {
+  const { p, r } = await withCopy(t);
+  const state = await r.page.evaluate(() => window.petsits!.setCloudCopies(true));
+  assert.equal(state.cloud, 'on');
+  const [first] = await listCopies(p.copies);
+  await until('put the copy in iCloud Drive', () => inCloud(p).has(cloudName(first)));
+  await until(
+    'said when',
+    async () => (await r.page.evaluate(() => window.petsits!.copiesState())).cloudLast === first.note.made,
+  );
+  await r.quit();
+
+  // While iCloud Drive can't be written to, the copies are still made here.
+  readOnly(p.icloud, true);
+  try {
+    const out = await launch(t, p, {
+      env: { ...ENV, PETSITS_COPY_EVERY_MS: '300', PETSITS_NOW_STEP_MS: String(21 * HOUR) },
+    });
+    await until('made two more copies', async () => (await listCopies(p.copies)).length >= 3);
+    assert.match(await heard(out, /^copies: EACCES/), /permission denied/);
+    await out.quit();
+    assert.deepEqual([...inCloud(p)], [cloudName(first)], 'none of them went');
+  } finally {
+    readOnly(p.icloud, false);
+  }
+
+  const back = await launch(t, p, { env: ENV });
+  const local = await listCopies(p.copies);
+  assert.ok(local.length >= 3);
+  await until('put every copy in iCloud Drive', () => local.every((c) => inCloud(p).has(cloudName(c))));
+  await back.quit();
+
+  p.icloud = path.join(tempDir(t, 'pets-no-drive-'), 'iCloud Drive');
+  const none = await launch(t, p, { env: ENV });
+  assert.equal((await none.page.evaluate(() => window.petsits!.copiesState())).cloud, 'no-drive');
+  await assert.rejects(
+    none.page.evaluate(() => window.petsits!.setCloudCopies(true)),
+    /iCloud Drive/,
+  );
+  assert.equal(fs.existsSync(p.icloud), false, 'no iCloud Drive is made');
+});
+
+test('a restore restarts with the story back, and the store before is a copy of its own', async (t) => {
+  const { p, r } = await withCopy(t);
+  const was = await storyOf(r);
+  await changeStory(r, CHANGED);
+  const c = await daily(r);
+  await restore(r, c.name);
+  assert.equal(settingsOf(p).restore.phase, 'prepared', 'the restore is written down');
+
+  const back = await launch(t, p, { env: ENV });
+  assert.equal(await storyOf(back), was);
+  assert.deepEqual(await restored(back), { ok: true, made: c.made });
+  assert.equal(await restored(back), null, 'it is said once');
+  assert.ok(
+    fs.readdirSync(p.trash).some((n) => n.startsWith(`${path.basename(p.store)}.aside-`)),
+    'the store before went to the Trash',
+  );
+  const before = (await listed(back)).copies.find((x) => x.why === 'before restore');
+  assert.ok(before, 'the store before is a copy');
+  await restore(back, before.name);
+
+  const again = await launch(t, p, { env: ENV });
+  assert.match(await storyOf(again), /Pip ate the post/);
+  assert.equal('restore' in settingsOf(p), false);
+});
+
+test('a delete waiting for Undo is finished before the restart', async (t) => {
+  const { p, r } = await withCopy(t);
+  const c = await daily(r);
+  const e = (await entry(r))!;
+  await r.page.evaluate((was) => window.petsits!.deleteEntry(was), {
+    folder: e.folder,
+    row: e.row,
+    storyHash: e.storyHash,
+  });
+  assert.equal(await entry(r), undefined, 'it is gone, for now');
+  // Before the app has quit, which would finish it too.
+  await restore(r, c.name, 'here', () =>
+    assert.equal(sitsNamed(path.join(p.store, 'pets.db'), F1), 0, 'the delete was finished first'),
+  );
+
+  const back = await launch(t, p, { env: ENV });
+  assert.ok(await entry(back), 'the entry is back');
+  const before = (await listCopies(p.copies)).find((x) => x.note.why === 'before restore');
+  assert.ok(before);
+  assert.equal(sitsNamed(path.join(before.dir, 'pets.db'), F1), 0, 'the copy before the restore doesn’t have it');
+});
+
+test('a launch after a stop between the renames opens a store', async (t) => {
+  const { p, r } = await withCopy(t);
+  const was = await storyOf(r);
+  await changeStory(r, CHANGED);
+  await restore(r, (await daily(r)).name);
+
+  runToEnd(p, { ...ENV, PETSITS_RESTORE_STOP: 'after-first-rename' });
+  const record = settingsOf(p).restore;
+  assert.equal(record.phase, 'swapping');
+  assert.equal(fs.existsSync(p.store), false, 'it stopped between the renames');
+  assert.ok(fs.existsSync(record.aside) && fs.existsSync(record.staging));
+
+  const back = await launch(t, p, { env: ENV });
+  assert.equal(await storyOf(back), was);
+  assert.equal('restore' in settingsOf(p), false);
+});
+
+test('a restored store that won’t open puts the old one back', async (t) => {
+  const { p, r } = await withCopy(t);
+  await changeStory(r, CHANGED);
+  const c = await daily(r);
+  await restore(r, c.name);
+
+  const back = await launch(t, p, { env: { ...ENV, PETSITS_FAIL_OPEN: '1' } });
+  assert.match(await storyOf(back), /Pip ate the post/);
+  assert.deepEqual(await restored(back), { ok: false, why: NOT_OPENED, made: c.made });
+  assert.equal('restore' in settingsOf(p), false);
+});
+
+test('a restore from iCloud Drive makes the small pictures again', async (t) => {
+  // Two photos of F1 linked to Photos, as link-checks.test.ts has them.
+  const lib = tempDir(t, 'pets-library-');
+  for (const f of ['picture-2.jpg', 'picture-3.jpg']) fs.copyFileSync(path.join(FIXTURES, f), path.join(lib, f));
+  const names = { c1: '2030-02-03 11.00.00 IMG_0101.JPG', c2: '2030-02-03 11.05.00 IMG_0102.JPG' };
+  const items = Object.entries(names).map(([cloud, name]) => ({
+    id: `h${cloud}`,
+    cloud,
+    name: name.slice(20),
+    kind: 'photo',
+    taken: Date.parse(`${name.slice(0, 10)}T${name.slice(11, 19).replaceAll('.', ':')}Z`) / 1000,
+    size: [40, 30],
+    file: 'picture-3.jpg',
+    small: 'picture-2.jpg',
+  }));
+  fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items }));
+  const photos = { PETSITS_PHOTOS: JSON.stringify([process.execPath, FAKE, lib]) };
+  const p = await prepare(t, {
+    store: true,
+    family: (f) =>
+      fs.writeFileSync(
+        path.join(f.dir, 'Photos library.json'),
+        JSON.stringify({ format: 1, photos: { [names.c1]: { cloud: 'c1' }, [names.c2]: { cloud: 'c2' } } }),
+      ),
+  });
+  // Their small pictures come from Photos first, before any copy is made.
+  const fill = await launch(t, p, { env: { ...photos, PETSITS_RESTART: 'exit' } });
+  await heard(fill, /^small pictures: done/);
+  await fill.quit();
+
+  const r = await launch(t, p, { env: { ...ENV, ...photos } });
+  await heard(r, /^copies: made /);
+  const [local] = await listCopies(p.copies);
+  const ro = openReadOnly(path.join(local.dir, 'pets.db'), 'node', { immutable: true });
+  let out: { id: number; small: string }[];
+  try {
+    const smalls = [...leftOut(ro)];
+    out = ro.all<{ id: number; small: string }>(
+      `SELECT id, small FROM photos WHERE small IN (${smalls.map(() => '?').join(', ')})`,
+      smalls,
+    );
+  } finally {
+    ro.close();
+  }
+  assert.equal(out.length, 2, 'both small pictures are left out of iCloud Drive');
+  await r.page.evaluate(() => window.petsits!.setCloudCopies(true));
+  await until('put the copy in iCloud Drive', () => inCloud(p).has(cloudName(local)));
+  const there = (await listed(r)).copies.find((x) => x.where === 'icloud');
+  assert.ok(there, 'the iCloud copy is listed');
+  await restore(r, there.name, 'icloud');
+
+  const back = await launch(t, p, { env: { ...ENV, ...photos } });
+  assert.deepEqual(await restored(back), { ok: true, made: local.note.made });
+  await heard(back, /^small pictures: done/);
+  await back.quit();
+  const db = new DatabaseSync(path.join(p.store, 'pets.db'), { readOnly: true });
+  try {
+    for (const { id } of out) {
+      const { small } = db.prepare('SELECT small FROM photos WHERE id = ?').get(id) as { small: string | null };
+      assert.ok(small && fs.statSync(path.join(p.store, small)).isFile(), `photo ${id} has its small picture again`);
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('a copy from a newer app is refused, and nothing changes', async (t) => {
+  const { p, r } = await withCopy(t);
+  const [c] = await listCopies(p.copies);
+  await editCopy(c, (db) => db.exec('PRAGMA user_version = 99'));
+  const before = await loaded(r);
+  let closed = false;
+  r.app.once('close', () => {
+    closed = true;
+  });
+  assert.deepEqual(await r.page.evaluate((n) => window.petsits!.restoreCopy(n, 'here'), c.name), {
+    ok: false,
+    why: NEWER,
+  });
+  await new Promise((ok) => setTimeout(ok, 1000));
+  assert.equal(closed, false, 'the app is still open');
+  assert.deepEqual(await loaded(r), before);
+  assert.equal('restore' in settingsOf(p), false);
+});
+
+test('a restore while Photos is being added to is refused', async (t) => {
+  const lib = tempDir(t, 'pets-library-');
+  fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items: [], addDelay: 10_000 }));
+  const p = await prepare(t, { store: true });
+  // One photo of F1 is waiting to be looked for in Photos, as one added from outside is.
+  const db = new DatabaseSync(path.join(p.store, 'pets.db'));
+  try {
+    db.prepare(
+      `UPDATE photos SET app_only = 0 WHERE id = (SELECT p.id FROM photos p JOIN sits s ON s.id = p.sit_id
+       WHERE s.key = ? AND p.own IS NOT NULL AND p.kind = 'photo' ORDER BY p.id LIMIT 1)`,
+    ).run(F1);
+  } finally {
+    db.close();
+  }
+  const r = await launch(t, p, { env: { ...ENV, PETSITS_PHOTOS: JSON.stringify([process.execPath, FAKE, lib]) } });
+  await heard(r, /^copies: made /);
+  const c = await daily(r);
+  const answer = await r.page.evaluate(async (name) => {
+    const look = await window.petsits!.uploadsLook('waiting');
+    if (!('left' in look) || !look.left.length) throw new Error(`nothing to add: ${JSON.stringify(look)}`);
+    window.petsits!.uploadsAdd(look.left).catch(() => {});
+    return window.petsits!.restoreCopy(name, 'here');
+  }, c.name);
+  assert.equal(answer.ok, false);
+  assert.match(!answer.ok ? answer.why : '', /Photos is still being added to/);
+  assert.equal('restore' in settingsOf(p), false);
+});
+
+test('an unknown copy name is refused', async (t) => {
+  const { r } = await withCopy(t);
+  await assert.rejects(
+    r.page.evaluate(() => window.petsits!.restoreCopy('../x', 'here')),
+    /no safety copy/,
+  );
+});
