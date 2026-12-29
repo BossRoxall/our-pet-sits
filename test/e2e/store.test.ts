@@ -15,6 +15,7 @@ import {
   connected,
   F1,
   FIXTURES,
+  fakePhotos,
   launch,
   makeStore,
   offlineCopy,
@@ -264,7 +265,7 @@ test('Advanced in store mode explains moving and shows the old folder', async (t
   assert.deepEqual(await shownSoFar(), [fs.realpathSync(p.family.root)]);
 });
 
-test('the Photos card speaks of the app, not a folder', async (t) => {
+test('the Photos card speaks of the app, not a folder', fakePhotos, async (t) => {
   // Photos lets the app look, so the card offers to connect.
   const lib = tempDir(t, 'pets-library-');
   fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items: [] }));
@@ -422,7 +423,7 @@ test('the preview shows a shared photo from the store', async (t) => {
   await preview.close();
 });
 
-test('unsharing a photo Photos can give back shows it from Photos at once', async (t) => {
+test('unsharing a photo Photos can give back shows it from Photos at once', fakePhotos, async (t) => {
   const NAME = '2030-02-03 11.05.00 IMG_0105.JPG';
   const lib = tempDir(t, 'pets-library-');
   for (const f of ['picture-2.jpg', 'picture-3.jpg']) fs.copyFileSync(path.join(FIXTURES, f), path.join(lib, f));

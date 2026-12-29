@@ -14,7 +14,7 @@ import type { CopyListed, LoadResult, OwnedEntry } from '../../src/shared/types.
 import { longDayAt, longDayOf } from '../../src/ui/core/words.ts';
 import { tempDir } from '../tmp.ts';
 import { editCopy } from '../unit/copy-fixture.ts';
-import { F1, FIXTURES, launch, type Prepared, prepare, type Running, runToEnd, unpackaged } from './app.ts';
+import { F1, FIXTURES, fakePhotos, launch, type Prepared, prepare, type Running, runToEnd, unpackaged } from './app.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 const ENV = { PETSITS_COPY_SOON_MS: '0', PETSITS_RESTART: 'exit' };
@@ -292,7 +292,7 @@ test('a restored store that won’t open puts the old one back', unpackaged, asy
   assert.equal('restore' in settingsOf(p), false);
 });
 
-test('a restore from iCloud Drive makes the small pictures again', unpackaged, async (t) => {
+test('a restore from iCloud Drive makes the small pictures again', fakePhotos, async (t) => {
   // Two photos of F1 linked to Photos, as link-checks.test.ts has them.
   const lib = tempDir(t, 'pets-library-');
   for (const f of ['picture-2.jpg', 'picture-3.jpg']) fs.copyFileSync(path.join(FIXTURES, f), path.join(lib, f));
@@ -379,7 +379,7 @@ test('a copy from a newer app is refused, and nothing changes', unpackaged, asyn
   assert.equal('restore' in settingsOf(p), false);
 });
 
-test('a restore while Photos is being added to is refused', unpackaged, async (t) => {
+test('a restore while Photos is being added to is refused', fakePhotos, async (t) => {
   const lib = tempDir(t, 'pets-library-');
   fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items: [], addDelay: 10_000 }));
   const p = await prepare(t, { store: true });

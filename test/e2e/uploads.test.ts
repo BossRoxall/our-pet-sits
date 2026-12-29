@@ -14,6 +14,7 @@ import {
   F_USA,
   F1,
   FIXTURES,
+  fakePhotos,
   faults,
   launch,
   openStory,
@@ -141,7 +142,7 @@ async function settled(r: Running) {
   await r.page.evaluate(() => window.petsits!.versionSince());
 }
 
-test('an upload that is in Photos becomes a link and keeps no copy', async (t) => {
+test('an upload that is in Photos becomes a link and keeps no copy', fakePhotos, async (t) => {
   assert.equal(takenAt(fs.readFileSync(HEIC), 'x.heic'), '2030-02-04 17.31.00');
   const lib = library(t, { items: [item({ print: PRINT })], prints: { [sha(HEIC)]: PRINT } });
   const p = await prepare(t, { store: true });
@@ -179,7 +180,7 @@ test('an upload that is in Photos becomes a link and keeps no copy', async (t) =
   });
 });
 
-test('one not in Photos is asked about once, and Add to Photos adds it', async (t) => {
+test('one not in Photos is asked about once, and Add to Photos adds it', fakePhotos, async (t) => {
   const lib = library(t);
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -213,7 +214,7 @@ test('one not in Photos is asked about once, and Add to Photos adds it', async (
   assert.equal(await question(r).count(), 0, 'asked once');
 });
 
-test('Keep it in this app only keeps the file and doesn’t ask again', async (t) => {
+test('Keep it in this app only keeps the file and doesn’t ask again', fakePhotos, async (t) => {
   const lib = library(t);
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -264,7 +265,7 @@ const which = async (r: Running) => {
   );
 };
 
-test('a near one is shown side by side', async (t) => {
+test('a near one is shown side by side', fakePhotos, async (t) => {
   const lib = library(t, { items: [item({ print: NEARBY })], prints: { [sha(HEIC)]: PRINT } });
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -282,7 +283,7 @@ test('a near one is shown side by side', async (t) => {
   assert.equal(await question(r).count(), 0);
 });
 
-test('a near one that is none of these is asked about', async (t) => {
+test('a near one that is none of these is asked about', fakePhotos, async (t) => {
   const lib = library(t, { items: [item({ print: NEARBY })], prints: { [sha(HEIC)]: PRINT } });
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -293,7 +294,7 @@ test('a near one that is none of these is asked about', async (t) => {
   assert.ok(waitingRow(one(p, 'phone-on-its-side')));
 });
 
-test('a near one chosen before Escape is still linked', async (t) => {
+test('a near one chosen before Escape is still linked', fakePhotos, async (t) => {
   const lib = nearLibrary(t);
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -310,7 +311,7 @@ test('a near one chosen before Escape is still linked', async (t) => {
   assert.equal(await question(r).count(), 0);
 });
 
-test('Finish later goes on to the question, with those that are none of these', async (t) => {
+test('Finish later goes on to the question, with those that are none of these', fakePhotos, async (t) => {
   const lib = nearLibrary(t);
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -329,7 +330,7 @@ test('Finish later goes on to the question, with those that are none of these', 
   for (const n of ['phone-on-its-side', 'garden', 'park']) assert.ok(waitingRow(one(p, n)), n);
 });
 
-test('an answer after the last one changes nothing', async (t) => {
+test('an answer after the last one changes nothing', fakePhotos, async (t) => {
   const lib = library(t, { items: [item({ print: NEARBY })], prints: { [sha(HEIC)]: PRINT } });
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -353,7 +354,7 @@ test('an answer after the last one changes nothing', async (t) => {
   assert.equal(await question(r).count(), 0);
 });
 
-test('Keep with Photos gone keeps nothing, and says so', async (t) => {
+test('Keep with Photos gone keeps nothing, and says so', fakePhotos, async (t) => {
   const lib = library(t);
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -369,7 +370,7 @@ test('Keep with Photos gone keeps nothing, and says so', async (t) => {
   assert.ok(waitingRow(one(p, 'park')));
 });
 
-test('adding in chunks with one that fails looks up the rest', async (t) => {
+test('adding in chunks with one that fails looks up the rest', fakePhotos, async (t) => {
   const lib = library(t);
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -397,7 +398,7 @@ test('adding in chunks with one that fails looks up the rest', async (t) => {
   assert.equal(await question(r).locator('.ph').count(), 6);
 });
 
-test('closing the question leaves them waiting', async (t) => {
+test('closing the question leaves them waiting', fakePhotos, async (t) => {
   const lib = library(t);
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -412,7 +413,7 @@ test('closing the question leaves them waiting', async (t) => {
   await question(r).getByText('The app looked in Photos and didn’t find this one.').waitFor();
 });
 
-test('one the app can’t tell about can be kept', async (t) => {
+test('one the app can’t tell about can be kept', fakePhotos, async (t) => {
   const lib = library(t, { items: [item({ unreadable: true })], prints: { [sha(HEIC)]: PRINT } });
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -429,7 +430,7 @@ test('one the app can’t tell about can be kept', async (t) => {
   assert.ok(row.own);
 });
 
-test('without full access nothing is asked', async (t) => {
+test('without full access nothing is asked', fakePhotos, async (t) => {
   const lib = library(t, { may: 'some' });
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
@@ -470,7 +471,7 @@ const offered = (p: Prepared) => {
 const OFFER_LINE =
   '1 photo or video in your entries is a file kept only in this app, not in Photos. The app can look for it in Photos now. Nothing is added to Photos unless you say so.';
 
-test('after the move, the app offers once to look', async (t) => {
+test('after the move, the app offers once to look', fakePhotos, async (t) => {
   const lib = library(t);
   const p = await lightWithFile(t);
   const r = await move(t, p, lib.env);
@@ -491,7 +492,7 @@ test('after the move, the app offers once to look', async (t) => {
   await d.getByText('1 photo or video is only in this app, not in Photos.').waitFor();
 });
 
-test('the offer that was never answered is made again', async (t) => {
+test('the offer that was never answered is made again', fakePhotos, async (t) => {
   const lib = library(t);
   const p = await lightWithFile(t);
   const r = await move(t, p, lib.env);
@@ -505,7 +506,7 @@ test('the offer that was never answered is made again', async (t) => {
   await until('offered', () => offered(p));
 });
 
-test('a move with nothing to look for offers nothing, then or later', async (t) => {
+test('a move with nothing to look for offers nothing, then or later', fakePhotos, async (t) => {
   const lib = library(t);
   const p = await lightWithFile(t, true);
   const r = await move(t, p, lib.env);
@@ -522,7 +523,7 @@ test('a move with nothing to look for offers nothing, then or later', async (t) 
   assert.equal(await offer(again).count(), 0);
 });
 
-test('Connect to Photos asks with the new words', async (t) => {
+test('Connect to Photos asks with the new words', fakePhotos, async (t) => {
   const lib = library(t, { may: 'ask' });
   const p = await prepare(t, { store: true });
   const r = await launch(t, p, { env: lib.env });
