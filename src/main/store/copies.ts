@@ -229,10 +229,10 @@ export async function makeDir(dir: string) {
 
 let begun = 0;
 
-/** Links `from` at `to`, or where the disk can't, copies it. Says whether it was copied. */
-async function linkOrCopy(from: string, to: string): Promise<boolean> {
+/** Links `from` at `to`, or where the disk can't, copies it. Says whether it was copied. `link` is for tests. */
+export async function linkOrCopy(from: string, to: string, link = fsp.link): Promise<boolean> {
   try {
-    await fsp.link(from, to);
+    await link(from, to);
     return false;
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;

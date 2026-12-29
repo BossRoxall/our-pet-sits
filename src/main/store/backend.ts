@@ -26,6 +26,8 @@ import { markNotFound } from './misses.ts';
 import { MOVING, openStore } from './paths.ts';
 import * as P from './photos.ts';
 import { readStore } from './read.ts';
+import { ADDS, type AddRow, mergeAdds, RESTORING } from './restore.ts';
+import { inTransaction } from './runner.ts';
 import { StoreUploads, unfinishedAdds } from './uploads.ts';
 
 export interface StoreOptions {
@@ -38,6 +40,16 @@ export interface StoreOptions {
    * one, the copy is kept, and the small picture is left unreferenced.
    */
   trash?: Trash;
+}
+
+/** Flushes a folder's list of names to the disk, for the constructor, which can't wait. */
+function flushSync(dir: string) {
+  const fd = fs.openSync(dir, 'r');
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 export class StoreBackend implements Backend {
@@ -57,7 +69,18 @@ export class StoreBackend implements Backend {
     // The move's marker comes in with the handoff and goes just after it. One left by a stop between the two means
     // nothing now: this is the store.
     fs.rmSync(path.join(dir, MOVING), { force: true });
+    // A restore brings the old store's adds to Photos, merged once the store is migrated, so none is sent again.
+    // Merged before unfinishedAdds, so an add the old store never heard back about is unknown here too.
+    const adds = path.join(dir, ADDS);
+    if (fs.existsSync(adds)) {
+      const rows = JSON.parse(fs.readFileSync(adds, 'utf8')) as AddRow[];
+      inTransaction(this.db, () => mergeAdds(this.db, rows));
+      fs.rmSync(adds);
+      flushSync(dir);
+    }
     unfinishedAdds(this.db);
+    // The restore's marker comes in with the swap and goes once the store opens, as the move's does.
+    fs.rmSync(path.join(dir, RESTORING), { force: true });
     this.photos = { db: this.db, dir, thumb: opts.thumb, resolves: opts.resolves, trash: opts.trash };
     this.links = new StoreLinks({ db: this.db, dir, trash: opts.trash });
     this.uploads = new StoreUploads({ db: this.db, dir });
