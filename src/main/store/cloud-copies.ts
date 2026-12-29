@@ -6,7 +6,17 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { type Copy, type CopyFile, type CopyNote, checkPaths, KEEP, makeDir, NOTE, storeFiles } from './copies.ts';
+import {
+  type Copy,
+  type CopyFile,
+  type CopyNote,
+  checkPaths,
+  KEEP,
+  MAKING,
+  makeDir,
+  NOTE,
+  storeFiles,
+} from './copies.ts';
 import { type Db, openReadOnly } from './db.ts';
 import { flush, inside, sumOf } from './files.ts';
 import { DB } from './paths.ts';
@@ -16,6 +26,7 @@ export const POOL_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 /** Resolves only once the file is on this Mac, and throws if it can't be. */
 export type Fetch = (file: string) => Promise<void>;
 
+let begun = 0;
 const SUM = /^[0-9a-f]{64}$/;
 const POOL_NAME = /^[0-9a-f]{64}(\.[^/]*)?$/;
 const PATH = /^(files|small|kept)\/[^/]+$/;
@@ -94,7 +105,7 @@ async function place(from: string, to: string, sum: string, beforeRename?: (tmp:
 export async function putInCloud(
   c: Copy,
   drive: string,
-  o: { beforeRename?: (tmp: string) => Promise<void> } = {},
+  o: { beforeRename?: (tmp: string) => Promise<void>; beforeNote?: (work: string) => Promise<void> } = {},
 ): Promise<Copy> {
   if (!(await fsp.stat(drive).catch(() => null))?.isDirectory()) throw new Error('iCloud Drive isn’t there');
   const db = openReadOnly(path.join(c.dir, DB), 'node', { immutable: true });
@@ -112,31 +123,33 @@ export async function putInCloud(
   const folder = path.join(copiesIn(drive), cloudName(c));
   await makeDir(poolIn(drive));
   await makeDir(copiesIn(drive));
-  const made = await fsp.mkdir(folder).then(
-    () => true,
-    (e) => {
-      if (e.code === 'EEXIST') return false;
-      throw e;
-    },
-  );
+  // Built under a hidden name with a marker, and renamed once whole, so a stop part way leaves no copy with no note.
+  const work = path.join(copiesIn(drive), `.${cloudName(c)}-${process.pid}-${++begun}`);
+  await fsp.mkdir(work);
   try {
-    if (made) await flush(copiesIn(drive));
+    await fsp.writeFile(path.join(work, MAKING), JSON.stringify({ pid: process.pid, time: Date.now() }));
+    await flush(path.join(work, MAKING));
+    await flush(work);
+    await flush(copiesIn(drive));
     for (const f of files) {
       const to = poolFile(drive, f);
       const have = await fsp.stat(to).catch(() => null);
       if (have?.isFile() && have.size === f.size) continue;
       await place(inside(c.dir, f.path), to, f.sum, o.beforeRename);
     }
-    await place(path.join(c.dir, DB), path.join(folder, DB), c.note.dbSum);
-    const tmp = path.join(folder, `.${NOTE}.${process.pid}.tmp`);
-    await fsp.writeFile(tmp, JSON.stringify(note, null, 2));
-    await flush(tmp);
-    await fsp.rename(tmp, path.join(folder, NOTE));
-    await flush(folder);
+    await place(path.join(c.dir, DB), path.join(work, DB), c.note.dbSum);
+    await o.beforeNote?.(work);
+    await fsp.writeFile(path.join(work, NOTE), JSON.stringify(note, null, 2));
+    await flush(path.join(work, NOTE));
+    await fsp.rm(path.join(work, MAKING));
+    await flush(work);
+    if (!(await readNote(folder))) {
+      await fsp.rm(folder, { recursive: true, force: true });
+      await fsp.rename(work, folder);
+    } else await fsp.rm(work, { recursive: true, force: true }); // already there, whole
     await flush(copiesIn(drive));
   } catch (e) {
-    // A folder with no note would stop every later pruning.
-    if (made) await fsp.rm(folder, { recursive: true, force: true });
+    await fsp.rm(work, { recursive: true, force: true });
     throw e;
   }
   return { dir: folder, name: cloudName(c), note };
@@ -149,6 +162,26 @@ const isNote = (n: CopyNote | undefined): n is CopyNote =>
   Object.hasOwn(KEEP, n.why) &&
   Array.isArray(n.files) &&
   n.files.every((f) => PATH.test(f?.path) && SUM.test(f.sum) && Number.isInteger(f.size));
+
+/** The note of a copy folder, or null when it has none that can be read. */
+async function readNote(dir: string): Promise<CopyNote | null> {
+  try {
+    const note = JSON.parse(await fsp.readFile(path.join(dir, NOTE), 'utf8')) as CopyNote;
+    return isNote(note) ? note : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The pid in a folder's marker, or null when it has none that can be read. */
+async function markerPid(dir: string): Promise<number | null> {
+  try {
+    const pid = JSON.parse(await fsp.readFile(path.join(dir, MAKING), 'utf8'))?.pid;
+    return Number.isInteger(pid) ? pid : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The copies in iCloud Drive, newest first, and how many folders there had no note that could be read. */
 export async function listCloud(drive: string, fetch: Fetch): Promise<{ copies: Copy[]; unread: number }> {
@@ -163,7 +196,7 @@ export async function listCloud(drive: string, fetch: Fetch): Promise<{ copies: 
   const copies: Copy[] = [];
   let unread = 0;
   for (const d of found) {
-    if (!d.isDirectory()) continue;
+    if (!d.isDirectory() || d.name.startsWith('.')) continue; // a hidden one is being made or removed
     const at = path.join(dir, d.name);
     try {
       await fetch(path.join(at, NOTE));
@@ -178,12 +211,29 @@ export async function listCloud(drive: string, fetch: Fetch): Promise<{ copies: 
   return { copies, unread };
 }
 
+/** Removes hidden folders and pool temporary files that a run which has ended left behind. */
+async function clearEnded(drive: string) {
+  const copies = copiesIn(drive);
+  for (const name of await fsp.readdir(copies).catch(() => [])) {
+    if (!name.startsWith('.')) continue;
+    const dir = path.join(copies, name);
+    const pid = await markerPid(dir);
+    if (pid !== null && pid !== process.pid) await fsp.rm(dir, { recursive: true, force: true });
+  }
+  const pool = poolIn(drive);
+  for (const name of await fsp.readdir(pool).catch(() => [])) {
+    const pid = /^\.[0-9a-f]{64}(\.[^/]*)?\.(\d+)\.tmp$/.exec(name)?.[2];
+    if (pid && Number(pid) !== process.pid) await fsp.rm(path.join(pool, name), { force: true });
+  }
+}
+
 /**
  * Keeps the newest copies of this store, as local copies are kept, and lets go of a pool file when no note names it
  * and it is more than POOL_GRACE_MS old. Another store's copies are never touched. When any note can't be read,
  * nothing is removed, for a pool file may be one of its.
  */
 export async function keepNewestInCloud(drive: string, store: string, fetch: Fetch, now = Date.now()): Promise<void> {
+  await clearEnded(drive);
   const { copies, unread } = await listCloud(drive, fetch);
   if (unread) return;
   const left = new Map<string, number>();
@@ -196,11 +246,11 @@ export async function keepNewestInCloud(drive: string, store: string, fetch: Fet
       kept.push(c);
       continue;
     }
-    // The note goes last, so a copy that is part way gone can still be read and finished.
-    for (const name of await fsp.readdir(c.dir))
-      if (name !== NOTE) await fsp.rm(path.join(c.dir, name), { recursive: true, force: true });
-    await fsp.rm(path.join(c.dir, NOTE));
-    await fsp.rmdir(c.dir);
+    // Marked and renamed first, so a stop part way leaves a folder an ended run's marker lets us remove.
+    const gone = path.join(copiesIn(drive), `.${c.name}-gone-${process.pid}`);
+    await fsp.writeFile(path.join(c.dir, MAKING), JSON.stringify({ pid: process.pid, time: Date.now() }));
+    await fsp.rename(c.dir, gone);
+    await fsp.rm(gone, { recursive: true, force: true });
   }
   await flush(copiesIn(drive));
 

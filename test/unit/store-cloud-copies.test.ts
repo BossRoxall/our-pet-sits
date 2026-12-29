@@ -19,7 +19,7 @@ import {
   poolFile,
   putInCloud,
 } from '../../src/main/store/cloud-copies.ts';
-import { type Copy, checkCopy, makeCopy, NOTE, type Pin } from '../../src/main/store/copies.ts';
+import { type Copy, checkCopy, MAKING, makeCopy, NOTE, type Pin } from '../../src/main/store/copies.ts';
 import { type Db, openDb, openReadOnly } from '../../src/main/store/db.ts';
 import { DB } from '../../src/main/store/paths.ts';
 import { tempDir } from '../tmp.ts';
@@ -261,4 +261,45 @@ test('listCloud fetches each note first', async (t) => {
     [b.name, a.name],
   );
   assert.equal(got.unread, 1);
+});
+
+test('a put stopped before its note leaves no copy folder', async (t) => {
+  const { store, local, drive } = await setup(t);
+  const c = await make(store, local, T0);
+  const copies = path.join(drive, CLOUD_FOLDER, 'copies');
+  let seen: string[] = [];
+  await assert.rejects(
+    putInCloud(c, drive, {
+      beforeNote: async (work) => {
+        assert.ok(fs.existsSync(path.join(work, DB)));
+        seen = fs.readdirSync(copies);
+        throw new Error('stopped');
+      },
+    }),
+    /stopped/,
+  );
+  assert.ok(seen.length === 1 && seen[0].startsWith('.'), 'only a hidden working folder while it ran');
+  assert.deepEqual(fs.readdirSync(copies), []);
+});
+
+test('what an ended run left doesn’t stop pruning, and is removed', async (t) => {
+  const { store, local, drive } = await setup(t);
+  const mine = await putInCloud(await make(store, local, T0), drive);
+  const copies = path.join(drive, CLOUD_FOLDER, 'copies');
+  const work = path.join(copies, '.2030-01-11 09.00.00 abcd1234-99999999-1');
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, MAKING), JSON.stringify({ pid: 99999999, time: 1 }));
+  fs.writeFileSync(path.join(work, DB), 'half');
+  const mine2 = path.join(copies, '.2030-01-12 09.00.00 abcd1234-99999998-1');
+  fs.mkdirSync(mine2);
+  const tmp = (pid: number) => path.join(drive, CLOUD_FOLDER, 'pool', `.${'a'.repeat(64)}.jpg.${pid}.tmp`);
+  fs.writeFileSync(tmp(99999999), 'x');
+  fs.writeFileSync(tmp(process.pid), 'x');
+
+  await keepNewestInCloud(drive, mine.note.store, fetched, Date.now());
+  assert.ok(!fs.existsSync(work));
+  assert.ok(fs.existsSync(mine2), 'a hidden folder with no marker is left alone');
+  assert.ok(!fs.existsSync(tmp(99999999)));
+  assert.ok(fs.existsSync(tmp(process.pid)));
+  assert.equal((await listCloud(drive, fetched)).copies.length, 1);
 });
