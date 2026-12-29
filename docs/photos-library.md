@@ -157,6 +157,41 @@ An item that is surely the same becomes a link, and no copy is kept. One that mi
 
 Adding makes one new item from one file, with the name the file came with, and leaves the file where it is. It is never tried again by itself. If no answer comes, the app can't know whether the item was made, and doesn't risk making it twice. Photos gives the new item's identifier on this Mac at once, and its cloud identifier when it has one, which can take a while.
 
+## Safety copies
+
+Status: built, and tested with invented stores and an invented iCloud Drive. Not tried on her Mac yet.
+
+The app makes a safety copy of the store each day. It looks two minutes after the store opens, then every hour, and makes one when the newest is more than 20 hours old. The copies go in `Safety copies` in the app's own folder in Library, and the 7 newest are kept. A restore makes a copy of how things were just before it, and the 3 newest of those are kept apart from the daily ones.
+
+A copy is a folder named by its local time, such as `2026-12-28 09.05.12`. It holds a snapshot of `pets.db`, the files beside it as hard links, and `copy.json`, which lists every file with its size and sum and counts the sits and photos. The store never changes a file in place, so a link takes no room and can't change under the copy. Where a link can't be made, the file is copied. The snapshot and the links are taken in one turn of the write queue. Each copy is built in a marked folder, checked, and only then given its name. An older copy is let go only after a newer one has passed its check.
+
+"Also keep them in iCloud Drive" in Settings puts every copy on this Mac into `Our Pet Sits safety copies` in iCloud Drive as well. The live database never goes there, only finished copies. Each file goes into `pool` once, named by its sum, so a photo shared in many copies takes room once. Each copy is a folder in `copies` with its database and its note. An iCloud copy leaves out the small pictures that Photos can give again: those of linked photos with no file of their own, that Photos has given before. That keeps about 3 GB out of her iCloud Drive. A photo deleted from Photos since the last check would come back from such a copy without its small picture, and the next check marks it "Not found in Photos". Settings says when the last copy was put in iCloud Drive. It can't say when iCloud finished uploading it.
+
+Each store has a random `store_id`, and an iCloud copy's folder name ends with its first 8 characters. Pruning in iCloud counts only this store's copies. A pool file is let go only when no note names it and it is more than a week old, so a copy from another Mac whose note hasn't arrived yet keeps its files.
+
+"Restore from a safety copy" in Settings lists the copies, newest first. A restore runs across a restart, so nothing else is running when the store is swapped:
+
+1. Before the restart, the app builds the copy beside the store in `<store>.restoring-<id>`, checks it, and reads every file's sum. For an iCloud copy it fetches each file first. A copy made by a newer version of the app is refused before anything is made. So is one that fails its check, can't be fetched, or doesn't fit. In each case nothing has changed.
+2. It notes the restore in `settings.json` and restarts.
+3. At the next launch, before the store opens, it makes a "before restore" copy, keeps a note of what has been added to Photos, puts the store aside as `<store>.aside-<id>` and moves the restored copy into its place. It saves its step before each move.
+4. If the restored store opens, the step is saved as opened, and the store put aside goes to the Trash. If it won't open, the store put aside comes back, and the one that failed goes to the Trash.
+
+A stop at any point is carried on at the next launch from the saved step, and the store's folder is never missing between launches. Once a restored store has opened it is never undone. The photos added to Photos since the copy are merged into the restored store, so none is added again.
+
+Every path in a note is checked before a file is touched. Working folders are removed only when they carry the app's mark from a run that has ended, and copies only when they are named as copies are and have a readable note.
+
+`PETSITS_COPIES` puts the local copies somewhere else, and `PETSITS_ICLOUD` stands in for iCloud Drive. Both are read always, as `PETSITS_STORE` is, and the tests set all three to folders of their own. The tests also use these, which a packaged app ignores:
+
+| Variable | What it does |
+| --- | --- |
+| `PETSITS_COPY_SOON_MS` | how long after the store opens the first look is, 120000 unless set |
+| `PETSITS_COPY_EVERY_MS` | how often it looks after that, an hour unless set |
+| `PETSITS_NOW_STEP_MS` | moves the clock on this much for each daily copy |
+| `PETSITS_RESTART=exit` | quits when a restore is ready, and the test launches again |
+| `PETSITS_FAIL_OPEN=1` | the first open after a swap fails, once |
+| `PETSITS_RESTORE_STOP=after-first-rename` | stops right after the swap's first move |
+| `PETSITS_TRASH` | a folder that takes what would go to the Trash |
+
 ## What could go wrong
 
 1. Cloud identifiers are Apple's to change. That is why name, size and place are kept beside them.
