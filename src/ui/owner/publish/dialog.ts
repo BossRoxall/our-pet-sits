@@ -292,6 +292,8 @@ export async function publishDialog(connect = false, closed?: () => void) {
   async function overview(news = '') {
     const mine = turn;
     if (!online!.status.hasPassword) return password();
+    // Whether what goes on the site was open, before waiting takes the list away.
+    const unfolded = d.box.querySelector<HTMLDetailsElement>('.goes')?.open;
     wait('Looking for what has changed...');
     const p = await plan(choices, online!.data);
     if (mine !== turn) return;
@@ -369,7 +371,7 @@ export async function publishDialog(connect = false, closed?: () => void) {
             ),
           h(
             'details',
-            { class: 'goes', open: !current || d.box.querySelector<HTMLDetailsElement>('.goes')?.open },
+            { class: 'goes', open: !current || unfolded },
             h('summary', {}, 'What goes on the site'),
             box(
               'stories',

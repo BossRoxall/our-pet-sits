@@ -337,6 +337,34 @@ test('what publishing will do has a summary line, once there is something online
   assert.equal(await dialog.locator('.changes > :nth-child(2)').getAttribute('class'), 'summary');
 });
 
+test('with a site online, what goes on it stays open while its boxes are changed', async (t) => {
+  const c = await connected(t);
+  const { r, page, dialog, inside, title, bar } = c;
+  await openStory(r, 'Dusty Creek');
+  await page.locator('.tile .tick').first().click();
+  await bar.click();
+  await c.connect();
+  await inside('Use this password').click();
+  await dialog.getByLabel(/isn’t over yet/).uncheck();
+  await inside('Publish now').click();
+  await title('Published');
+  await inside('Done').click();
+
+  // Once something is online it starts folded away.
+  await bar.click();
+  const goes = dialog.locator('details.goes');
+  await goes.waitFor({ state: 'attached' });
+  assert.equal(await goes.evaluate((el: HTMLDetailsElement) => el.open), false);
+  await goes.locator('summary').click();
+  const only = await dialog.getByLabel('Only entries with shared photos').elementHandle();
+  await only!.uncheck();
+  // Drawn again, with a new box in place of the old one.
+  await page.waitForFunction((old) => !old.isConnected && !!document.querySelector('[data-choice="only"]'), only);
+  assert.equal(await goes.evaluate((el: HTMLDetailsElement) => el.open), true, 'it is still open');
+  assert.ok(await dialog.getByLabel('Only entries with shared photos').isVisible());
+  await page.waitForFunction(() => document.activeElement?.getAttribute('data-choice') === 'only');
+});
+
 test('a long group shows five sits and the rest when asked', async (t) => {
   const c = await connected(t);
   const { r, page, dialog } = c;
