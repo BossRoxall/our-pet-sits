@@ -19,6 +19,7 @@ import {
   prepareLight,
   type Running,
   siteFaults,
+  unpackaged,
 } from './app.ts';
 
 const OFFERED = 'main.welcome';
@@ -156,7 +157,7 @@ test('a long list of oddities is folded away until asked for', async (t) => {
   assert.deepEqual(shown, wanted);
 });
 
-test('a page drawn again while the move runs shows it running, and ends with it', async (t) => {
+test('a page drawn again while the move runs shows it running, and ends with it', unpackaged, async (t) => {
   const r = await launch(t, await prepareLight(t), {
     expect: OFFERED,
     hold: { step: 'copying', at: 2, ms: 2500 },
@@ -175,7 +176,7 @@ test('a page drawn again while the move runs shows it running, and ends with it'
   assert.equal(await page.getByRole('heading').evaluate((e) => e === document.activeElement), true, 'and on the end');
 });
 
-test('a folder that changes during the move stops it, and nothing has changed', async (t) => {
+test('a folder that changes during the move stops it, and nothing has changed', unpackaged, async (t) => {
   const p = await prepareLight(t);
   const r = await launch(t, p, { expect: OFFERED, hold: { step: 'checking', ms: 2500 } });
   const { page } = r;
@@ -264,7 +265,7 @@ test('pressing Move my sits moves them, and the timeline then comes from the sto
   assert.deepEqual(snapshot(p.family.root), before, 'and it is still unchanged');
 });
 
-test('killed while copying, while checking, or just before the handoff, the page comes back', async (t) => {
+test('killed while copying, while checking, or just before the handoff, the page comes back', unpackaged, async (t) => {
   for (const [step, at] of [
     ['copying', 2],
     ['checking', 2],
@@ -291,7 +292,7 @@ test('killed while copying, while checking, or just before the handoff, the page
   }
 });
 
-test('killed just after the handoff, the next launch opens the store', async (t) => {
+test('killed just after the handoff, the next launch opens the store', unpackaged, async (t) => {
   const p = await prepareLight(t);
   const before = snapshot(p.family.root);
   const r = await launch(t, p, { expect: OFFERED, hold: { step: 'after-rename' } });
@@ -308,7 +309,7 @@ test('killed just after the handoff, the next launch opens the store', async (t)
   assert.deepEqual(snapshot(p.family.root), before, 'her folder is unchanged');
 });
 
-test('a window focus during the move shows progress, and a second start does nothing more', async (t) => {
+test('a window focus during the move shows progress, and a second start does nothing more', unpackaged, async (t) => {
   const p = await prepareLight(t);
   const before = snapshot(p.family.root);
   // Every staging folder the move makes, as it is made.
@@ -402,7 +403,7 @@ test('after the move, the publish record carries across, and publishing sends no
   assert.equal(site.uploads, uploads, 'no photo or video was sent again');
 });
 
-test('a fresh install killed after its first settings write still opens an empty store', async (t) => {
+test('a fresh install killed after its first settings write still opens an empty store', unpackaged, async (t) => {
   const p = await prepare(t);
   const nowhere = path.join(p.userData, 'no such folder');
   const env = { PETSITS_DIR: nowhere };
@@ -452,7 +453,7 @@ test('an earlier launch with the folder gone never makes an empty store', async 
   assert.equal(fs.existsSync(p.store), false, 'no store');
 });
 
-test('Not now while the folder is looked at opens the folder, and the look ends there too', async (t) => {
+test('Not now while the folder is looked at opens the folder, and the look ends there too', unpackaged, async (t) => {
   const r = await launch(t, await prepareLight(t), {
     expect: 'main.looking',
     hold: { step: 'looking', at: 1, ms: 2500 },
@@ -484,26 +485,30 @@ test('Not now while the folder is looked at opens the folder, and the look ends 
   assert.equal(await where(page), 'folder');
 });
 
-test('a move found ended when its page is drawn again says so, even if the look after it fails', async (t) => {
-  // The move waits at its second copy until the app is closed.
-  const r = await launch(t, await prepareLight(t), { expect: OFFERED, hold: { step: 'copying', at: 2 } });
-  const { page } = r;
-  await r.button('Move my sits').click();
-  await r.held;
-  const running = await load(page);
-  assert.ok(!running.ok && running.reason === 'move' && running.moving, 'the move runs');
-  // As if the move ended just as the page was drawn again, and the look at how it ended failed.
-  await r.app.evaluate(({ ipcMain }, answer) => {
-    let n = 0;
-    ipcMain.removeHandler('load');
-    ipcMain.handle('load', () => {
-      if (n++ === 0) return answer;
-      throw new Error('the look failed');
-    });
-    ipcMain.removeHandler('move-join');
-    ipcMain.handle('move-join', () => null);
-  }, running);
-  await page.reload();
-  await page.getByText('The move didn’t finish, so nothing has changed.').waitFor();
-  await page.getByText('The app couldn’t finish the move. Nothing has changed.').waitFor();
-});
+test(
+  'a move found ended when its page is drawn again says so, even if the look after it fails',
+  unpackaged,
+  async (t) => {
+    // The move waits at its second copy until the app is closed.
+    const r = await launch(t, await prepareLight(t), { expect: OFFERED, hold: { step: 'copying', at: 2 } });
+    const { page } = r;
+    await r.button('Move my sits').click();
+    await r.held;
+    const running = await load(page);
+    assert.ok(!running.ok && running.reason === 'move' && running.moving, 'the move runs');
+    // As if the move ended just as the page was drawn again, and the look at how it ended failed.
+    await r.app.evaluate(({ ipcMain }, answer) => {
+      let n = 0;
+      ipcMain.removeHandler('load');
+      ipcMain.handle('load', () => {
+        if (n++ === 0) return answer;
+        throw new Error('the look failed');
+      });
+      ipcMain.removeHandler('move-join');
+      ipcMain.handle('move-join', () => null);
+    }, running);
+    await page.reload();
+    await page.getByText('The move didn’t finish, so nothing has changed.').waitFor();
+    await page.getByText('The app couldn’t finish the move. Nothing has changed.').waitFor();
+  },
+);

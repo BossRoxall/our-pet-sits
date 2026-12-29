@@ -45,6 +45,8 @@ function dockless() {
 }
 /** Set PETSITS_APP to a packaged app's program file to test that instead. */
 const packaged = process.env.PETSITS_APP;
+/** The options of a test that needs the test-only env, which a packaged app ignores: it is skipped against one. */
+export const unpackaged = { skip: packaged ? 'a packaged app ignores the test-only env' : false };
 const program = packaged || dockless();
 
 export const F_USA = '2030-06-10 to 2030-06-20 - USA - Dusty Creek, Nevada';

@@ -1,19 +1,20 @@
 // Safety copies as the app makes them, puts them in iCloud Drive and restores them across a restart. Every launch
-// makes its copy at once and quits instead of relaunching, so a test launches again itself.
+// makes its copy at once and quits instead of relaunching, so a test launches again itself. That takes the test-only
+// env, so none of these run against a packaged app.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import { CLOUD_FOLDER, cloudName, leftOut } from '../../src/main/store/cloud-copies.ts';
-import { listCopies } from '../../src/main/store/copies.ts';
+import { listCopies, makeCopy } from '../../src/main/store/copies.ts';
 import { openReadOnly } from '../../src/main/store/db.ts';
 import { NEWER, NOT_OPENED } from '../../src/main/store/restore.ts';
 import type { CopyListed, LoadResult, OwnedEntry } from '../../src/shared/types.ts';
-import { longDayAt } from '../../src/ui/core/words.ts';
+import { longDayAt, longDayOf } from '../../src/ui/core/words.ts';
 import { tempDir } from '../tmp.ts';
 import { editCopy } from '../unit/copy-fixture.ts';
-import { F1, FIXTURES, launch, type Prepared, prepare, type Running, runToEnd } from './app.ts';
+import { F1, FIXTURES, launch, type Prepared, prepare, type Running, runToEnd, unpackaged } from './app.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 const ENV = { PETSITS_COPY_SOON_MS: '0', PETSITS_RESTART: 'exit' };
@@ -102,7 +103,7 @@ const sitsNamed = (file: string, key: string) => {
   }
 };
 
-test('a copy is made soon after the store opens, and once a day', async (t) => {
+test('a copy is made soon after the store opens, and once a day', unpackaged, async (t) => {
   const { p, r } = await withCopy(t);
   const copies = await listCopies(p.copies);
   assert.equal(copies.length, 1, 'the copy is in its folder');
@@ -112,6 +113,7 @@ test('a copy is made soon after the store opens, and once a day', async (t) => {
     cloudLast: null,
     keep: 7,
     cloud: 'off',
+    stale: false,
   });
   await r.quit();
 
@@ -120,7 +122,7 @@ test('a copy is made soon after the store opens, and once a day', async (t) => {
   assert.equal((await listCopies(p.copies)).length, 1);
 });
 
-test('iCloud Drive gets every copy, and an outage loses none', async (t) => {
+test('iCloud Drive gets every copy, and an outage loses none', unpackaged, async (t) => {
   const { p, r } = await withCopy(t);
   const state = await r.page.evaluate(() => window.petsits!.setCloudCopies(true));
   assert.equal(state.cloud, 'on');
@@ -162,7 +164,7 @@ test('iCloud Drive gets every copy, and an outage loses none', async (t) => {
   assert.equal(fs.existsSync(p.icloud), false, 'no iCloud Drive is made');
 });
 
-test('a restore restarts with the story back, and the store before is a copy of its own', async (t) => {
+test('a restore restarts with the story back, and the store before is a copy of its own', unpackaged, async (t) => {
   const { p, r } = await withCopy(t);
   const was = await storyOf(r);
   await changeStory(r, CHANGED);
@@ -187,7 +189,7 @@ test('a restore restarts with the story back, and the store before is a copy of 
   assert.equal('restore' in settingsOf(p), false);
 });
 
-test('a delete waiting for Undo is finished before the restart', async (t) => {
+test('a delete waiting for Undo is finished before the restart', unpackaged, async (t) => {
   const { p, r } = await withCopy(t);
   const c = await daily(r);
   const e = (await entry(r))!;
@@ -209,7 +211,7 @@ test('a delete waiting for Undo is finished before the restart', async (t) => {
   assert.equal(sitsNamed(path.join(before.dir, 'pets.db'), F1), 0, 'the copy before the restore doesn’t have it');
 });
 
-test('a launch after a stop between the renames opens a store', async (t) => {
+test('a launch after a stop between the renames opens a store', unpackaged, async (t) => {
   const { p, r } = await withCopy(t);
   const was = await storyOf(r);
   await changeStory(r, CHANGED);
@@ -226,7 +228,7 @@ test('a launch after a stop between the renames opens a store', async (t) => {
   assert.equal('restore' in settingsOf(p), false);
 });
 
-test('a restore being undone at a launch is finished, and its Trash is the test’s', async (t) => {
+test('a restore being undone at a launch is finished, and its Trash is the test’s', unpackaged, async (t) => {
   const { p, r } = await withCopy(t);
   await changeStory(r, CHANGED);
   const c = await daily(r);
@@ -252,7 +254,7 @@ test('a restore being undone at a launch is finished, and its Trash is the test�
   assert.equal('restore' in settingsOf(p), false);
 });
 
-test('a restore while something is being edited is refused', async (t) => {
+test('a restore while something is being edited is refused', unpackaged, async (t) => {
   const { p, r } = await withCopy(t);
   const c = await daily(r);
   let closed = false;
@@ -277,7 +279,7 @@ test('a restore while something is being edited is refused', async (t) => {
   assert.equal('restore' in settingsOf(p), false);
 });
 
-test('a restored store that won’t open puts the old one back', async (t) => {
+test('a restored store that won’t open puts the old one back', unpackaged, async (t) => {
   const { p, r } = await withCopy(t);
   await changeStory(r, CHANGED);
   const c = await daily(r);
@@ -289,7 +291,7 @@ test('a restored store that won’t open puts the old one back', async (t) => {
   assert.equal('restore' in settingsOf(p), false);
 });
 
-test('a restore from iCloud Drive makes the small pictures again', async (t) => {
+test('a restore from iCloud Drive makes the small pictures again', unpackaged, async (t) => {
   // Two photos of F1 linked to Photos, as link-checks.test.ts has them.
   const lib = tempDir(t, 'pets-library-');
   for (const f of ['picture-2.jpg', 'picture-3.jpg']) fs.copyFileSync(path.join(FIXTURES, f), path.join(lib, f));
@@ -336,6 +338,8 @@ test('a restore from iCloud Drive makes the small pictures again', async (t) => 
   assert.equal(out.length, 2, 'both small pictures are left out of iCloud Drive');
   await r.page.evaluate(() => window.petsits!.setCloudCopies(true));
   await until('put the copy in iCloud Drive', () => inCloud(p).has(cloudName(local)));
+  // Listed with the setting off too: on a new Mac, they are the way back.
+  await r.page.evaluate(() => window.petsits!.setCloudCopies(false));
   const there = (await listed(r)).copies.find((x) => x.where === 'icloud');
   assert.ok(there, 'the iCloud copy is listed');
   await restore(r, there.name, 'icloud');
@@ -355,7 +359,7 @@ test('a restore from iCloud Drive makes the small pictures again', async (t) => 
   }
 });
 
-test('a copy from a newer app is refused, and nothing changes', async (t) => {
+test('a copy from a newer app is refused, and nothing changes', unpackaged, async (t) => {
   const { p, r } = await withCopy(t);
   const [c] = await listCopies(p.copies);
   await editCopy(c, (db) => db.exec('PRAGMA user_version = 99'));
@@ -374,7 +378,7 @@ test('a copy from a newer app is refused, and nothing changes', async (t) => {
   assert.equal('restore' in settingsOf(p), false);
 });
 
-test('a restore while Photos is being added to is refused', async (t) => {
+test('a restore while Photos is being added to is refused', unpackaged, async (t) => {
   const lib = tempDir(t, 'pets-library-');
   fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({ may: 'yes', items: [], addDelay: 10_000 }));
   const p = await prepare(t, { store: true });
@@ -402,7 +406,7 @@ test('a restore while Photos is being added to is refused', async (t) => {
   assert.equal('restore' in settingsOf(p), false);
 });
 
-test('an unknown copy name is refused', async (t) => {
+test('an unknown copy name is refused', unpackaged, async (t) => {
   const { r } = await withCopy(t);
   await assert.rejects(
     r.page.evaluate(() => window.petsits!.restoreCopy('../x', 'here')),
@@ -428,7 +432,7 @@ async function restoring(r: Running) {
   return r.page.locator('dialog:not(.settings)', { hasText: 'Restore from a safety copy' });
 }
 
-test('Settings shows the last copy and the iCloud Drive setting', async (t) => {
+test('Settings shows the last copy and the iCloud Drive setting', unpackaged, async (t) => {
   const { r } = await withCopy(t);
   const open = await advanced(r);
   await open.getByText('The last one was made', { exact: false }).waitFor();
@@ -446,7 +450,7 @@ test('Settings shows the last copy and the iCloud Drive setting', async (t) => {
   assert.equal(await again.getByRole('checkbox', { name: 'Also keep them in iCloud Drive' }).isChecked(), true);
 });
 
-test('restoring from Settings', async (t) => {
+test('restoring from Settings', unpackaged, async (t) => {
   const { p, r } = await withCopy(t);
   const was = await storyOf(r);
   await changeStory(r, CHANGED);
@@ -469,8 +473,8 @@ test('restoring from Settings', async (t) => {
   await again.getByText('Made before a restore').waitFor();
 });
 
-test('a refused restore says why and changes nothing', async (t) => {
-  const { r } = await withCopy(t);
+test('a refused restore says why and changes nothing', unpackaged, async (t) => {
+  const { p, r } = await withCopy(t);
   const [c] = await listCopies(r.copies);
   await editCopy(c, (db) => db.exec('PRAGMA user_version = 99'));
   let closed = false;
@@ -483,4 +487,59 @@ test('a refused restore says why and changes nothing', async (t) => {
   await d.getByText(NEWER).waitFor();
   await d.locator('.actions').getByRole('button', { name: 'Close', exact: true }).waitFor();
   assert.equal(closed, false, 'the app is still open');
+  assert.equal('restore' in settingsOf(p), false);
+});
+
+test('the restore dialog says it is looking until the copies are listed', unpackaged, async (t) => {
+  const { r } = await withCopy(t);
+  // The list answers only when told to.
+  await r.app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { answer: () => void };
+    ipcMain.removeHandler('copies-list');
+    ipcMain.handle(
+      'copies-list',
+      () =>
+        new Promise((ok) => {
+          g.answer = () => ok({ copies: [], unread: 0 });
+        }),
+    );
+  });
+  const d = await restoring(r);
+  await d.getByText('Looking for safety copies...').waitFor();
+  await d.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await d.waitFor({ state: 'detached' });
+  await r.app.evaluate(() => (globalThis as unknown as { answer: () => void }).answer());
+
+  // Opened again, it says so until the answer comes, and then lists them.
+  const again = await restoring(r);
+  await again.getByText('Looking for safety copies...').waitFor();
+  await r.app.evaluate(() => (globalThis as unknown as { answer: () => void }).answer());
+  await again.getByText('There are no safety copies yet.', { exact: false }).waitFor();
+  assert.equal(await again.getByText('Looking for safety copies...').count(), 0);
+});
+
+test('Settings says when the copies have stopped being made', unpackaged, async (t) => {
+  const DAY = 24 * HOUR;
+  // A store that began 3 days ago, as its records say, and has no copy.
+  const p = await prepare(t, { store: true });
+  const db = new DatabaseSync(path.join(p.store, 'pets.db'));
+  try {
+    db.prepare('UPDATE _migrations SET applied_at = ?').run(new Date(Date.now() - 3 * DAY).toISOString());
+  } finally {
+    db.close();
+  }
+  // No copy is looked for while the test runs.
+  const env = { PETSITS_COPY_SOON_MS: String(10 * 60_000) };
+  const r = await launch(t, p, { env });
+  await (await advanced(r)).getByText('The app hasn’t been able to make a safety copy yet.').waitFor();
+  await r.quit();
+
+  // Its newest daily copy is 3 days old.
+  const made = new Date(Date.now() - 3 * DAY);
+  await makeCopy(p.store, p.copies, { app: '0.10.0', why: 'daily', pin: (fn) => fn(), now: made });
+  const later = await launch(t, p, { env });
+  assert.equal((await later.page.evaluate(() => window.petsits!.copiesState())).stale, true);
+  await (await advanced(later))
+    .getByText(`The app hasn’t been able to make a safety copy since ${longDayOf(made.toISOString())}.`)
+    .waitFor();
 });
