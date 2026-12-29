@@ -12,7 +12,8 @@ import { inTransaction, NewerDatabaseError } from '../store/runner.ts';
 import type { Backend } from './backend.ts';
 
 export interface StoreProblem {
-  problem: 'newer' | 'damaged' | 'missing' | 'busy';
+  /** `unrestored`: a restore couldn't be carried on, so the store isn't opened until it is. */
+  problem: 'newer' | 'damaged' | 'missing' | 'busy' | 'unrestored';
   message: string;
 }
 

@@ -111,5 +111,14 @@ const api: Api = {
   onTextSize: (fn) => ipcRenderer.on('text-size', (_e, step: -1 | 0 | 1) => fn(step)),
   onFocus: (fn) => ipcRenderer.on('focus', () => fn()),
   onProblem: (fn) => ipcRenderer.on('problem', (_e, text: string) => fn(text)),
+  copiesState: call('copies-state'),
+  setCloudCopies: call('copies-cloud'),
+  listCopies: call('copies-list'),
+  restoreCopy: call('restore-copy'),
+  restored: call('restored'),
+  onRestoreProgress: (fn) => {
+    ipcRenderer.removeAllListeners('restore-progress');
+    ipcRenderer.on('restore-progress', (_e, p: Parameters<typeof fn>[0]) => fn(p));
+  },
 };
 contextBridge.exposeInMainWorld('petsits', api);

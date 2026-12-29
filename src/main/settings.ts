@@ -2,10 +2,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
-import type { Prefs } from '../shared/types.ts';
+import type { Prefs, Restored } from '../shared/types.ts';
 import { LIGHT } from './library.ts';
 import { oneAtATime, writeSafely } from './safely.ts';
 import { flush } from './store/files.ts';
+import type { Pending } from './store/restore.ts';
 
 declare const TRIAL: string;
 export const trial = !!TRIAL;
@@ -30,6 +31,12 @@ interface Saved {
   handoff?: string;
   /** She has been offered a look in Photos for the photos added from outside, so it isn't offered again. */
   lookOffered?: boolean;
+  /** The safety copies go to iCloud Drive too. */
+  cloudCopies?: boolean;
+  /** A restore under way, saved before each of its steps, so the next launch carries it on. */
+  restore?: Pending;
+  /** What the last restore did, until the window has asked. */
+  restored?: Restored;
 }
 const file = () => path.join(app.getPath('userData'), 'settings.json');
 /** Whether there were no settings when this launch began. Only a missing file counts: one that can't be read does not. */
@@ -113,3 +120,16 @@ export const markStoreActive = () => lasting({ storeActive: true, handoff: undef
 /** Whether she has been offered a look in Photos for the photos added from outside. */
 export const lookOffered = () => !!read().lookOffered;
 export const setLookOffered = () => change({ lookOffered: true });
+/** Whether the safety copies go to iCloud Drive too. */
+export const cloudCopies = () => !!read().cloudCopies;
+export const setCloudCopies = (on: boolean) => lasting({ cloudCopies: on || undefined });
+/** The restore under way, if there is one. */
+export const pendingRestore = () => read().restore;
+export const setPendingRestore = (p: Pending | undefined) => lasting({ restore: p });
+export const setRestored = (r: Restored) => lasting({ restored: r });
+/** What the last restore did, once: it is forgotten as it is read. */
+export async function takeRestored(): Promise<Restored | null> {
+  const r = read().restored;
+  if (r) await lasting({ restored: undefined });
+  return r ?? null;
+}

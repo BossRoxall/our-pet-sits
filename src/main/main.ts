@@ -22,6 +22,8 @@ import type { Status } from '../shared/status.ts';
 import { goodLink } from '../shared/story.ts';
 import { themeFor } from '../shared/themes.ts';
 import type {
+  CopiesState,
+  CopyListed,
   LoadResult,
   MediaFolder,
   MoveProgress,
@@ -29,6 +31,8 @@ import type {
   PhotoChange,
   PhotosState,
   Ref,
+  Restored,
+  RestoreResult,
   RowKey,
   SaveRequest,
   ShareData,
@@ -70,15 +74,51 @@ import { PHOTOS } from './links.ts';
 import { previewFile, startOnline } from './online.ts';
 import { PhotosError } from './photos.ts';
 import { findPlaces } from './places.ts';
-import { writeSafely } from './safely.ts';
+import { oneAtATime, writeSafely } from './safely.ts';
 import * as settings from './settings.ts';
 import * as share from './share.ts';
 import { StoreBackend, type StoreOptions } from './store/backend.ts';
+import {
+  CLOUD_FOLDER,
+  cloudName,
+  type Fetch,
+  iCloudDrive,
+  keepNewestInCloud,
+  listCloud,
+  putInCloud,
+} from './store/cloud-copies.ts';
+import { type Copy, copiesStopped, dailyCopy, KEEP, lastDaily, listCopies } from './store/copies.ts';
 import { type Barrier, FAILED, type MovePlan, moveFolder, plainly, planMove } from './store/move.ts';
-import { storeDir, storeState } from './store/paths.ts';
+import { copiesDir, realOf, storeDir, storeState } from './store/paths.ts';
+import {
+  applyRestore,
+  clearStaging,
+  endRestore,
+  type Outcome,
+  type Pending,
+  prepareRestore,
+  type Source as RestoreSource,
+  type RestoreStep,
+  undoRestore,
+} from './store/restore.ts';
 import { LIMITS, tidy } from './tidy-cache.ts';
 import { offerToMove, startUpdates } from './updates.ts';
 import { addToPhotos, keepInApp, linkChosen, lookUp, type Which } from './uploads.ts';
+
+/**
+ * Tests: PETSITS_TRASH names a folder that takes what would go to the Trash, before anything can send it there. Each
+ * file is kept: one with a name that is there already gets " (2)", " (3)" and so on.
+ */
+const TEST_TRASH = app.isPackaged ? undefined : process.env.PETSITS_TRASH;
+if (TEST_TRASH)
+  shell.trashItem = async (file) => {
+    const name = path.basename(file);
+    const ext = path.extname(name);
+    let to = path.join(TEST_TRASH, name);
+    for (let n = 2; fs.existsSync(to); n++)
+      to = path.join(TEST_TRASH, `${name.slice(0, name.length - ext.length)} (${n})${ext}`);
+    fs.renameSync(file, to);
+  };
 
 const BACKGROUND = settings.trial || process.env.PETSITS_BACKGROUND;
 /** Tests: the window is never shown and there is no Dock icon, so the Mac stays free to use. */
@@ -110,13 +150,21 @@ let library: L.Library | null = null;
 let backend: Backend | null = null;
 /** Adds to Photos queued or being sent (uploads-add). */
 let addsRunning = 0;
+const ADDING = 'Photos is still being added to. Please try again in a moment.';
+/** Tests: PETSITS_FAIL_OPEN=1 makes the first open of a store a restore has just swapped in throw, once. */
+let failOpen = !app.isPackaged && process.env.PETSITS_FAIL_OPEN === '1';
 /**
  * Every store this launch opens. Opening one marks each add to Photos still being sent as unknown (unfinishedAdds),
- * which is only true after a quit. A store is never swapped once in use, and an add needs one, so none can be
- * running here; this refuses rather than mark a live add unknown, should that ever change.
+ * which is only true after a quit. A store is never swapped while the app runs (a restore swaps it between two
+ * launches), and an add needs one, so none can be running here; this refuses rather than mark a live add unknown,
+ * should that ever change.
  */
 function openStoreBackend(dir: string) {
-  if (addsRunning) throw new Error('Photos is still being added to. Please try again in a moment.');
+  if (addsRunning) throw new Error(ADDING);
+  if (failOpen && swapped) {
+    failOpen = false;
+    throw new Error('The restored store wasn’t opened (PETSITS_FAIL_OPEN).');
+  }
   return new StoreBackend(dir, storeOptions);
 }
 let unsaved = false;
@@ -134,8 +182,9 @@ const data = () => {
 };
 
 /**
- * What this launch keeps its data in, chosen by the first load() and kept. A store, once chosen, is never swapped,
- * and one that can't be opened is shown as a problem: going back to the folder would hide every edit made since.
+ * What this launch keeps its data in, chosen by the first load() and kept. A store, once chosen, is never swapped
+ * while the app runs (a restore swaps it between two launches), and one that can't be opened is shown as a problem:
+ * going back to the folder would hide every edit made since.
  */
 let using: 'folder' | 'store' | null = null;
 const folderAt = (root: string): FolderBackend | null => {
@@ -183,6 +232,9 @@ async function load(): Promise<LoadResult> {
     if (deciding) await deciding;
     if (firstFailed) await decideFirst();
     if (firstFailed) return trouble(firstFailed);
+    // A restore that couldn't be carried on is tried again, and until it is, the store isn't opened.
+    if (unrestored) await decideFirst();
+    if (unrestored) return trouble(unrestored);
     // While a move runs, and after one until the page has seen how it ended, its page is shown and nothing is
     // chosen: during the move the store may be in place already, before the move has finished with it. After a
     // handoff that then failed, the store's problem page is shown instead.
@@ -210,7 +262,7 @@ async function load(): Promise<LoadResult> {
         const c = isFresh(chosen) ? null : chosen;
         if (c && (isProblem(c) || c.kind === 'store')) {
           toStore();
-          const p = isProblem(c) ? c : await openTheStore(c);
+          const p = await openTheStore(c);
           return p ? trouble(p) : loadStore();
         }
         using = 'folder';
@@ -258,30 +310,60 @@ async function useStore(b: Backend): Promise<StoreProblem | null> {
   library = null;
   fillSmalls();
   checkSoon();
+  startCopies();
   return null;
 }
+/** Once a store has been active, it is a store or a problem with one: the folder is never looked at. */
+const chooseStore = () =>
+  chooseBackend({
+    store: storeAt(),
+    active: true,
+    root: () => '',
+    open: openStoreBackend,
+    folder: () => null,
+    light: () => false,
+    first: false,
+    found: () => true,
+  });
+async function useChosen(c: ReturnType<typeof chooseBackend>): Promise<StoreProblem | null> {
+  if (!c || isMove(c) || isFresh(c)) return { problem: 'missing', message: 'The app’s data isn’t there.' };
+  if (isProblem(c)) return c;
+  return useStore(c);
+}
 let opening: Promise<StoreProblem | null> | null = null;
-/** Opens the store, or uses `b`, one that just opened. One at a time: a load meanwhile waits for the same one. */
-function openTheStore(b?: Backend): Promise<StoreProblem | null> {
+/**
+ * Opens the store, or uses `b`: one that just opened, or the problem opening it had. One at a time: a load meanwhile
+ * waits for the same one. A store a restore swapped in at this launch is hers once it has opened, which is written
+ * down before it is used, so no later launch undoes it. One that won't open is put back as it was, and the store
+ * before is opened instead.
+ */
+function openTheStore(b?: Backend | StoreProblem): Promise<StoreProblem | null> {
   // One that is already opening is the one used, so one just opened beside it is closed.
-  if (opening && b) b.close?.();
+  if (opening && b && !isProblem(b)) b.close?.();
   opening ??= (async (): Promise<StoreProblem | null> => {
-    // Once a store has been active, it is a store or a problem with one: the folder is never looked at.
-    const c =
-      b ??
-      chooseBackend({
-        store: storeAt(),
-        active: true,
-        root: () => '',
-        open: openStoreBackend,
-        folder: () => null,
-        light: () => false,
-        first: false,
-        found: () => true,
-      });
-    if (!c || isMove(c) || isFresh(c)) return { problem: 'missing', message: 'The app’s data isn’t there.' };
-    if (isProblem(c)) return c;
-    return useStore(c);
+    const c = b ?? chooseStore();
+    const s = swapped;
+    if (!s) return useChosen(c);
+    swapped = null;
+    if (c && 'kind' in c) {
+      const opened: Pending = { ...s, phase: 'opened' };
+      try {
+        await settings.setPendingRestore(opened);
+      } catch (e) {
+        // Not used until it is written down: Try again carries the restore on, and opens it again.
+        console.info('restore: not written down as opened,', (e as Error).message);
+        c.close?.();
+        unrestored = couldnt();
+        return unrestored;
+      }
+      const p = await useChosen(c);
+      // A problem from useStore here, once `opened` is saved, can't happen today: startStore returns at once when the
+      // store is active, as it is after a restore. Were it to, the record is left at `opened`, never put back: the
+      // restored store did open, so it is hers, and the next launch ends the restore and opens it again.
+      if (!p) await keepRestored(opened);
+      return p;
+    }
+    return (await putBack(s)) ?? useChosen(chooseStore());
   })().finally(() => {
     opening = null;
   });
@@ -347,13 +429,15 @@ let firstFailed: StoreProblem | null = null;
 let occupied: StoreProblem | null = null;
 let deciding: Promise<void> | null = null;
 /**
- * Before anything else at startup, a first launch decides whether it starts with an empty store, and writes down
- * what it found before any other settings write, so no later launch is taken for a first one. If that can't be
- * written, nothing is used or made. A store found instead is opened as load() would be. One at a time: a load while
- * it is tried again waits for the same one.
+ * Before anything else at startup, a restore the last run wrote down is carried on. Then a first launch decides
+ * whether it starts with an empty store, and writes down what it found before any other settings write, so no later
+ * launch is taken for a first one. If that can't be written, nothing is used or made. A store found instead is opened
+ * as load() would be. One at a time: a load while it is tried again waits for the same one.
  */
 function decideFirst(): Promise<void> {
   deciding ??= (async () => {
+    // Every launch, before anything opens the store. A first launch has none to carry on.
+    await carryOnRestore();
     if (!settings.firstLaunch() && !settings.isFresh()) {
       firstFailed = null;
       return;
@@ -377,6 +461,76 @@ function decideFirst(): Promise<void> {
     deciding = null;
   });
   return deciding;
+}
+
+// ---------- a restore, carried on at a launch ----------
+/** A restore this launch swapped in, until the store has opened, or hasn't. */
+let swapped: Pending | null = null;
+/** A restore that couldn't be carried on. The store isn't opened, and Try again tries again. */
+let unrestored: StoreProblem | null = null;
+/** Its page says only that it couldn't finish. Why is in the log, from where it failed. */
+const couldnt = (): StoreProblem => ({
+  problem: 'unrestored',
+  message: 'The app couldn’t finish restoring a safety copy.',
+});
+const toTrash = (f: string) => shell.trashItem(f);
+/** Tests: PETSITS_RESTORE_STOP=after-first-rename quits right after the swap's first rename, as a stop would. */
+const RESTORE_STOP = app.isPackaged ? undefined : process.env.PETSITS_RESTORE_STOP;
+const stopHere = () => {
+  app.exit(0);
+  return new Promise<void>(() => {});
+};
+/** What the window says after the restart. One that can't be written down is only not said. */
+const tellRestored = (r: Restored) =>
+  settings.setRestored(r).catch((e) => console.info('restore: not written down,', (e as Error).message));
+/**
+ * Carries on the restore the last run wrote down, before anything opens the store, and removes the staging folders
+ * an ended run left. Each step is written down before it is taken, so a stop anywhere is carried on by the next
+ * launch. One that fails leaves the record as it is, and the store isn't opened: the record may say it is swapped.
+ */
+async function carryOnRestore() {
+  unrestored = null;
+  const p = settings.pendingRestore();
+  await clearStaging(storeAt(), p?.staging).catch((e) => console.info('restore: staging left,', (e as Error).message));
+  if (!p || swapped) return;
+  let out: Outcome;
+  try {
+    out = await applyRestore(storeAt(), p, {
+      copies: copiesAt(),
+      app: app.getVersion(),
+      save: settings.setPendingRestore,
+      trash: toTrash,
+      ...(RESTORE_STOP === 'after-first-rename' && { afterFirstRename: stopHere }),
+    });
+  } catch (e) {
+    console.info('restore: not carried on,', (e as Error).message);
+    unrestored = couldnt();
+    return;
+  }
+  if (out.did === 'swapped') swapped = p;
+  else if (out.did !== 'none') await tellRestored({ ok: false, why: out.why, made: p.made });
+}
+/** The restored store is in use: the store before goes to the Trash, the copies are kept to their number. */
+async function keepRestored(p: Pending) {
+  await tellRestored({ ok: true, made: p.made });
+  try {
+    await inCopyWork(() => endRestore(p, { copies: copiesAt(), save: settings.setPendingRestore, trash: toTrash }));
+  } catch (e) {
+    // The record says it has opened, so the next launch ends it, and never undoes it.
+    console.info('restore: not ended,', (e as Error).message);
+  }
+}
+/** The restored store won't open, so the store before is put back. If that fails, the store isn't opened. */
+async function putBack(p: Pending): Promise<StoreProblem | null> {
+  try {
+    const out = await undoRestore(storeAt(), p, { save: settings.setPendingRestore, trash: toTrash });
+    if (out.did === 'put back') await tellRestored({ ok: false, why: out.why, made: p.made });
+    return null;
+  } catch (e) {
+    console.info('restore: the store before wasn’t put back,', (e as Error).message);
+    unrestored = couldnt();
+    return unrestored;
+  }
 }
 
 // ---------- the move ----------
@@ -588,6 +742,217 @@ ipcMain.handle('undo-delete', () => {
   clearTimeout(going.timer);
   going = null;
   return true;
+});
+
+// ---------- safety copies ----------
+/** Tests: how soon after the store opens copies are first looked at, and how often after that. */
+const COPY_SOON_MS = Number((!app.isPackaged && process.env.PETSITS_COPY_SOON_MS) || 120_000);
+const COPY_EVERY_MS = Number((!app.isPackaged && process.env.PETSITS_COPY_EVERY_MS) || 3600_000);
+/** Tests: each daily copy sees the clock this much later than the one before. */
+const NOW_STEP_MS = Number((!app.isPackaged && process.env.PETSITS_NOW_STEP_MS) || 0);
+/** Tests: PETSITS_RESTART=exit quits once a restore is ready, rather than opening again, and the test launches. */
+const RESTART_EXITS = !app.isPackaged && process.env.PETSITS_RESTART === 'exit';
+const copiesAt = () => copiesDir(app.getPath('userData'));
+const driveAt = () => iCloudDrive(app.getPath('home'));
+const isDir = (p: string) =>
+  fsp.stat(p).then(
+    (s) => s.isDirectory(),
+    () => false,
+  );
+/**
+ * Work on the copies, one at a time on a chain of its own: the hourly run, putting them in iCloud Drive when that is
+ * turned on, and putting a restore together. Only a copy's snapshot takes a turn of the store's queue.
+ */
+let copyWork: Promise<unknown> = Promise.resolve();
+function inCopyWork<T>(fn: () => Promise<T>): Promise<T> {
+  const run = copyWork.then(fn);
+  copyWork = run.catch(() => {});
+  return run;
+}
+/**
+ * Gets a file in iCloud Drive onto this Mac: the helper is asked every 400 ms until it surely is, for 2 minutes, or
+ * until `signal` says to stop.
+ */
+const fetchFromCloud: Fetch = async (file, signal) => {
+  const photos = fromPhotos.photos;
+  if (!photos) throw new Error('This Mac can’t fetch files from iCloud Drive.');
+  for (const by = Date.now() + 120_000; !(await photos.fetchedSurely(file)); ) {
+    signal?.throwIfAborted();
+    if (Date.now() > by) throw new Error(`${path.basename(file)} wasn’t fetched from iCloud Drive in time`);
+    await new Promise((ok) => setTimeout(ok, 400));
+  }
+};
+/** How long the list to restore from waits for each note in iCloud Drive. One not here by then isn't listed. */
+const NOTE_WAIT_MS = 10_000;
+/** The names of the copies in iCloud Drive, read without opening any of them, so nothing there is fetched. */
+async function namesInCloud(drive: string) {
+  const names = await fsp.readdir(path.join(drive, CLOUD_FOLDER, 'copies')).catch(() => [] as string[]);
+  return new Set(names.filter((n) => !n.startsWith('.')));
+}
+/**
+ * Puts every copy here that iCloud Drive doesn't have yet in it, oldest first, so an outage loses none. Then the
+ * newest are kept there, counting the copies of the store the newest copy here is of.
+ */
+async function putAllInCloud() {
+  const drive = driveAt();
+  const here = await listCopies(copiesAt());
+  const there = await namesInCloud(drive);
+  for (const c of here.toReversed()) {
+    if (there.has(cloudName(c))) continue;
+    await putInCloud(c, drive);
+    console.info(`copies: ${c.name} put in iCloud Drive`);
+  }
+  if (here[0]) await keepNewestInCloud(drive, here[0].note.store, fetchFromCloud);
+}
+let stepped = 0;
+/** A daily copy when one is due, then every copy iCloud Drive doesn't have yet, when that is turned on. */
+const copyRun = () =>
+  inCopyWork(async () => {
+    try {
+      const now = new Date(Date.now() + NOW_STEP_MS * stepped++);
+      await dailyCopy(storeAt(), copiesAt(), { app: app.getVersion(), pin: (fn) => oneAtATime(fn)(), now });
+      if (settings.cloudCopies()) await putAllInCloud();
+    } catch (e) {
+      console.info(`copies: ${(e as Error).message}`);
+    }
+  });
+let copying = false;
+/** Once a store is in use, its copies are looked at soon, and every hour after. */
+function startCopies() {
+  if (copying) return;
+  copying = true;
+  const next = (ms: number) => setTimeout(() => copyRun().finally(() => next(COPY_EVERY_MS)), ms);
+  next(COPY_SOON_MS);
+}
+/** The last copy made, the last one in iCloud Drive (of those here), whether they go there, and if they've stopped. */
+async function copiesState(): Promise<CopiesState> {
+  const here = await listCopies(copiesAt());
+  const drive = driveAt();
+  const there = (await isDir(drive)) ? await namesInCloud(drive) : null;
+  const newest = lastDaily(here, Date.now());
+  const last = newest?.note.made ?? null;
+  const begun = backend instanceof StoreBackend ? backend.begun() : null;
+  return {
+    last,
+    missing: newest?.note.missing?.length ?? 0,
+    cloudLast: (there && here.find((c) => there.has(cloudName(c)))?.note.made) ?? null,
+    keep: KEEP.daily,
+    cloud: !there ? 'no-drive' : settings.cloudCopies() ? 'on' : 'off',
+    stale: copiesStopped(last, begun, Date.now()),
+  };
+}
+/**
+ * The copies in iCloud Drive, when there is a helper to fetch their notes with, whether or not copies go there now:
+ * on a new Mac they are the way back. A note not here within NOTE_WAIT_MS isn't listed, and the last listing is kept
+ * for the restore chosen from it.
+ */
+let inCloudListed: Copy[] = [];
+async function listInCloud() {
+  const drive = driveAt();
+  const found =
+    fromPhotos.photos && (await isDir(drive))
+      ? await listCloud(drive, fetchFromCloud, { within: NOTE_WAIT_MS })
+      : { copies: [] as Copy[], unread: 0 };
+  inCloudListed = found.copies;
+  return found;
+}
+const listedAs = (c: Copy, where: CopyListed['where']): CopyListed => ({
+  name: c.name,
+  where,
+  made: c.note.made,
+  why: c.note.why,
+  sits: c.note.sits,
+  photos: c.note.photos,
+});
+ipcMain.handle('copies-state', () => copiesState());
+ipcMain.handle('copies-cloud', async (_e, on: unknown) => {
+  if (on === true && !(await isDir(driveAt()))) throw new Error('iCloud Drive isn’t turned on on this Mac.');
+  await settings.setCloudCopies(on === true);
+  if (on === true) inCopyWork(putAllInCloud).catch((e) => console.info(`copies: ${(e as Error).message}`));
+  return copiesState();
+});
+ipcMain.handle('copies-list', async () => {
+  const here = await listCopies(copiesAt());
+  const { copies: cloud, unread } = await listInCloud();
+  const copies = [...here.map((c) => listedAs(c, 'here')), ...cloud.map((c) => listedAs(c, 'icloud'))];
+  return { copies: copies.sort((a, b) => b.made.localeCompare(a.made)), unread };
+});
+const EDITING = 'Please finish what you’re editing first, then try again.';
+const UNFINISHED = 'The last restore hasn’t finished yet. Please restart the app, then try again.';
+/** Set just before the restart after a restore, so closing the window asks nothing that could stop it. */
+let restarting = false;
+/**
+ * Why a restore can't restart the app now, or null: an add to Photos would be cut short, a move is running, or the
+ * window would ask before closing, and her answer could stop the restart once the restore is written down.
+ */
+const notNow = () => (addsRunning ? ADDING : moving ? NOT_DURING : unsaved || marked ? EDITING : null);
+let toldAt = 0;
+/** Tells the window how far a restore has come, at most ten times a second except at the start and end of a step. */
+function tellRestore(p: RestoreStep) {
+  if (p.done && p.done < p.of && Date.now() - toldAt < 100) return;
+  toldAt = Date.now();
+  win?.webContents.send('restore-progress', p);
+}
+/**
+ * Puts a copy together beside the store and checks it, then writes the restore down and restarts: the swap is made
+ * at the next launch, before the store opens, so nothing is running then. A delete waiting for Undo is finished
+ * first, against the store as it is now, so the copy of it made at the swap has it.
+ */
+ipcMain.handle('restore-copy', async (_e, name: unknown, where: unknown): Promise<RestoreResult> => {
+  if (using !== 'store' || !backend) throw new Error('The app’s data isn’t open yet.');
+  // A restore before this one that opened has only its ending left, which this one would write over. Any other is
+  // carried on at a launch, before the store opens. One for another store is never acted on, so it goes.
+  let before = settings.pendingRestore();
+  if (before && before.store !== realOf(storeAt())) {
+    console.info(`restore: a record for ${before.store}, not this store, let go`);
+    await settings.setPendingRestore(undefined);
+    before = undefined;
+  }
+  if (before?.phase === 'opened')
+    await inCopyWork(() =>
+      endRestore(before, { copies: copiesAt(), save: settings.setPendingRestore, trash: toTrash }),
+    ).catch((e) => console.info('restore: the last one not ended,', (e as Error).message));
+  else if (before) return { ok: false, why: UNFINISHED };
+  const named = (all: Copy[]) => all.find((c) => c.name === name);
+  const copy =
+    where === 'here'
+      ? named(await listCopies(copiesAt()))
+      : where === 'icloud'
+        ? (named(inCloudListed) ?? named((await listInCloud()).copies))
+        : undefined;
+  if (!copy) throw new Error('There is no safety copy of that name.');
+  const busy = notNow();
+  if (busy) return { ok: false, why: busy };
+  const from: RestoreSource =
+    where === 'icloud' ? { where: 'icloud', copy, drive: driveAt(), fetch: fetchFromCloud } : { where: 'here', copy };
+  const r = await inCopyWork(() => prepareRestore(storeAt(), from, { heard: tellRestore }));
+  if ('refused' in r) return { ok: false, why: r.refused };
+  await finishDelete();
+  // Anything begun while it was put together would be cut short by the restart, or would stop it.
+  const since = notNow();
+  if (since) {
+    await fsp.rm(r.pending.staging, { recursive: true, force: true }); // only the staging folder made just above
+    return { ok: false, why: since };
+  }
+  try {
+    await settings.setPendingRestore(r.pending);
+  } catch (e) {
+    await fsp.rm(r.pending.staging, { recursive: true, force: true }); // only the staging folder made just above
+    throw e;
+  }
+  console.info(`restore: ${copy.name} is ready, restarting`);
+  setTimeout(() => {
+    restarting = true;
+    if (!RESTART_EXITS) app.relaunch();
+    app.quit();
+  }, 300);
+  return { ok: true };
+});
+ipcMain.handle('restored', async () => {
+  // Written once this launch has carried a restore on and opened the store.
+  if (deciding) await deciding;
+  if (opening) await opening;
+  return settings.takeRestored();
 });
 
 // ---------- files for the window ----------
@@ -858,6 +1223,7 @@ function fillSmalls() {
   filling = run;
   fromPhotos
     .fillSmalls(b.links, run.stop.signal)
+    .then(() => console.info('small pictures: done'))
     .catch((e) => console.info('small pictures:', (e as Error).message))
     .finally(() => {
       if (filling !== run) return;
@@ -1240,7 +1606,8 @@ function createWindow() {
     ]).popup();
   });
   win.on('close', (e) => {
-    if (!unsaved && !marked) {
+    // The restore is written down by then, so a prompt now would only stop the restart, not the restore.
+    if (restarting || (!unsaved && !marked)) {
       if (!going) return;
       e.preventDefault();
       finishDelete().then(() => win?.close());

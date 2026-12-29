@@ -17,6 +17,7 @@ import { isAway, notFoundNote, photoMark, whyAway } from './photos-library.ts';
 import { publishDialog, startPublishing } from './publish/dialog.ts';
 import { publishButton, recount } from './publish/since.ts';
 import { trashPhotos } from './remove.ts';
+import { sayRestored } from './restore.ts';
 import { notThisPet, petTools, pictureButton, sameQuestion } from './same-pets.ts';
 import { siteStatus } from './site-status.ts';
 import { nextPendingButton, statusBar, statusFilter, statusMark } from './status.ts';
@@ -56,6 +57,8 @@ export function accept(r: LoadResult | null) {
   if (where === 'store' && !offering) {
     offering = true;
     offerLook().catch(() => {}); // asked again next time
+    // Once: what a restore before this launch did. Later loads have nothing to add.
+    sayRestored().catch(() => {});
   }
   if (r.problems.join() !== told) note(r.problems[0] || '');
   told = r.problems.join();

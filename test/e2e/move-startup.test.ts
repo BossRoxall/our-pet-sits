@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { Page } from 'playwright-core';
-import { launch, makeStore, type Prepared, prepare, prepareLight } from './app.ts';
+import { launch, makeStore, type Prepared, prepare, prepareLight, unpackaged } from './app.ts';
 
 /** Until the move has a page of its own, its result is drawn as a line. */
 const OFFERED = 'main.welcome';
@@ -43,7 +43,7 @@ test('a first launch writes down that it found a folder', async (t) => {
   assert.equal('fresh' in settingsOf(p), false);
 });
 
-test('a folder chosen while a move starts is refused', async (t) => {
+test('a folder chosen while a move starts is refused', unpackaged, async (t) => {
   // The move waits at its second copy until the app is closed.
   const r = await launch(t, await prepareLight(t), { expect: OFFERED, env: { PETSITS_MOVE_HOLD: 'copying:2' } });
   // The picker answers only when told to.
@@ -121,15 +121,19 @@ test('a light folder chosen on the folder pages is offered the move', async (t) 
   assert.ok(!l.ok && l.reason === 'move', 'the move is offered');
 });
 
-test('a first launch that can’t look for the folder still writes down that it looked, and settings still save', async (t) => {
-  const p = await prepare(t);
-  // Looking for the folder throws, as it does when the Mac won't let the app look in Documents.
-  const r = await launch(t, p, { expect: 'main.welcome', env: { PETSITS_ROOT_TRAP: '1' } });
-  const now = await load(r.page);
-  assert.ok(!now.ok && now.reason === 'error', 'today’s page for a folder that can’t be read');
-  assert.equal(settingsOf(p).seen, true);
-  // So the way out, such as choosing the folder, can write settings.
-  const prefs = await r.page.evaluate(() => window.petsits!.getPrefs());
-  await r.page.evaluate((x) => window.petsits!.setPrefs(x as never), { ...prefs, theme: 'harbour' });
-  assert.equal(settingsOf(p).prefs?.theme, 'harbour');
-});
+test(
+  'a first launch that can’t look for the folder still writes down that it looked, and settings still save',
+  unpackaged,
+  async (t) => {
+    const p = await prepare(t);
+    // Looking for the folder throws, as it does when the Mac won't let the app look in Documents.
+    const r = await launch(t, p, { expect: 'main.welcome', env: { PETSITS_ROOT_TRAP: '1' } });
+    const now = await load(r.page);
+    assert.ok(!now.ok && now.reason === 'error', 'today’s page for a folder that can’t be read');
+    assert.equal(settingsOf(p).seen, true);
+    // So the way out, such as choosing the folder, can write settings.
+    const prefs = await r.page.evaluate(() => window.petsits!.getPrefs());
+    await r.page.evaluate((x) => window.petsits!.setPrefs(x as never), { ...prefs, theme: 'harbour' });
+    assert.equal(settingsOf(p).prefs?.theme, 'harbour');
+  },
+);
