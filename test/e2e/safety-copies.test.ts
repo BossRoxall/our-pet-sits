@@ -217,6 +217,57 @@ test('a launch after a stop between the renames opens a store', async (t) => {
   assert.equal('restore' in settingsOf(p), false);
 });
 
+test('a restore being undone at a launch is finished, and its Trash is the test’s', async (t) => {
+  const { p, r } = await withCopy(t);
+  await changeStory(r, CHANGED);
+  const c = await daily(r);
+  await restore(r, c.name);
+  // As a stop part way through putting the store before back would leave it: swapped, and the record undoing.
+  const settings = settingsOf(p);
+  const record = settings.restore;
+  fs.renameSync(record.store, record.aside);
+  fs.renameSync(record.staging, record.store);
+  fs.writeFileSync(
+    path.join(p.userData, 'settings.json'),
+    JSON.stringify({ ...settings, restore: { ...record, phase: 'undoing' } }),
+  );
+
+  const back = await launch(t, p, { env: ENV });
+  assert.match(await storyOf(back), /Pip ate the post/);
+  assert.deepEqual(await restored(back), { ok: false, why: NOT_OPENED, made: c.made });
+  assert.deepEqual(
+    fs.readdirSync(p.trash).filter((n) => n.includes('.failed-')),
+    [path.basename(record.failed)],
+    'the restored store went to the test’s Trash, before any window',
+  );
+  assert.equal('restore' in settingsOf(p), false);
+});
+
+test('a restore while something is being edited is refused', async (t) => {
+  const { p, r } = await withCopy(t);
+  const c = await daily(r);
+  let closed = false;
+  r.app.once('close', () => {
+    closed = true;
+  });
+  for (const busy of [
+    () => window.petsits!.setUnsaved(true),
+    () => {
+      window.petsits!.setUnsaved(false);
+      window.petsits!.setMarked(2);
+    },
+  ]) {
+    await r.page.evaluate(busy);
+    assert.deepEqual(await r.page.evaluate((n) => window.petsits!.restoreCopy(n, 'here'), c.name), {
+      ok: false,
+      why: 'Please finish what you’re editing first, then try again.',
+    });
+  }
+  await new Promise((ok) => setTimeout(ok, 1000));
+  assert.equal(closed, false, 'the app is still open');
+  assert.equal('restore' in settingsOf(p), false);
+});
+
 test('a restored store that won’t open puts the old one back', async (t) => {
   const { p, r } = await withCopy(t);
   await changeStory(r, CHANGED);

@@ -53,7 +53,8 @@ export interface Pending {
   from: string;
   /** When the copy was made, as an ISO time. */
   made: string;
-  phase: 'prepared' | 'copied' | 'swapping' | 'swapped' | 'undoing';
+  /** `opened`: the restored store has opened, so it is hers now and is never undone. Only endRestore is left. */
+  phase: 'prepared' | 'copied' | 'swapping' | 'swapped' | 'opened' | 'undoing';
 }
 export type Outcome =
   | { did: 'none' }
@@ -300,6 +301,11 @@ export async function applyRestore(
   };
   if (at.phase === 'undoing') return undoRestore(store, at, o);
   if (at.phase === 'swapped') return { did: 'swapped' };
+  if (at.phase === 'opened') {
+    // What endRestore does is tried again at each launch until it is done. It never stops the store opening.
+    await endRestore(at, o).catch((e) => console.info('restore: not ended yet,', errorOf(e)));
+    return { did: 'none' };
+  }
 
   if (at.phase === 'prepared' || at.phase === 'copied') {
     const m = await markerOf(at.staging);
@@ -349,10 +355,10 @@ export async function endRestore(p: Pending, o: { copies: string; save: Save; tr
 
 /**
  * Puts the old store back when the restored one won't open, or finishes doing so after a stop. The restored one goes
- * to the Trash.
+ * to the Trash. One that has opened is hers, and is never undone.
  */
 export async function undoRestore(store: string, p: Pending, o: { save: Save; trash: Trash }): Promise<Outcome> {
-  if (p.store !== realOf(store)) return { did: 'none' };
+  if (p.store !== realOf(store) || p.phase === 'opened') return { did: 'none' };
   const at: Pending = { ...p, phase: 'undoing' };
   await o.save(at);
   if (there(at.store) && there(at.aside)) await fsp.rename(at.store, at.failed);

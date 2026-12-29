@@ -194,11 +194,12 @@ function envFor(p: Prepared, env: Record<string, string> = {}): Record<string, s
     PETSITS_DIR: p.family.root,
     PETSITS_HIDDEN: '1',
     ...env,
-    // Last, so neither a store, copies or an iCloud Drive exported where the tests run, nor a test's own env, can
-    // point the app at real ones.
+    // Last, so neither a store, copies, an iCloud Drive or a Trash exported where the tests run, nor a test's own
+    // env, can point the app at real ones.
     PETSITS_STORE: p.store,
     PETSITS_COPIES: p.copies,
     PETSITS_ICLOUD: p.icloud,
+    PETSITS_TRASH: p.trash,
   };
 }
 /**
@@ -289,7 +290,8 @@ export async function launch(
   await page.setViewportSize({ width: 1360, height: 848 });
   page.setDefaultTimeout(Number(process.env.PETSITS_WAIT || 8) * 1000);
   page.on('pageerror', (e) => problems.push(String(e.stack || e)));
-  // Every file is kept: one with a name that is there already gets " (2)", " (3)" and so on.
+  // Every file is kept: one with a name that is there already gets " (2)", " (3)" and so on. PETSITS_TRASH does this
+  // from the start, before any window; this is a second guard.
   await app.evaluate(({ shell }, dir) => {
     shell.trashItem = async (file) => {
       const { existsSync, renameSync } = process.getBuiltinModule('node:fs');

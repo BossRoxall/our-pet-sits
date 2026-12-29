@@ -633,7 +633,7 @@ test('a record for another store is left alone', async (t) => {
   const other = { ...p, store: realOf(tempDir(t, 'pets-other-')) };
   const before = stateOf(s.store);
   const rec = saves();
-  for (const phase of ['prepared', 'copied', 'swapping', 'swapped', 'undoing'] as const)
+  for (const phase of ['prepared', 'copied', 'swapping', 'swapped', 'opened', 'undoing'] as const)
     assert.deepEqual(
       await applyRestore(s.store, { ...other, phase }, { copies: s.copies, app: APP, save: rec.save, trash: s.trash }),
       { did: 'none' },
@@ -695,6 +695,35 @@ test('undoRestore puts the old store back from every state', async (t) => {
       break;
     }
   }
+});
+
+test('a restored store that has opened is never undone', async (t) => {
+  const s = await setup(t);
+  const { p, rec, b } = await restore(t, s, here(s.c));
+  b.close();
+  const opened: Pending = { ...rec.all.at(-1)!, phase: 'opened' };
+  let last: Pending | undefined = opened;
+  const save = async (q: Pending | undefined) => {
+    last = q;
+  };
+  const o = { copies: s.copies, app: APP, save };
+  // Its Trash fails, so the record stays for the next launch, which then can't open the store either.
+  const failing: Trash = async () => {
+    throw new Error('no Trash');
+  };
+  assert.deepEqual(await applyRestore(s.store, opened, { ...o, trash: failing }), { did: 'none' });
+  assert.equal(last, opened, 'kept, to end it later');
+  assert.deepEqual(await undoRestore(s.store, opened, { save, trash: s.trash }), { did: 'none' });
+  assert.equal(last, opened);
+  assert.deepEqual(live(s.store, readStore), s.old, 'the restored store stays');
+  assert.ok(fs.existsSync(p.aside) && !fs.existsSync(p.failed));
+
+  // A later launch whose Trash works ends it.
+  assert.deepEqual(await applyRestore(s.store, opened, { ...o, trash: s.trash }), { did: 'none' });
+  assert.equal(last, undefined);
+  assert.ok(!fs.existsSync(p.aside));
+  assert.deepEqual(fs.readdirSync(s.bin), [path.basename(p.aside)]);
+  assert.deepEqual(live(s.store, readStore), s.old);
 });
 
 test('clearStaging removes only ended runs of ours', async (t) => {
