@@ -368,9 +368,14 @@ test('a long group shows five sits and the rest when asked', async (t) => {
   await area.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   const was = await area.evaluate((el) => el.scrollTop);
   assert.ok(was > 0);
-  await dialog.getByLabel('The stories.', { exact: false }).uncheck();
-  // The box has the keyboard again once the list has been drawn.
-  await page.waitForFunction(() => document.activeElement?.getAttribute('data-choice') === 'stories');
+  const stories = await dialog.getByLabel('The stories.', { exact: false }).elementHandle();
+  await stories!.uncheck();
+  // Drawn again: the box is a new one, and has the keyboard once the list has been drawn. The old one has it until
+  // then, so its going is what says the list is drawn.
+  await page.waitForFunction(
+    (old) => !old.isConnected && document.activeElement?.getAttribute('data-choice') === 'stories',
+    stories,
+  );
   assert.equal(await items.count(), total);
   assert.equal(await dialog.getByRole('button', { name: /^Show all/ }).count(), 0);
   assert.equal(await area.evaluate((el) => el.scrollTop), was);
