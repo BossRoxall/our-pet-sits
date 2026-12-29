@@ -87,7 +87,7 @@ import {
   listCloud,
   putInCloud,
 } from './store/cloud-copies.ts';
-import { type Copy, dailyCopy, KEEP, listCopies } from './store/copies.ts';
+import { type Copy, copiesStopped, dailyCopy, KEEP, lastDaily, listCopies } from './store/copies.ts';
 import { type Barrier, FAILED, type MovePlan, moveFolder, plainly, planMove } from './store/move.ts';
 import { copiesDir, storeDir, storeState } from './store/paths.ts';
 import {
@@ -351,11 +351,15 @@ function openTheStore(b?: Backend | StoreProblem): Promise<StoreProblem | null> 
         await settings.setPendingRestore(opened);
       } catch (e) {
         // Not used until it is written down: Try again carries the restore on, and opens it again.
+        console.info('restore: not written down as opened,', (e as Error).message);
         c.close?.();
-        unrestored = couldnt(e);
+        unrestored = couldnt();
         return unrestored;
       }
       const p = await useChosen(c);
+      // A problem from useStore here, once `opened` is saved, can't happen today: startStore returns at once when the
+      // store is active, as it is after a restore. Were it to, the record is left at `opened`, never put back: the
+      // restored store did open, so it is hers, and the next launch ends the restore and opens it again.
       if (!p) await keepRestored(opened);
       return p;
     }
@@ -464,9 +468,10 @@ function decideFirst(): Promise<void> {
 let swapped: Pending | null = null;
 /** A restore that couldn't be carried on. The store isn't opened, and Try again tries again. */
 let unrestored: StoreProblem | null = null;
-const couldnt = (e: unknown): StoreProblem => ({
-  problem: 'damaged',
-  message: `The app couldn’t finish restoring a safety copy: ${(e as Error).message || String(e)}`,
+/** Its page says only that it couldn't finish. Why is in the log, from where it failed. */
+const couldnt = (): StoreProblem => ({
+  problem: 'unrestored',
+  message: 'The app couldn’t finish restoring a safety copy.',
 });
 const toTrash = (f: string) => shell.trashItem(f);
 /** Tests: PETSITS_RESTORE_STOP=after-first-rename quits right after the swap's first rename, as a stop would. */
@@ -499,7 +504,7 @@ async function carryOnRestore() {
     });
   } catch (e) {
     console.info('restore: not carried on,', (e as Error).message);
-    unrestored = couldnt(e);
+    unrestored = couldnt();
     return;
   }
   if (out.did === 'swapped') swapped = p;
@@ -523,7 +528,7 @@ async function putBack(p: Pending): Promise<StoreProblem | null> {
     return null;
   } catch (e) {
     console.info('restore: the store before wasn’t put back,', (e as Error).message);
-    unrestored = couldnt(e);
+    unrestored = couldnt();
     return unrestored;
   }
 }
@@ -764,15 +769,21 @@ function inCopyWork<T>(fn: () => Promise<T>): Promise<T> {
   copyWork = run.catch(() => {});
   return run;
 }
-/** Gets a file in iCloud Drive onto this Mac: the helper is asked every 400 ms until it surely is, for 2 minutes. */
-const fetchFromCloud: Fetch = async (file) => {
+/**
+ * Gets a file in iCloud Drive onto this Mac: the helper is asked every 400 ms until it surely is, for 2 minutes, or
+ * until `signal` says to stop.
+ */
+const fetchFromCloud: Fetch = async (file, signal) => {
   const photos = fromPhotos.photos;
   if (!photos) throw new Error('This Mac can’t fetch files from iCloud Drive.');
   for (const by = Date.now() + 120_000; !(await photos.fetchedSurely(file)); ) {
+    signal?.throwIfAborted();
     if (Date.now() > by) throw new Error(`${path.basename(file)} wasn’t fetched from iCloud Drive in time`);
     await new Promise((ok) => setTimeout(ok, 400));
   }
 };
+/** How long the list to restore from waits for each note in iCloud Drive. One not here by then isn't listed. */
+const NOTE_WAIT_MS = 10_000;
 /** The names of the copies in iCloud Drive, read without opening any of them, so nothing there is fetched. */
 async function namesInCloud(drive: string) {
   const names = await fsp.readdir(path.join(drive, CLOUD_FOLDER, 'copies')).catch(() => [] as string[]);
@@ -813,28 +824,32 @@ function startCopies() {
   const next = (ms: number) => setTimeout(() => copyRun().finally(() => next(COPY_EVERY_MS)), ms);
   next(COPY_SOON_MS);
 }
-/** The last copy made, the last one in iCloud Drive (of those here), and whether they go there. */
+/** The last copy made, the last one in iCloud Drive (of those here), whether they go there, and if they've stopped. */
 async function copiesState(): Promise<CopiesState> {
   const here = await listCopies(copiesAt());
   const drive = driveAt();
   const there = (await isDir(drive)) ? await namesInCloud(drive) : null;
+  const last = lastDaily(here, Date.now())?.note.made ?? null;
+  const begun = backend instanceof StoreBackend ? backend.begun() : null;
   return {
-    last: here.find((c) => c.note.why === 'daily')?.note.made ?? null,
+    last,
     cloudLast: (there && here.find((c) => there.has(cloudName(c)))?.note.made) ?? null,
     keep: KEEP.daily,
     cloud: !there ? 'no-drive' : settings.cloudCopies() ? 'on' : 'off',
+    stale: copiesStopped(last, begun, Date.now()),
   };
 }
 /**
- * The copies in iCloud Drive, when there is a helper to fetch their notes with. Each note not on this Mac can take
- * minutes to fetch, so the last listing is kept for the restore chosen from it.
+ * The copies in iCloud Drive, when there is a helper to fetch their notes with, whether or not copies go there now:
+ * on a new Mac they are the way back. A note not here within NOTE_WAIT_MS isn't listed, and the last listing is kept
+ * for the restore chosen from it.
  */
 let inCloudListed: Copy[] = [];
 async function listInCloud() {
   const drive = driveAt();
   const found =
     fromPhotos.photos && (await isDir(drive))
-      ? await listCloud(drive, fetchFromCloud)
+      ? await listCloud(drive, fetchFromCloud, { within: NOTE_WAIT_MS })
       : { copies: [] as Copy[], unread: 0 };
   inCloudListed = found.copies;
   return found;
@@ -861,6 +876,9 @@ ipcMain.handle('copies-list', async () => {
   return { copies: copies.sort((a, b) => b.made.localeCompare(a.made)), unread };
 });
 const EDITING = 'Please finish what you’re editing first, then try again.';
+const UNFINISHED = 'The last restore hasn’t finished yet. Please restart the app, then try again.';
+/** Set just before the restart after a restore, so closing the window asks nothing that could stop it. */
+let restarting = false;
 /**
  * Why a restore can't restart the app now, or null: an add to Photos would be cut short, a move is running, or the
  * window would ask before closing, and her answer could stop the restart once the restore is written down.
@@ -880,6 +898,14 @@ function tellRestore(p: RestoreStep) {
  */
 ipcMain.handle('restore-copy', async (_e, name: unknown, where: unknown): Promise<RestoreResult> => {
   if (using !== 'store' || !backend) throw new Error('The app’s data isn’t open yet.');
+  // A restore before this one that opened has only its ending left, which this one would write over. Any other is
+  // carried on at a launch, before the store opens.
+  const before = settings.pendingRestore();
+  if (before?.phase === 'opened')
+    await inCopyWork(() =>
+      endRestore(before, { copies: copiesAt(), save: settings.setPendingRestore, trash: toTrash }),
+    ).catch((e) => console.info('restore: the last one not ended,', (e as Error).message));
+  else if (before) return { ok: false, why: UNFINISHED };
   const named = (all: Copy[]) => all.find((c) => c.name === name);
   const copy =
     where === 'here'
@@ -909,6 +935,7 @@ ipcMain.handle('restore-copy', async (_e, name: unknown, where: unknown): Promis
   }
   console.info(`restore: ${copy.name} is ready, restarting`);
   setTimeout(() => {
+    restarting = true;
     if (!RESTART_EXITS) app.relaunch();
     app.quit();
   }, 300);
@@ -1572,7 +1599,8 @@ function createWindow() {
     ]).popup();
   });
   win.on('close', (e) => {
-    if (!unsaved && !marked) {
+    // The restore is written down by then, so a prompt now would only stop the restart, not the restore.
+    if (restarting || (!unsaved && !marked)) {
       if (!going) return;
       e.preventDefault();
       finishDelete().then(() => win?.close());

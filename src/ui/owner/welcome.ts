@@ -31,7 +31,11 @@ function words({ reason, problem, message, where = '', drive }: Failed): [string
         ? ['Something else was using them. Wait a moment, then press Try again.']
         : problem === 'missing'
           ? ['They aren’t where the app keeps them on this Mac.']
-          : ['Something in them couldn’t be read.', ...(message ? [message] : [])],
+          : problem === 'unrestored'
+            ? [
+                'The app was putting a safety copy in place and couldn’t finish. Nothing has been lost. Press Try again to carry on.',
+              ]
+            : ['Something in them couldn’t be read.', ...(message ? [message] : [])],
       true,
     ];
   if (reason === 'permission') {

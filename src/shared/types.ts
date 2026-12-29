@@ -333,7 +333,7 @@ export type LoadResult =
        * store, which can't be opened: `problem` says why.
        */
       reason: 'missing' | 'gone' | 'wrong' | 'permission' | 'error' | 'cloud' | 'store';
-      problem?: 'newer' | 'damaged' | 'missing' | 'busy';
+      problem?: 'newer' | 'damaged' | 'missing' | 'busy' | 'unrestored';
       message?: string;
       /** Where it was looked for. */
       where?: string;
@@ -359,13 +359,18 @@ export interface ShareData {
   pets?: PetRecord[];
 }
 
-/** The safety copies: when the newest daily one was made, when the newest in iCloud Drive was, and how many stay. */
+/**
+ * The safety copies: when the newest daily one was made, when the newest in iCloud Drive was, how many stay, and
+ * whether they have stopped being made.
+ */
 export interface CopiesState {
   /** ISO, the newest daily copy. */
   last: string | null;
   cloudLast: string | null;
   keep: number;
   cloud: 'on' | 'off' | 'no-drive';
+  /** The newest daily copy is more than 2 days old, or there is none and the store began more than a day ago. */
+  stale: boolean;
 }
 export interface CopyListed {
   name: string;

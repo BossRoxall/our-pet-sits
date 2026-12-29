@@ -28,7 +28,15 @@ const sameCopy = (a: CopyListed, b: CopyListed) => a.made === b.made && b.name.s
 export function restoreDialog() {
   listen();
   let busy = false;
-  const d = dialog(TITLE, [], { mayClose: () => !busy });
+  // Shown at once: the copies in iCloud Drive can take a while to look at.
+  const d = dialog(
+    TITLE,
+    [
+      h('p', { role: 'status' }, 'Looking for safety copies...'),
+      buttons(h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, 'Cancel')),
+    ],
+    { mayClose: () => !busy },
+  );
   api
     .listCopies()
     .then(({ copies, unread }) => {

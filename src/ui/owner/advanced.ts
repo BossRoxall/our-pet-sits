@@ -2,7 +2,7 @@
 import type { CopiesState } from '../../shared/types.ts';
 import { h, problem } from '../core/dom.ts';
 import { setting } from '../core/settings.ts';
-import { longDay, longDayAt } from '../core/words.ts';
+import { longDay, longDayAt, longDayOf } from '../core/words.ts';
 import { api, inStore } from './owner.ts';
 import { lightDialog } from './photos-dialogs.ts';
 import { restoreDialog } from './restore.ts';
@@ -120,7 +120,14 @@ function safetyCopies() {
   const HINT =
     'Copies your sits, stories and the photos that aren’t in your Photos library to iCloud Drive, so they are safe if anything happens to this Mac. Photos in your library are in iCloud Photos already.';
   const show = (s: CopiesState) => {
-    last.textContent = s.last ? `The last one was made ${longDayAt(s.last)}.` : 'None has been made yet.';
+    last.textContent =
+      s.last && s.stale
+        ? `The app hasn’t been able to make a safety copy since ${longDayOf(s.last)}.`
+        : s.last
+          ? `The last one was made ${longDayAt(s.last)}.`
+          : s.stale
+            ? 'The app hasn’t been able to make a safety copy yet.'
+            : 'None has been made yet.';
     box.disabled = s.cloud === 'no-drive';
     box.checked = s.cloud === 'on';
     hint.textContent = s.cloud === 'no-drive' ? 'iCloud Drive isn’t turned on on this Mac.' : HINT;
