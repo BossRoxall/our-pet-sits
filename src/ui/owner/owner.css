@@ -1012,3 +1012,18 @@ dialog.photos-dialog:has(.which, .pairs) {
 .publish-dialog ul.names + .btn {
   margin-bottom: var(--s2);
 }
+.copies {
+  display: grid;
+  gap: var(--s2);
+  max-height: 50vh;
+  overflow: auto;
+}
+.copy {
+  display: flex;
+  gap: 0.7rem;
+  align-items: start;
+  cursor: pointer;
+}
+.copy > span {
+  display: grid;
+}

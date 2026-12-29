@@ -23,6 +23,12 @@ export const longDay = (s: string) => {
   const { y, m, d } = ymd(s);
   return `${d} ${MONTHS[m - 1]} ${y}`;
 };
+const two = (n: number) => String(n).padStart(2, '0');
+/** "<day> at <h:mm>" in this Mac's time, the hour as on a 24-hour clock. */
+export function longDayAt(iso: string) {
+  const d = new Date(iso);
+  return `${longDay(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`)} at ${d.getHours()}:${two(d.getMinutes())}`;
+}
 export const longMonth = (s: string) => `${MONTHS[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}`;
 export function dates(e: Pick<Entry, 'start' | 'end'>) {
   const a = ymd(e.start);

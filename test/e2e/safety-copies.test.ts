@@ -10,6 +10,7 @@ import { listCopies } from '../../src/main/store/copies.ts';
 import { openReadOnly } from '../../src/main/store/db.ts';
 import { NEWER, NOT_OPENED } from '../../src/main/store/restore.ts';
 import type { CopyListed, LoadResult, OwnedEntry } from '../../src/shared/types.ts';
+import { longDayAt } from '../../src/ui/core/words.ts';
 import { tempDir } from '../tmp.ts';
 import { editCopy } from '../unit/copy-fixture.ts';
 import { F1, FIXTURES, launch, type Prepared, prepare, type Running, runToEnd } from './app.ts';
@@ -55,6 +56,14 @@ async function daily(r: Running): Promise<CopyListed> {
   return c;
 }
 const restored = (r: Running) => r.page.evaluate(() => window.petsits!.restored());
+const OK = (made: string) =>
+  `Your sits are back to how they were on ${longDayAt(made)}. What you had before is in a safety copy made just now.`;
+/** What the notice after a restart says. The window asks the app for it itself, once, after it loads. */
+async function said(r: Running) {
+  const d = r.page.locator('dialog:not(.settings)', { hasText: 'Restore from a safety copy' });
+  await d.waitFor();
+  return d.locator('p').first().textContent();
+}
 /** Restores a copy, which says it is restarting, and waits for the app to quit. `answered` runs before it has. */
 async function restore(r: Running, name: string, where: 'here' | 'icloud' = 'here', answered = () => {}) {
   const gone = new Promise<void>((ok) => r.app.once('close', () => ok()));
@@ -163,8 +172,8 @@ test('a restore restarts with the story back, and the store before is a copy of 
 
   const back = await launch(t, p, { env: ENV });
   assert.equal(await storyOf(back), was);
-  assert.deepEqual(await restored(back), { ok: true, made: c.made });
-  assert.equal(await restored(back), null, 'it is said once');
+  assert.equal(await said(back), OK(c.made));
+  assert.equal(await restored(back), null, 'it is said once, and the window has asked');
   assert.ok(
     fs.readdirSync(p.trash).some((n) => n.startsWith(`${path.basename(p.store)}.aside-`)),
     'the store before went to the Trash',
@@ -234,7 +243,7 @@ test('a restore being undone at a launch is finished, and its Trash is the testâ
 
   const back = await launch(t, p, { env: ENV });
   assert.match(await storyOf(back), /Pip ate the post/);
-  assert.deepEqual(await restored(back), { ok: false, why: NOT_OPENED, made: c.made });
+  assert.equal(await said(back), NOT_OPENED);
   assert.deepEqual(
     fs.readdirSync(p.trash).filter((n) => n.includes('.failed-')),
     [path.basename(record.failed)],
@@ -276,7 +285,7 @@ test('a restored store that wonâ€™t open puts the old one back', async (t) => {
 
   const back = await launch(t, p, { env: { ...ENV, PETSITS_FAIL_OPEN: '1' } });
   assert.match(await storyOf(back), /Pip ate the post/);
-  assert.deepEqual(await restored(back), { ok: false, why: NOT_OPENED, made: c.made });
+  assert.equal(await said(back), NOT_OPENED);
   assert.equal('restore' in settingsOf(p), false);
 });
 
@@ -332,7 +341,7 @@ test('a restore from iCloud Drive makes the small pictures again', async (t) => 
   await restore(r, there.name, 'icloud');
 
   const back = await launch(t, p, { env: { ...ENV, ...photos } });
-  assert.deepEqual(await restored(back), { ok: true, made: local.note.made });
+  assert.equal(await said(back), OK(local.note.made));
   await heard(back, /^small pictures: done/);
   await back.quit();
   const db = new DatabaseSync(path.join(p.store, 'pets.db'), { readOnly: true });
@@ -399,4 +408,79 @@ test('an unknown copy name is refused', async (t) => {
     r.page.evaluate(() => window.petsits!.restoreCopy('../x', 'here')),
     /no safety copy/,
   );
+});
+
+/** Settings, opened afresh with Advanced showing. */
+async function advanced(r: Running) {
+  const open = r.page.locator('dialog.settings');
+  if (await open.count()) {
+    await r.page.keyboard.press('Escape');
+    await open.waitFor({ state: 'detached' });
+  }
+  await r.button('Settings').click();
+  await open.locator('summary').filter({ hasText: 'Advanced' }).click();
+  return open;
+}
+/** The restore dialog, opened from Advanced. */
+async function restoring(r: Running) {
+  const open = await advanced(r);
+  await open.getByRole('button', { name: 'Restore from a safety copy', exact: true }).click();
+  return r.page.locator('dialog:not(.settings)', { hasText: 'Restore from a safety copy' });
+}
+
+test('Settings shows the last copy and the iCloud Drive setting', async (t) => {
+  const { r } = await withCopy(t);
+  const open = await advanced(r);
+  await open.getByText('The last one was made', { exact: false }).waitFor();
+  assert.equal(await open.getByText('None is in iCloud Drive yet.').isVisible(), false);
+  const box = open.getByRole('checkbox', { name: 'Also keep them in iCloud Drive' });
+  assert.equal(await box.isChecked(), false);
+  await box.check();
+  await open.getByText('None is in iCloud Drive yet.').waitFor();
+  await until(
+    'put a copy in iCloud Drive',
+    async () => !!(await r.page.evaluate(() => window.petsits!.copiesState())).cloudLast,
+  );
+  const again = await advanced(r);
+  await again.getByText('The last one put in iCloud Drive is from', { exact: false }).waitFor();
+  assert.equal(await again.getByRole('checkbox', { name: 'Also keep them in iCloud Drive' }).isChecked(), true);
+});
+
+test('restoring from Settings', async (t) => {
+  const { p, r } = await withCopy(t);
+  const was = await storyOf(r);
+  await changeStory(r, CHANGED);
+  const d = await restoring(r);
+  const restore = d.getByRole('button', { name: 'Restore', exact: true });
+  assert.equal(await restore.isDisabled(), true, 'nothing is chosen yet');
+  await d.getByRole('radio').first().check();
+  await d.getByText('Everything goes back to how it was on', { exact: false }).waitFor();
+  const gone = new Promise<void>((ok) => r.app.once('close', () => ok()));
+  await restore.click();
+  await gone;
+
+  const back = await launch(t, p, { env: ENV });
+  assert.equal(await storyOf(back), was);
+  const notice = back.page.locator('dialog', { hasText: 'Your sits are back to how they were on' });
+  await notice.waitFor();
+  await notice.getByRole('button', { name: 'OK', exact: true }).click();
+  await notice.waitFor({ state: 'detached' });
+  const again = await restoring(back);
+  await again.getByText('Made before a restore').waitFor();
+});
+
+test('a refused restore says why and changes nothing', async (t) => {
+  const { r } = await withCopy(t);
+  const [c] = await listCopies(r.copies);
+  await editCopy(c, (db) => db.exec('PRAGMA user_version = 99'));
+  let closed = false;
+  r.app.once('close', () => {
+    closed = true;
+  });
+  const d = await restoring(r);
+  await d.getByRole('radio').first().check();
+  await d.getByRole('button', { name: 'Restore', exact: true }).click();
+  await d.getByText(NEWER).waitFor();
+  await d.locator('.actions').getByRole('button', { name: 'Close', exact: true }).waitFor();
+  assert.equal(closed, false, 'the app is still open');
 });

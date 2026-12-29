@@ -7,7 +7,7 @@ import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Locator, Page } from 'playwright-core';
 import { tempDir } from '../tmp.ts';
-import { connected, FIXTURES, fakeKeychain, faults, type Running, siteFaults, start } from './app.ts';
+import { connected, FIXTURES, fakeKeychain, faults, type Running, siteFaults, start, startFolder } from './app.ts';
 
 /** A Photos library with one picture in it, as photos-library.test.ts makes one. */
 function library(t: TestContext) {
@@ -464,4 +464,13 @@ test('a PetSits folder in the home folder, as the note says, opens without being
   const m = await moving(r);
   await m.note.getByRole('button', { name: 'Show the PetSits folder', exact: true }).click();
   assert.deepEqual(await r.app.evaluate(() => (globalThis as unknown as { shown: string[] }).shown), [there]);
+});
+
+test('a folder’s Advanced has no safety copies', async (t) => {
+  const { page, button } = await startFolder(t);
+  await button('Settings').click();
+  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
+  await page.getByRole('button', { name: 'Make a light folder', exact: true }).waitFor();
+  assert.equal(await page.getByText('Safety copies', { exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Restore from a safety copy', exact: true }).count(), 0);
 });
