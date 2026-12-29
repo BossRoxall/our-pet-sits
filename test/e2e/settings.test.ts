@@ -7,7 +7,17 @@ import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Locator, Page } from 'playwright-core';
 import { tempDir } from '../tmp.ts';
-import { connected, FIXTURES, fakeKeychain, faults, type Running, siteFaults, start, startFolder } from './app.ts';
+import {
+  connected,
+  FIXTURES,
+  fakeKeychain,
+  fakePhotos,
+  faults,
+  type Running,
+  siteFaults,
+  start,
+  startFolder,
+} from './app.ts';
 
 /** A Photos library with one picture in it, as photos-library.test.ts makes one. */
 function library(t: TestContext) {
@@ -148,7 +158,7 @@ test('tab order follows what is on screen', async (t) => {
   }
 });
 
-test('tab order follows what is on screen, with Photos', async (t) => {
+test('tab order follows what is on screen, with Photos', fakePhotos, async (t) => {
   const { page, button, family } = await start(t, library(t));
   fs.writeFileSync(
     path.join(family.dir, 'Photos library.json'),

@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { AxeResults, RunOptions } from 'axe-core';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { LINKS } from '../../src/main/links.ts';
 import type { StandIn } from '../site/stand-in.ts';
 import { checkAtEnd, stopAtEnd, tempDir } from '../tmp.ts';
 import { F1, makeFamily } from '../unit/family.ts';
@@ -47,6 +48,40 @@ function dockless() {
 const packaged = process.env.PETSITS_APP;
 /** The options of a test that needs the test-only env, which a packaged app ignores: it is skipped against one. */
 export const unpackaged = { skip: packaged ? 'a packaged app ignores the test-only env' : false };
+/** PETSITS_PHOTOS_GUARD=1 guards an unpackaged run as a packaged one is, to find the tests that need `fakePhotos`. */
+const guarded = !!packaged || !!process.env.PETSITS_PHOTOS_GUARD;
+/**
+ * The options of a test that asks Photos about its photos. A packaged app always has the real helper, so against one
+ * it would ask the computer's own Photos library: it is skipped.
+ */
+export const fakePhotos = { skip: guarded ? 'a packaged app asks the real Photos library' : false };
+/**
+ * Why a launch on `p` would have a packaged app ask the computer's own Photos library, or null: the test names the
+ * stand-in, or its folder or store has a photo linked from Photos, which every launch checks.
+ */
+function realPhotos(p: Prepared, env: Record<string, string>): string | null {
+  if (env.PETSITS_PHOTOS) return 'it needs the stand-in for Photos';
+  const root = env.PETSITS_DIR ?? p.family.root;
+  const records = fs.existsSync(root)
+    ? fs.readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => path.basename(f) === LINKS)
+    : [];
+  if (records.some((f) => /"cloud":/.test(fs.readFileSync(path.join(root, f), 'utf8'))))
+    return 'its folder has photos linked from Photos';
+  const file = path.join(p.store, 'pets.db');
+  if (!fs.existsSync(file)) return null;
+  // A store that can't be read can't have its links checked by the app either.
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    if (db.prepare('SELECT 1 FROM photos WHERE cloud IS NOT NULL LIMIT 1').get())
+      return 'its store has photos linked from Photos';
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
+  return null;
+}
 const program = packaged || dockless();
 
 export const F_USA = '2030-06-10 to 2030-06-20 - USA - Dusty Creek, Nevada';
@@ -189,8 +224,13 @@ export interface Running extends Prepared {
 export async function start(t: TestContext, env: Record<string, string> = {}, flags: string[] = []): Promise<Running> {
   return launch(t, await prepare(t), { env, flags });
 }
-/** What the app is launched with: the test's own folders, and `env`. */
+/**
+ * What the app is launched with: the test's own folders, and `env`. A packaged app is never launched where it would
+ * ask the real Photos library: such a test fails here, before the app starts, until it has `fakePhotos`.
+ */
 function envFor(p: Prepared, env: Record<string, string> = {}): Record<string, string> {
+  const why = guarded ? realPhotos(p, env) : null;
+  if (why) throw new Error(`This test can’t run against a packaged app: ${why}. Give it the fakePhotos option.`);
   return {
     ...(process.env as Record<string, string>),
     PETSITS_DIR: p.family.root,
@@ -209,7 +249,9 @@ function envFor(p: Prepared, env: Record<string, string> = {}): Record<string, s
  * printed. For a launch that a test stops part way.
  */
 export function runToEnd(p: Prepared, env: Record<string, string> = {}): string {
-  return execFileSync(program, [...(packaged ? [] : [project]), `--user-data-dir=${p.userData}`], {
+  // A packaged app would stop only by the test-only env, and has no Trash of the test's but the computer's own.
+  if (packaged) throw new Error('runToEnd needs the test-only env, which a packaged app ignores.');
+  return execFileSync(program, [project, `--user-data-dir=${p.userData}`], {
     env: envFor(p, env),
     encoding: 'utf8',
     timeout: 60_000,

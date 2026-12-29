@@ -7,7 +7,7 @@ import type { Page } from 'playwright-core';
 import { facts } from '../../src/main/facts.ts';
 import { tempDir } from '../tmp.ts';
 import { makeFamily } from '../unit/family.ts';
-import { F1, FIXTURES, faults, openStory, start, startFolder } from './app.ts';
+import { F1, FIXTURES, fakePhotos, faults, openStory, start, startFolder } from './app.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 type Extra = Record<string, unknown>;
@@ -40,84 +40,90 @@ const LINKS = {
   '2030-02-03 11.15.00 IMG_0104.JPG': { size: [40, 30] },
 };
 
-test('photos kept in Photos: seen, opened, shared and taken out, with clear words when they can’t be had', async (t) => {
-  const lib = invented(t);
-  lib.set({ offline: true });
-  const r = await start(t, lib.env);
-  const { page, button, family } = r;
-  const file = path.join(family.dir, 'Photos library.json');
-  fs.writeFileSync(file, JSON.stringify({ format: 1, photos: LINKS }));
-  fs.writeFileSync(
-    path.join(family.dir, 'Photo details.json'),
-    JSON.stringify({ format: 1, photos: { '2030-02-03 11.05.00 IMG_0102.JPG': { caption: 'Pip by the mill' } } }),
-  );
-  await page.reload();
-  await openStory(r);
-  await button(/^All \(/).click();
-  const tile = (n: string) =>
-    page
-      .locator('.tile', { has: page.locator(`img[data-src*="${n}"], .unreadable`) })
-      .filter({ has: page.locator(`[data-src*="${n}"]`) });
-  await page.waitForFunction(() => {
-    const i = document.querySelector<HTMLImageElement>('img[data-src*="IMG_0101"]');
-    return i?.complete && i.naturalWidth > 0;
-  });
+test(
+  'photos kept in Photos: seen, opened, shared and taken out, with clear words when they can’t be had',
+  fakePhotos,
+  async (t) => {
+    const lib = invented(t);
+    lib.set({ offline: true });
+    const r = await start(t, lib.env);
+    const { page, button, family } = r;
+    const file = path.join(family.dir, 'Photos library.json');
+    fs.writeFileSync(file, JSON.stringify({ format: 1, photos: LINKS }));
+    fs.writeFileSync(
+      path.join(family.dir, 'Photo details.json'),
+      JSON.stringify({ format: 1, photos: { '2030-02-03 11.05.00 IMG_0102.JPG': { caption: 'Pip by the mill' } } }),
+    );
+    await page.reload();
+    await openStory(r);
+    await button(/^All \(/).click();
+    const tile = (n: string) =>
+      page
+        .locator('.tile', { has: page.locator(`img[data-src*="${n}"], .unreadable`) })
+        .filter({ has: page.locator(`[data-src*="${n}"]`) });
+    await page.waitForFunction(() => {
+      const i = document.querySelector<HTMLImageElement>('img[data-src*="IMG_0101"]');
+      return i?.complete && i.naturalWidth > 0;
+    });
 
-  // A HEIC from Photos opens as a picture.
-  await tile('IMG_0101').locator('.open').click();
-  await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.stage > img')?.naturalWidth);
-  // The next is only in iCloud, and there is no internet. Then there is.
-  await page.keyboard.press('ArrowRight');
-  await page.locator('.getting', { hasText: 'The full one is in iCloud' }).waitFor();
-  assert.equal(await page.locator('.viewer .about input').first().inputValue(), 'Pip by the mill');
-  const [says, bar] = [
-    await page.locator('.getting').boundingBox(),
-    await page.locator('.viewer .about').boundingBox(),
-  ];
-  assert.ok(says && bar && says.y + says.height <= bar.y, 'the words are above the caption, not under it');
-  await page.screenshot({ path: process.env.SHOTS ? `${process.env.SHOTS}/away.png` : undefined });
-  lib.set();
-  await page.locator('.getting').getByRole('button', { name: 'Try again' }).click();
-  await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.stage > img')?.naturalWidth);
-  // Sharing brings the original here, under its own name.
-  await page.locator('.viewer .top').getByRole('button', { name: 'Share' }).click();
-  await page.locator('.viewer .top').getByRole('button', { name: 'Shared' }).waitFor();
-  const chosen = path.join(family.dir, 'Selected images', '2030-02-03 11.05.00 IMG_0102.JPG');
-  assert.deepEqual(fs.readFileSync(chosen), fs.readFileSync(path.join(FIXTURES, 'picture-3.jpg')));
-  await page.keyboard.press('ArrowRight');
-  await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.stage > video')?.readyState || 0) >= 2);
-  await page.keyboard.press('ArrowRight');
-  await page.locator('.getting', { hasText: 'hasn’t been found in Photos' }).waitFor();
-  await page.keyboard.press('Escape');
+    // A HEIC from Photos opens as a picture.
+    await tile('IMG_0101').locator('.open').click();
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.stage > img')?.naturalWidth);
+    // The next is only in iCloud, and there is no internet. Then there is.
+    await page.keyboard.press('ArrowRight');
+    await page.locator('.getting', { hasText: 'The full one is in iCloud' }).waitFor();
+    assert.equal(await page.locator('.viewer .about input').first().inputValue(), 'Pip by the mill');
+    const [says, bar] = [
+      await page.locator('.getting').boundingBox(),
+      await page.locator('.viewer .about').boundingBox(),
+    ];
+    assert.ok(says && bar && says.y + says.height <= bar.y, 'the words are above the caption, not under it');
+    await page.screenshot({ path: process.env.SHOTS ? `${process.env.SHOTS}/away.png` : undefined });
+    lib.set();
+    await page.locator('.getting').getByRole('button', { name: 'Try again' }).click();
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.stage > img')?.naturalWidth);
+    // Sharing brings the original here, under its own name.
+    await page.locator('.viewer .top').getByRole('button', { name: 'Share' }).click();
+    await page.locator('.viewer .top').getByRole('button', { name: 'Shared' }).waitFor();
+    const chosen = path.join(family.dir, 'Selected images', '2030-02-03 11.05.00 IMG_0102.JPG');
+    assert.deepEqual(fs.readFileSync(chosen), fs.readFileSync(path.join(FIXTURES, 'picture-3.jpg')));
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(
+      () => (document.querySelector<HTMLVideoElement>('.stage > video')?.readyState || 0) >= 2,
+    );
+    await page.keyboard.press('ArrowRight');
+    await page.locator('.getting', { hasText: 'hasn’t been found in Photos' }).waitFor();
+    await page.keyboard.press('Escape');
 
-  // Nothing was ever asked of Photos but to look.
-  const asked = fs
-    .readFileSync(path.join(lib.dir, 'asked.txt'), 'utf8')
-    .trim()
-    .split('\n')
-    .map((l) => JSON.parse(l).do);
-  assert.deepEqual([...new Set(asked)].sort(), ['here', 'original', 'small']);
+    // Nothing was ever asked of Photos but to look.
+    const asked = fs
+      .readFileSync(path.join(lib.dir, 'asked.txt'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l).do);
+    assert.deepEqual([...new Set(asked)].sort(), ['here', 'original', 'small']);
 
-  // Taking one out of the entry leaves Photos alone, and it stays out.
-  await page.locator('.photos-head').getByRole('button', { name: 'Remove photos' }).click();
-  await tile('IMG_0101').locator('.open').click();
-  await button('Take 1 out').click();
-  const ask = page.getByRole('dialog', { name: 'Take 1 photo out of this entry?' });
-  await ask.getByText('nothing changes there').waitFor();
-  await ask.getByRole('button', { name: 'Take out' }).click();
-  await page.getByText('1 photo taken out of this entry.').waitFor();
-  const after = JSON.parse(fs.readFileSync(file, 'utf8')).photos;
-  assert.deepEqual(after['2030-02-03 11.00.00 IMG_0101.HEIC'], { cloud: 'c1', later: 'kept', out: true });
-  assert.equal(Object.keys(after).length, 4);
-  const media = await page.evaluate(async () => {
-    const all = await window.petsits!.load();
-    return all.ok ? all.entries.flatMap((e) => e.media.map((m) => `${m.from}: ${m.name}`)) : [];
-  });
-  assert.ok(!media.some((m) => m.includes('IMG_0101')));
-  assert.ok(media.includes('Selected images: 2030-02-03 11.05.00 IMG_0102.JPG'));
-});
+    // Taking one out of the entry leaves Photos alone, and it stays out.
+    await page.locator('.photos-head').getByRole('button', { name: 'Remove photos' }).click();
+    await tile('IMG_0101').locator('.open').click();
+    await button('Take 1 out').click();
+    const ask = page.getByRole('dialog', { name: 'Take 1 photo out of this entry?' });
+    await ask.getByText('nothing changes there').waitFor();
+    await ask.getByRole('button', { name: 'Take out' }).click();
+    await page.getByText('1 photo taken out of this entry.').waitFor();
+    const after = JSON.parse(fs.readFileSync(file, 'utf8')).photos;
+    assert.deepEqual(after['2030-02-03 11.00.00 IMG_0101.HEIC'], { cloud: 'c1', later: 'kept', out: true });
+    assert.equal(Object.keys(after).length, 4);
+    const media = await page.evaluate(async () => {
+      const all = await window.petsits!.load();
+      return all.ok ? all.entries.flatMap((e) => e.media.map((m) => `${m.from}: ${m.name}`)) : [];
+    });
+    assert.ok(!media.some((m) => m.includes('IMG_0101')));
+    assert.ok(media.includes('Selected images: 2030-02-03 11.05.00 IMG_0102.JPG'));
+  },
+);
 
-test('with Photos turned off everything that is in the folder still works', async (t) => {
+test('with Photos turned off everything that is in the folder still works', fakePhotos, async (t) => {
   const lib = invented(t);
   lib.set({ may: 'no' });
   const r = await start(t, lib.env);
@@ -141,7 +147,7 @@ test('with Photos turned off everything that is in the folder still works', asyn
 const shot = (page: Page, name: string) =>
   process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : null;
 
-test('a light folder is made, connected, and given more photos', async (t) => {
+test('a light folder is made, connected, and given more photos', fakePhotos, async (t) => {
   const home = tempDir(t, 'pets-made-');
   const to = path.join(home, 'PetSits');
   const full = await start(t, { PETSITS_LIGHT_TO: to });
@@ -245,75 +251,79 @@ test('a light folder is made, connected, and given more photos', async (t) => {
   assert.ok(Object.entries(details).some(([n, d]) => n.endsWith('IMG_9.JPG') && (d as { caption?: string }).caption));
 });
 
-test('many that might be there are sorted a page at a time, and a wrong answer can be taken back', async (t) => {
-  const lib = invented(t);
-  const names = Array.from(
-    { length: 14 },
-    (_, i) => `2030-02-03 12.${String(i + 10)}.00 pic ${'abcdefghijklmn'[i]}.jpg`,
-  );
-  const items = names.map((n, i) => ({
-    id: `p${i}`,
-    cloud: `k${i}`,
-    name: `${n.slice(20)}`,
-    kind: 'photo',
-    taken: Date.parse(`2030-02-03T12:${i + 10}:00Z`) / 1000,
-    size: [9, 9],
-    file: 'picture-3.jpg',
-  }));
-  // The last one could be either of two.
-  items.push({ ...items[13], id: 'p99', cloud: 'k99' });
-  lib.set({ items });
-  const r = await start(t, lib.env);
-  const { page, button, family } = r;
-  const file = path.join(family.dir, 'Photos library.json');
-  const links = () =>
-    Object.values(JSON.parse(fs.readFileSync(file, 'utf8')).photos) as { cloud?: string; none?: boolean }[];
-  fs.writeFileSync(file, JSON.stringify({ photos: Object.fromEntries(names.map((n) => [n, { size: [40, 30] }])) }));
-  fs.mkdirSync(path.join(family.dir, 'Small pictures'));
-  for (const n of names)
-    fs.copyFileSync(path.join(FIXTURES, 'picture-2.jpg'), path.join(family.dir, 'Small pictures', `${n}.jpg`));
-  await page.reload();
-  await page.waitForSelector('main.globe-page');
-  await button('Settings').click();
-  await page.getByRole('heading', { name: 'Photos', exact: true }).waitFor();
-  await button('Connect to Photos').click();
-  await button('Look for all of them').click();
-  await page.getByText('14 photos and videos might be there').waitFor();
-  await page.getByRole('button', { name: 'Choose', exact: true }).click();
-  await page.getByRole('heading', { name: 'Are these the same?' }).waitFor();
-  await page.getByText('1 to 12 of 13.').waitFor();
-  await page.waitForFunction(() =>
-    [0, 1].every((i) => document.querySelectorAll<HTMLImageElement>('.pair img')[i]?.naturalWidth),
-  );
-  await shot(page, 'pairs');
-  assert.deepEqual(await faults(page), []);
-  assert.ok(await page.getByRole('button', { name: 'Connect', exact: true }).isDisabled());
-  await button('Tick all').click();
-  await page.getByRole('checkbox', { name: /pic b/ }).uncheck();
-  await button('Connect 11 and go on').click();
-  await page.getByText('13 to 13 of 13.').waitFor();
-  assert.equal(links().filter((l) => l.cloud).length, 11);
-  await button('Skip these').click();
+test(
+  'many that might be there are sorted a page at a time, and a wrong answer can be taken back',
+  fakePhotos,
+  async (t) => {
+    const lib = invented(t);
+    const names = Array.from(
+      { length: 14 },
+      (_, i) => `2030-02-03 12.${String(i + 10)}.00 pic ${'abcdefghijklmn'[i]}.jpg`,
+    );
+    const items = names.map((n, i) => ({
+      id: `p${i}`,
+      cloud: `k${i}`,
+      name: `${n.slice(20)}`,
+      kind: 'photo',
+      taken: Date.parse(`2030-02-03T12:${i + 10}:00Z`) / 1000,
+      size: [9, 9],
+      file: 'picture-3.jpg',
+    }));
+    // The last one could be either of two.
+    items.push({ ...items[13], id: 'p99', cloud: 'k99' });
+    lib.set({ items });
+    const r = await start(t, lib.env);
+    const { page, button, family } = r;
+    const file = path.join(family.dir, 'Photos library.json');
+    const links = () =>
+      Object.values(JSON.parse(fs.readFileSync(file, 'utf8')).photos) as { cloud?: string; none?: boolean }[];
+    fs.writeFileSync(file, JSON.stringify({ photos: Object.fromEntries(names.map((n) => [n, { size: [40, 30] }])) }));
+    fs.mkdirSync(path.join(family.dir, 'Small pictures'));
+    for (const n of names)
+      fs.copyFileSync(path.join(FIXTURES, 'picture-2.jpg'), path.join(family.dir, 'Small pictures', `${n}.jpg`));
+    await page.reload();
+    await page.waitForSelector('main.globe-page');
+    await button('Settings').click();
+    await page.getByRole('heading', { name: 'Photos', exact: true }).waitFor();
+    await button('Connect to Photos').click();
+    await button('Look for all of them').click();
+    await page.getByText('14 photos and videos might be there').waitFor();
+    await page.getByRole('button', { name: 'Choose', exact: true }).click();
+    await page.getByRole('heading', { name: 'Are these the same?' }).waitFor();
+    await page.getByText('1 to 12 of 13.').waitFor();
+    await page.waitForFunction(() =>
+      [0, 1].every((i) => document.querySelectorAll<HTMLImageElement>('.pair img')[i]?.naturalWidth),
+    );
+    await shot(page, 'pairs');
+    assert.deepEqual(await faults(page), []);
+    assert.ok(await page.getByRole('button', { name: 'Connect', exact: true }).isDisabled());
+    await button('Tick all').click();
+    await page.getByRole('checkbox', { name: /pic b/ }).uncheck();
+    await button('Connect 11 and go on').click();
+    await page.getByText('13 to 13 of 13.').waitFor();
+    assert.equal(links().filter((l) => l.cloud).length, 11);
+    await button('Skip these').click();
 
-  // Then those with several likely ones.
-  await page.getByRole('heading', { name: 'Which one is it?' }).waitFor();
-  assert.equal(await page.locator('.like').count(), 2);
-  await button('None of these').click();
-  await page.getByText('That was the last one.').waitFor();
-  assert.equal(links().filter((l) => l.none).length, 1);
-  await button(/^Done$/).click();
-  await page.keyboard.press('Escape');
-  await button('Settings').click();
-  await page.getByRole('heading', { name: 'Photos', exact: true }).waitFor();
-  await button('Connect to Photos').click();
-  await page.getByText('You said that 1 photo or video isn’t in Photos.').waitFor();
-  await page.getByText('2 photos and videos haven’t been found').waitFor();
-  await shot(page, 'ask-again');
-  assert.deepEqual(await faults(page), []);
-  await button('Ask me again').click();
-  await page.getByText('3 photos and videos might be there').waitFor();
-  assert.equal(links().filter((l) => l.none).length, 0);
-});
+    // Then those with several likely ones.
+    await page.getByRole('heading', { name: 'Which one is it?' }).waitFor();
+    assert.equal(await page.locator('.like').count(), 2);
+    await button('None of these').click();
+    await page.getByText('That was the last one.').waitFor();
+    assert.equal(links().filter((l) => l.none).length, 1);
+    await button(/^Done$/).click();
+    await page.keyboard.press('Escape');
+    await button('Settings').click();
+    await page.getByRole('heading', { name: 'Photos', exact: true }).waitFor();
+    await button('Connect to Photos').click();
+    await page.getByText('You said that 1 photo or video isn’t in Photos.').waitFor();
+    await page.getByText('2 photos and videos haven’t been found').waitFor();
+    await shot(page, 'ask-again');
+    assert.deepEqual(await faults(page), []);
+    await button('Ask me again').click();
+    await page.getByText('3 photos and videos might be there').waitFor();
+    assert.equal(links().filter((l) => l.none).length, 0);
+  },
+);
 
 test('only the videos of a sit can be shown', async (t) => {
   const r = await start(t);
@@ -333,41 +343,45 @@ test('only the videos of a sit can be shown', async (t) => {
   assert.ok((await page.locator('.tile').count()) > 1);
 });
 
-test('a folder in iCloud Drive opens when its files are here, and the app says where it’s better kept', async (t) => {
-  const home = fs.realpathSync(tempDir(t, 'pets-home-'));
-  const lib = invented(t);
-  const root = path.join(home, 'Documents', 'OurPetSits');
-  const { root: made } = makeFamily(t);
-  fs.cpSync(made, root, { recursive: true });
-  lib.set({ cloud: true, waiting: 0 });
-  const r = await start(t, { ...lib.env, HOME: home, PETSITS_DIR: root });
-  const { page, button } = r;
-  const says = page.getByRole('dialog', { name: 'This folder is in iCloud Drive' });
-  await says.waitFor();
-  await shot(page, 'icloud');
-  assert.deepEqual(await faults(page), []);
-  await says.getByRole('button', { name: 'Not now' }).click();
-  await button('Settings').click();
-  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
-  await page.getByRole('heading', { name: 'Moving to a new Mac', exact: true }).waitFor();
-  await page.getByText('This folder is in iCloud Drive. Move it to your home folder before copying it').waitFor();
-  await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
-  await button('About iCloud Drive').click();
-  await says.getByRole('button', { name: 'Leave it there' }).click();
-  await page.keyboard.press('Escape');
+test(
+  'a folder in iCloud Drive opens when its files are here, and the app says where it’s better kept',
+  fakePhotos,
+  async (t) => {
+    const home = fs.realpathSync(tempDir(t, 'pets-home-'));
+    const lib = invented(t);
+    const root = path.join(home, 'Documents', 'OurPetSits');
+    const { root: made } = makeFamily(t);
+    fs.cpSync(made, root, { recursive: true });
+    lib.set({ cloud: true, waiting: 0 });
+    const r = await start(t, { ...lib.env, HOME: home, PETSITS_DIR: root });
+    const { page, button } = r;
+    const says = page.getByRole('dialog', { name: 'This folder is in iCloud Drive' });
+    await says.waitFor();
+    await shot(page, 'icloud');
+    assert.deepEqual(await faults(page), []);
+    await says.getByRole('button', { name: 'Not now' }).click();
+    await button('Settings').click();
+    await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
+    await page.getByRole('heading', { name: 'Moving to a new Mac', exact: true }).waitFor();
+    await page.getByText('This folder is in iCloud Drive. Move it to your home folder before copying it').waitFor();
+    await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
+    await button('About iCloud Drive').click();
+    await says.getByRole('button', { name: 'Leave it there' }).click();
+    await page.keyboard.press('Escape');
 
-  // Opened again, it isn't brought up, and what isn't here yet is waited for.
-  lib.set({ cloud: true, waiting: 2 });
-  await page.reload();
-  await page.getByRole('heading', { name: 'Fetching the folder from iCloud' }).waitFor({ timeout: 15_000 });
-  await page.getByText('2 files with stories and lists aren’t on this Mac yet').waitFor();
-  await shot(page, 'icloud-wait');
-  assert.deepEqual(await faults(page), []);
-  lib.set({ cloud: true, waiting: 0 });
-  await page.waitForSelector('main.globe-page', { timeout: 15_000 });
-  await page.waitForTimeout(900);
-  assert.equal(await says.count(), 0);
-});
+    // Opened again, it isn't brought up, and what isn't here yet is waited for.
+    lib.set({ cloud: true, waiting: 2 });
+    await page.reload();
+    await page.getByRole('heading', { name: 'Fetching the folder from iCloud' }).waitFor({ timeout: 15_000 });
+    await page.getByText('2 files with stories and lists aren’t on this Mac yet').waitFor();
+    await shot(page, 'icloud-wait');
+    assert.deepEqual(await faults(page), []);
+    lib.set({ cloud: true, waiting: 0 });
+    await page.waitForSelector('main.globe-page', { timeout: 15_000 });
+    await page.waitForTimeout(900);
+    assert.equal(await says.count(), 0);
+  },
+);
 
 test('the version is under the name, and says since when', async (t) => {
   const r = await start(t);
@@ -412,7 +426,7 @@ test('the version is under the name, and says since when', async (t) => {
   assert.equal(await page.evaluate(() => window.petsits!.versionSince()), today);
 });
 
-test('photos for a new entry are looked for on its days, and kept until it is saved', async (t) => {
+test('photos for a new entry are looked for on its days, and kept until it is saved', fakePhotos, async (t) => {
   const lib = invented(t);
   const taken = (d: string) => Date.parse(`${d}T12:00:00Z`) / 1000;
   const items: Extra[] = Array.from({ length: 450 }, (_, i) => ({

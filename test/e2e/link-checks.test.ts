@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { LoadResult, OwnedEntry } from '../../src/shared/types.ts';
 import { tempDir } from '../tmp.ts';
-import { F1, FIXTURES, launch, openStory, type Prepared, prepare, type Running } from './app.ts';
+import { F1, FIXTURES, fakePhotos, launch, openStory, type Prepared, prepare, type Running } from './app.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 const DAY = 25 * 3600_000;
@@ -134,31 +134,35 @@ async function marks(r: Running) {
   return Object.fromEntries(e.media.map((m) => [m.name, m.notFound]));
 }
 
-test('a photo missing from Photos on two launches a day apart is marked, and found again it isn’t', async (t) => {
-  const { p, lib, set, env } = await linked(t, { smalls: [N.c9] });
-  seedMiss(p, N.c9, 'c9');
-  const r = await launch(t, p, { env });
-  assert.match(await r.said(/^links: /m), /^links: 4 checked, 1 missed, 0 found again$/);
-  const m = await marks(r);
-  assert.equal(m[N.c9], 'missed');
-  assert.equal(m[N.c1], undefined);
-  await openStory(r);
-  await tile(r, 'IMG_0109').locator('.not-found').waitFor();
-  await r.quit();
+test(
+  'a photo missing from Photos on two launches a day apart is marked, and found again it isn’t',
+  fakePhotos,
+  async (t) => {
+    const { p, lib, set, env } = await linked(t, { smalls: [N.c9] });
+    seedMiss(p, N.c9, 'c9');
+    const r = await launch(t, p, { env });
+    assert.match(await r.said(/^links: /m), /^links: 4 checked, 1 missed, 0 found again$/);
+    const m = await marks(r);
+    assert.equal(m[N.c9], 'missed');
+    assert.equal(m[N.c1], undefined);
+    await openStory(r);
+    await tile(r, 'IMG_0109').locator('.not-found').waitFor();
+    await r.quit();
 
-  set({ items: [item('c1'), item('c2'), item('c3'), item('c9')] });
-  fs.rmSync(path.join(lib, 'asked.txt'));
-  const again = await launch(t, p, { env });
-  assert.match(await again.said(/^links: /m), /^links: 4 checked, 0 missed, 0 found again$/);
-  assert.equal((await marks(again))[N.c9], undefined);
-  await openStory(again);
-  await tile(again, 'IMG_0109').waitFor();
-  await tile(again, 'IMG_0109').locator('.not-found').waitFor({ state: 'detached' });
-  assert.equal(row(p, N.c9).last, null, 'its row of misses is gone');
-  assert.ok(fs.existsSync(path.join(lib, 'asked.txt')), 'Photos was asked');
-});
+    set({ items: [item('c1'), item('c2'), item('c3'), item('c9')] });
+    fs.rmSync(path.join(lib, 'asked.txt'));
+    const again = await launch(t, p, { env });
+    assert.match(await again.said(/^links: /m), /^links: 4 checked, 0 missed, 0 found again$/);
+    assert.equal((await marks(again))[N.c9], undefined);
+    await openStory(again);
+    await tile(again, 'IMG_0109').waitFor();
+    await tile(again, 'IMG_0109').locator('.not-found').waitFor({ state: 'detached' });
+    assert.equal(row(p, N.c9).last, null, 'its row of misses is gone');
+    assert.ok(fs.existsSync(path.join(lib, 'asked.txt')), 'Photos was asked');
+  },
+);
 
-test('a photo given a new cloud id in Photos is found again by its name, time and size', async (t) => {
+test('a photo given a new cloud id in Photos is found again by its name, time and size', fakePhotos, async (t) => {
   const { p, env } = await linked(t, { items: [item('c1'), item('c2'), item('c3'), item('c9', { cloud: 'c9b' })] });
   seedMiss(p, N.c9, 'c9');
   const r = await launch(t, p, { env });
@@ -169,7 +173,7 @@ test('a photo given a new cloud id in Photos is found again by its name, time an
   assert.equal(now.last, null, 'it has no row of misses now');
 });
 
-test('with Photos not allowed, nothing is checked, until it is', async (t) => {
+test('with Photos not allowed, nothing is checked, until it is', fakePhotos, async (t) => {
   const { p, set, env } = await linked(t, { may: 'no' });
   seedMiss(p, N.c9, 'c9');
   const before = row(p, N.c9);
@@ -188,7 +192,7 @@ test('with Photos not allowed, nothing is checked, until it is', async (t) => {
   assert.equal((await marks(r))[N.c9], 'missed');
 });
 
-test('Connect to Photos in the store asks about near ones and connects one', async (t) => {
+test('Connect to Photos in the store asks about near ones and connects one', fakePhotos, async (t) => {
   const near = item('c5', { id: 'h5', name: 'IMG_7777.JPG', taken: clock('2030-02-03 11.15.00 x') });
   const name = '2030-02-03 11.15.00 IMG_0104.JPG';
   const { p, env } = await linked(t, { items: [near], links: { [name]: { size: [40, 30] } } });
@@ -205,7 +209,7 @@ test('Connect to Photos in the store asks about near ones and connects one', asy
   assert.equal(row(p, name).cloud, 'c5');
 });
 
-test('the mark explains itself, and the viewer offers to take the photo out', async (t) => {
+test('the mark explains itself, and the viewer offers to take the photo out', fakePhotos, async (t) => {
   const { p, set, env } = await linked(t);
   // On the first launch c9 is in Photos, and opening it keeps its original in the app's cache.
   set({ items: [item('c1'), item('c2'), item('c3'), item('c9')] });
@@ -254,7 +258,7 @@ test('the mark explains itself, and the viewer offers to take the photo out', as
   assert.ok(row.small && fs.existsSync(path.join(p.store, row.small)), 'its small picture is still in the store');
 });
 
-test('a photo never found in Photos has the same kind of mark', async (t) => {
+test('a photo never found in Photos has the same kind of mark', fakePhotos, async (t) => {
   const { p, env } = await linked(t, {
     links: { [N.c1]: { cloud: 'c1' }, [N.c2]: { cloud: 'c2' }, [N.c3]: { cloud: 'c3' }, [N.c9]: { size: [40, 30] } },
     smalls: [N.c9],
@@ -268,7 +272,7 @@ test('a photo never found in Photos has the same kind of mark', async (t) => {
   await viewer(r).locator('.not-found-note').getByRole('button', { name: 'Take it out of this entry' }).waitFor();
 });
 
-test('a click on the mark does what a click on its tile does', async (t) => {
+test('a click on the mark does what a click on its tile does', fakePhotos, async (t) => {
   const { p, env } = await linked(t, {
     links: { [N.c1]: { cloud: 'c1' }, [N.c2]: { cloud: 'c2' }, [N.c3]: { cloud: 'c3' }, [N.c9]: { size: [40, 30] } },
     smalls: [N.c9],
@@ -288,7 +292,7 @@ test('a click on the mark does what a click on its tile does', async (t) => {
   await r.page.getByText('Removing photos: 1 marked').waitFor();
 });
 
-test('a photo that is found shows no mark', async (t) => {
+test('a photo that is found shows no mark', fakePhotos, async (t) => {
   const { p, env } = await linked(t);
   const r = await launch(t, p, { env });
   await r.said(/^links: /m);
@@ -300,7 +304,7 @@ test('a photo that is found shows no mark', async (t) => {
   assert.equal(await viewer(r).locator('.not-found-note').count(), 0);
 });
 
-test('when the fetch fails too, the words show once', async (t) => {
+test('when the fetch fails too, the words show once', fakePhotos, async (t) => {
   const { p, env } = await linked(t, { smalls: [N.c9] });
   seedMiss(p, N.c9, 'c9');
   const r = await launch(t, p, { env });
@@ -314,7 +318,7 @@ test('when the fetch fails too, the words show once', async (t) => {
   assert.equal(await viewer(r).getByText(MISSED_WORDS).count(), 1);
 });
 
-test('taken out from the edit form, the tile goes and typed captions stay', async (t) => {
+test('taken out from the edit form, the tile goes and typed captions stay', fakePhotos, async (t) => {
   const { p, env } = await linked(t, { smalls: [N.c9] });
   seedMiss(p, N.c9, 'c9');
   const r = await launch(t, p, { env });
@@ -336,7 +340,7 @@ test('taken out from the edit form, the tile goes and typed captions stay', asyn
   assert.equal(await caption.inputValue(), 'Pip asleep by the fire');
 });
 
-test('a check that changes marks behind an open viewer shows them once it closes', async (t) => {
+test('a check that changes marks behind an open viewer shows them once it closes', fakePhotos, async (t) => {
   const { p, set, env } = await linked(t, { smalls: [N.c9] });
   // The check looks for c9 again in Photos before it is done, and that waits.
   set({ slow: 4000 });
