@@ -146,6 +146,38 @@ test('a small picture another row or a kept file also names is never left out', 
   assert.ok(cloud.note.files.some((f) => f.path === 'small/8.jpg'));
 });
 
+test('a small picture also named by a row with no small_for is never left out', async (t) => {
+  const { store, local, drive } = await setup(t);
+  const db = openDb(path.join(store, DB));
+  try {
+    // 9 is like 11 in all but small_for, so Photos can't give its small picture again.
+    db.run(
+      "UPDATE photos SET linked = 1, cloud = 'cloud-9', is_out = 0, own = NULL, copy = NULL, small = 'small/11.jpg', small_for = NULL WHERE id = 9",
+    );
+  } finally {
+    db.close();
+  }
+  assert.deepEqual([...live(store, leftOut)], ['small/8.jpg']);
+  const cloud = await putInCloud(await make(store, local, T0), drive);
+  assert.ok(cloud.note.files.some((f) => f.path === 'small/11.jpg'));
+});
+
+test('seven iCloud copies dated later than now never push out the one just put there', async (t) => {
+  const { store, local, drive } = await setup(t);
+  const ahead: Copy[] = [];
+  for (let d = 0; d < 7; d++) {
+    change(store, `ahead ${d}`);
+    ahead.push(await putInCloud(await make(store, local, days(30 + d)), drive));
+  }
+  change(store, 'now');
+  const now = await putInCloud(await make(store, local, T0), drive);
+  await keepNewestInCloud(drive, now.note.store, fetched, T0.getTime() + 60_000);
+  const left = (await listCloud(drive, fetched)).copies.map((c) => c.name);
+  assert.ok(left.includes(now.name), 'the copy just put there is kept');
+  assert.equal(left.length, 7);
+  assert.ok(!left.includes(ahead[0].name), 'a copy dated later goes first');
+});
+
 test('a file missing from a local copy stays missing in iCloud, with nothing in the pool for it', async (t) => {
   const { store, local, drive } = await setup(t);
   const [gone, smallGone] = ['files/2.jpg', 'small/11.jpg'];

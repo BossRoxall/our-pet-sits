@@ -369,7 +369,12 @@ export interface CopiesState {
   cloudLast: string | null;
   keep: number;
   cloud: 'on' | 'off' | 'no-drive';
-  /** The newest daily copy is more than 2 days old, or there is none and the store began more than a day ago. */
+  /** How many files the newest daily copy couldn't find. */
+  missing: number;
+  /**
+   * The newest daily copy is more than 2 days old, or there is none and the store first ran with copies more than a
+   * day ago.
+   */
   stale: boolean;
 }
 export interface CopyListed {

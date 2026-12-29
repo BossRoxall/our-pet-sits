@@ -211,25 +211,39 @@ async function markerPid(dir: string): Promise<number | null> {
   }
 }
 
+const made = (c: Copy, now: number) => Date.parse(c.note.made) <= now;
 /**
- * Whether a copy is let go, being the `n`th newest of its kind: past the KEEP newest, and for a copy made before a
- * restore, made more than KEEP_BEFORE_MS ago too.
+ * Copies, newest first, in the order they are kept: those made by `now` first, then those dated later, by a clock
+ * that was wrong. So the copy just made is never the one let go, and those go first.
+ */
+export const ranked = <C extends Copy>(all: C[], now: number): C[] => [
+  ...all.filter((c) => made(c, now)),
+  ...all.filter((c) => !made(c, now)),
+];
+
+/**
+ * Whether a copy is let go, ranked the `n`th of its kind: past the KEEP first, and for a copy made before a restore,
+ * made more than KEEP_BEFORE_MS ago, or dated later than now, too.
  */
 export function spare(note: CopyNote, n: number, now: number): boolean {
   if (n <= KEEP[note.why]) return false;
-  return note.why === 'daily' || now - Date.parse(note.made) > KEEP_BEFORE_MS;
+  const age = now - Date.parse(note.made);
+  return note.why === 'daily' || age < 0 || age > KEEP_BEFORE_MS;
 }
 
 /**
- * Keeps the copies `spare` doesn't let go of, and removes the folders of copies that an ended run was making. A
+ * Keeps the copies `spare` doesn't let go of, and the newest daily copy with no file missing however old it is, so
+ * a file that goes missing is still in a copy. Then removes the folders of copies that an ended run was making. A
  * folder is removed only if it is a copy, or has our marker with another run's pid.
  */
 export async function keepNewest(copies: string, now = Date.now()): Promise<void> {
+  const all = ranked(await listCopies(copies), now);
+  const whole = all.find((c) => c.note.why === 'daily' && !c.note.missing?.length);
   const left = new Map<CopyWhy, number>();
-  for (const c of await listCopies(copies)) {
+  for (const c of all) {
     const n = (left.get(c.note.why) ?? 0) + 1;
     left.set(c.note.why, n);
-    if (spare(c.note, n, now)) await fsp.rm(c.dir, { recursive: true, force: true });
+    if (c !== whole && spare(c.note, n, now)) await fsp.rm(c.dir, { recursive: true, force: true });
   }
   for (const name of await fsp.readdir(copies).catch(() => [])) {
     const dir = path.join(copies, name);
@@ -406,11 +420,14 @@ export const lastDaily = (all: Copy[], now: number): Copy | undefined =>
 
 /**
  * Whether the copies have stopped, for Settings to say so: the newest daily one is more than STALE_MS old, or there
- * is none and the store began more than FIRST_DUE_MS ago. `begun` is when it began, if its records say.
+ * is none and the store first ran with copies more than FIRST_DUE_MS ago. `begun` is when it did, if its records
+ * say. One dated later than now, by a clock that was wrong, says nothing.
  */
 export function copiesStopped(last: string | null, begun: string | null, now: number): boolean {
   if (last) return now - Date.parse(last) > STALE_MS;
-  return !!begun && now - Date.parse(begun) > FIRST_DUE_MS;
+  if (!begun) return false;
+  const since = now - Date.parse(begun);
+  return since >= 0 && since > FIRST_DUE_MS;
 }
 
 /** Makes a daily copy when the newest one is more than EVERY_MS old, or there is none, then keeps the newest. */

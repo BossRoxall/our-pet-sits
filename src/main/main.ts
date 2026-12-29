@@ -89,7 +89,7 @@ import {
 } from './store/cloud-copies.ts';
 import { type Copy, copiesStopped, dailyCopy, KEEP, lastDaily, listCopies } from './store/copies.ts';
 import { type Barrier, FAILED, type MovePlan, moveFolder, plainly, planMove } from './store/move.ts';
-import { copiesDir, storeDir, storeState } from './store/paths.ts';
+import { copiesDir, realOf, storeDir, storeState } from './store/paths.ts';
 import {
   applyRestore,
   clearStaging,
@@ -829,10 +829,12 @@ async function copiesState(): Promise<CopiesState> {
   const here = await listCopies(copiesAt());
   const drive = driveAt();
   const there = (await isDir(drive)) ? await namesInCloud(drive) : null;
-  const last = lastDaily(here, Date.now())?.note.made ?? null;
+  const newest = lastDaily(here, Date.now());
+  const last = newest?.note.made ?? null;
   const begun = backend instanceof StoreBackend ? backend.begun() : null;
   return {
     last,
+    missing: newest?.note.missing?.length ?? 0,
     cloudLast: (there && here.find((c) => there.has(cloudName(c)))?.note.made) ?? null,
     keep: KEEP.daily,
     cloud: !there ? 'no-drive' : settings.cloudCopies() ? 'on' : 'off',
@@ -899,8 +901,13 @@ function tellRestore(p: RestoreStep) {
 ipcMain.handle('restore-copy', async (_e, name: unknown, where: unknown): Promise<RestoreResult> => {
   if (using !== 'store' || !backend) throw new Error('The app’s data isn’t open yet.');
   // A restore before this one that opened has only its ending left, which this one would write over. Any other is
-  // carried on at a launch, before the store opens.
-  const before = settings.pendingRestore();
+  // carried on at a launch, before the store opens. One for another store is never acted on, so it goes.
+  let before = settings.pendingRestore();
+  if (before && before.store !== realOf(storeAt())) {
+    console.info(`restore: a record for ${before.store}, not this store, let go`);
+    await settings.setPendingRestore(undefined);
+    before = undefined;
+  }
   if (before?.phase === 'opened')
     await inCopyWork(() =>
       endRestore(before, { copies: copiesAt(), save: settings.setPendingRestore, trash: toTrash }),

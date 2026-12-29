@@ -92,12 +92,13 @@ export class StoreBackend implements Backend {
     const on = row('moved_on');
     return from && on ? { from, on } : null;
   }
-  /** When the store began, as an ISO time: when its first migration ran. Null when its records don't say. */
+  /**
+   * When the store first ran with safety copies, as an ISO time: when migration 5, which gave it the store_id every
+   * copy carries, ran. Null when its records don't say.
+   */
   begun(): string | null {
     try {
-      return (
-        this.db.get<{ at: string }>('SELECT applied_at AS at FROM _migrations ORDER BY version LIMIT 1')?.at ?? null
-      );
+      return this.db.get<{ at: string }>('SELECT applied_at AS at FROM _migrations WHERE version = 5')?.at ?? null;
     } catch {
       return null;
     }

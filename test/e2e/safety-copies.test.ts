@@ -113,6 +113,7 @@ test('a copy is made soon after the store opens, and once a day', unpackaged, as
     cloudLast: null,
     keep: 7,
     cloud: 'off',
+    missing: 0,
     stale: false,
   });
   await r.quit();
@@ -534,12 +535,23 @@ test('Settings says when the copies have stopped being made', unpackaged, async 
   await (await advanced(r)).getByText('The app hasn’t been able to make a safety copy yet.').waitFor();
   await r.quit();
 
-  // Its newest daily copy is 3 days old.
+  // Its newest daily copy is 3 days old, and couldn't find one of its files.
+  const ro = new DatabaseSync(path.join(p.store, 'pets.db'), { readOnly: true });
+  let own: string;
+  try {
+    ({ own } = ro.prepare('SELECT own FROM photos WHERE own IS NOT NULL LIMIT 1').get() as { own: string });
+  } finally {
+    ro.close();
+  }
+  fs.rmSync(path.join(p.store, own));
   const made = new Date(Date.now() - 3 * DAY);
   await makeCopy(p.store, p.copies, { app: '0.10.0', why: 'daily', pin: (fn) => fn(), now: made });
   const later = await launch(t, p, { env });
-  assert.equal((await later.page.evaluate(() => window.petsits!.copiesState())).stale, true);
-  await (await advanced(later))
+  const state = await later.page.evaluate(() => window.petsits!.copiesState());
+  assert.deepEqual([state.stale, state.missing], [true, 1]);
+  const open = await advanced(later);
+  await open
     .getByText(`The app hasn’t been able to make a safety copy since ${longDayOf(made.toISOString())}.`)
     .waitFor();
+  await open.getByText('The last copy couldn’t find 1 file.').waitFor();
 });

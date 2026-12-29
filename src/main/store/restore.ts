@@ -320,8 +320,9 @@ export async function applyRestore(
     try {
       await makeCopy(at.store, o.copies, { app: o.app, why: 'before restore', pin: (fn) => fn() });
     } catch (e) {
-      await fsp.rm(at.staging, { recursive: true, force: true });
-      return refuse(NOT_NOW, `no copy of the store as it is now: ${errorOf(e)}`);
+      console.info('restore: no copy of the store as it is now:', errorOf(e));
+      await fsp.rm(at.staging, { recursive: true, force: true }).catch(() => {});
+      return refuse(NOT_NOW, 'no copy of the store as it is now');
     }
     await next('copied');
   }

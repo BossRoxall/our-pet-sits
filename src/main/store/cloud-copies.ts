@@ -15,6 +15,7 @@ import {
   MAKING,
   makeDir,
   NOTE,
+  ranked,
   spare,
   storeFiles,
 } from './copies.ts';
@@ -47,9 +48,9 @@ export function leftOut(db: Db): Set<string> {
   const misses = db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'link_misses'")
     ? 'AND NOT EXISTS (SELECT 1 FROM link_misses m WHERE m.photo_id = p.id)'
     : '';
-  // A row whose small picture Photos can give again.
+  // A row whose small picture Photos can give again. Never NULL, so NOT of it is never NULL either.
   const again = `(p.linked = 1 AND p.cloud IS NOT NULL AND p.is_out = 0 AND p.own IS NULL AND p.copy IS NULL
-    AND p.small_for = p.cloud ${misses})`;
+    AND p.small_for IS p.cloud ${misses})`;
   const out = db.all<{ small: string }>(`SELECT p.small FROM photos p WHERE p.small IS NOT NULL AND ${again}`);
   const set = new Set(out.map((r) => r.small));
   const kept = db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kept'")
@@ -274,7 +275,7 @@ export async function keepNewestInCloud(drive: string, store: string, fetch: Fet
   if (unread) return;
   const left = new Map<string, number>();
   const kept: Copy[] = [];
-  for (const c of copies) {
+  for (const c of ranked(copies, now)) {
     const mine = c.note.store === store;
     const n = (left.get(c.note.why) ?? 0) + (mine ? 1 : 0);
     left.set(c.note.why, n);

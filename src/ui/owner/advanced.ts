@@ -2,7 +2,7 @@
 import type { CopiesState } from '../../shared/types.ts';
 import { h, problem } from '../core/dom.ts';
 import { setting } from '../core/settings.ts';
-import { longDay, longDayAt, longDayOf } from '../core/words.ts';
+import { count, longDay, longDayAt, longDayOf } from '../core/words.ts';
 import { api, inStore } from './owner.ts';
 import { lightDialog } from './photos-dialogs.ts';
 import { restoreDialog } from './restore.ts';
@@ -114,6 +114,7 @@ function storeNotes() {
 /** How often the app makes a safety copy, whether they also go to iCloud Drive, and the way back from one. */
 function safetyCopies() {
   const last = h('p', { class: 'hint' });
+  const lost = h('p', { class: 'hint', hidden: true });
   const cloud = h('p', { class: 'hint', hidden: true });
   const hint = h('p', { class: 'hint' });
   const box = h('input', { type: 'checkbox', disabled: true }) as HTMLInputElement;
@@ -128,6 +129,11 @@ function safetyCopies() {
           : s.stale
             ? 'The app hasn’t been able to make a safety copy yet.'
             : 'None has been made yet.';
+    lost.hidden = !s.missing;
+    lost.textContent =
+      s.missing === 1
+        ? 'The last copy couldn’t find 1 file.'
+        : `The last copy couldn’t find ${count(s.missing)} of its files.`;
     box.disabled = s.cloud === 'no-drive';
     box.checked = s.cloud === 'on';
     hint.textContent = s.cloud === 'no-drive' ? 'iCloud Drive isn’t turned on on this Mac.' : HINT;
@@ -158,6 +164,7 @@ function safetyCopies() {
       h('h4', {}, 'Safety copies'),
       h('p', {}, 'The app makes a safety copy of your sits each day and keeps the last 7 on this Mac.'),
       last,
+      lost,
       h('label', { class: 'check' }, box, 'Also keep them in iCloud Drive'),
       hint,
       cloud,

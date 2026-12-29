@@ -403,6 +403,38 @@ test('copiesStopped: more than 2 days since the last, or none a day after the st
   assert.equal(copiesStopped(null, at(-23), now), false);
   assert.equal(copiesStopped(null, at(-25), now), true);
   assert.equal(copiesStopped(null, null, now), false, 'with no record of when it began, nothing is said');
+  assert.equal(copiesStopped(null, at(48), now), false, 'nor when that is later than now');
+});
+
+test('seven daily copies dated later than now never push out the one just made', async (t) => {
+  const { store, copies } = await setup(t);
+  t.mock.method(console, 'info', () => {});
+  const ahead: Copy[] = [];
+  for (let d = 0; d < 7; d++) ahead.push(await make(store, copies, { now: days(30 + d) }));
+  const now = await dailyCopy(store, copies, { app: '0.10.0', pin, now: hours(0) });
+  assert.ok(now);
+  const left = (await listCopies(copies)).map((c) => c.name);
+  assert.ok(left.includes(now.name), 'the copy just made is kept');
+  assert.equal(left.length, 7);
+  assert.ok(!left.includes(ahead[0].name), 'a copy dated later goes first');
+  // An hour on, it is the last one, so none is due, and nothing more goes.
+  assert.equal(await dailyCopy(store, copies, { app: '0.10.0', pin, now: hours(1) }), null);
+  assert.equal((await listCopies(copies)).length, 7);
+});
+
+test('the newest daily copy with nothing missing is kept past the 7', async (t) => {
+  const { store, copies } = await setup(t);
+  const whole = await make(store, copies, { now: days(0) });
+  fs.rmSync(path.join(store, live(store, storeFiles).find((p) => p.startsWith('files/'))!));
+  const missing: Copy[] = [];
+  for (let d = 1; d <= 8; d++) missing.push(await make(store, copies, { now: days(d) }));
+  assert.ok(missing.every((c) => c.note.missing?.length === 1));
+  await keepNewest(copies, days(9).getTime());
+  assert.deepEqual(
+    (await listCopies(copies)).map((c) => c.name),
+    [...missing.slice(1).reverse(), whole].map((c) => c.name),
+    'the 7 newest, and the one with nothing missing',
+  );
 });
 
 test('the copies folder can’t be in iCloud’s places, in the store, or around it', async (t) => {
