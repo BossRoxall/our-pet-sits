@@ -223,10 +223,11 @@ export async function prepareRestore(
     }
 
     // 7. The check, reading every file.
-    o.heard?.({ step: 'checking', done: 0, of: 1 });
-    const failed = await checkCopy(staging, checked, { sums: true });
+    const failed = await checkCopy(staging, checked, {
+      sums: true,
+      heard: (done, of) => o.heard?.({ step: 'checking', done, of }),
+    });
     if (failed) throw new Error(`the copy didn’t pass its check: ${failed}`);
-    o.heard?.({ step: 'checking', done: 1, of: 1 });
 
     // 8. Everything flushed, then marked as checked.
     for (const f of copied) await flush(f);
@@ -295,7 +296,9 @@ export async function applyRestore(
     at = { ...at, phase };
     await o.save(at);
   };
-  const refuse = async (why: string): Promise<Outcome> => {
+  /** Clears the record and says `why`, with `reason` in the log. */
+  const refuse = async (why: string, reason: string): Promise<Outcome> => {
+    console.info(`restore: ${at.from} refused:`, reason);
     await o.save(undefined);
     return { did: 'refused', why, from: at.from };
   };
@@ -309,15 +312,16 @@ export async function applyRestore(
 
   if (at.phase === 'prepared' || at.phase === 'copied') {
     const m = await markerOf(at.staging);
-    if (m?.id !== at.id || m.checked !== true) return refuse(NOT_WHOLE);
+    if (!m) return refuse(NOT_WHOLE, 'the staging folder has no marker');
+    if (m.id !== at.id) return refuse(NOT_WHOLE, 'the staging folder is another restore’s');
+    if (m.checked !== true) return refuse(NOT_WHOLE, 'the staging folder wasn’t checked');
   }
   if (at.phase === 'prepared') {
     try {
       await makeCopy(at.store, o.copies, { app: o.app, why: 'before restore', pin: (fn) => fn() });
     } catch (e) {
-      console.info('restore: no copy of the store as it is now:', errorOf(e));
       await fsp.rm(at.staging, { recursive: true, force: true });
-      return refuse(NOT_NOW);
+      return refuse(NOT_NOW, `no copy of the store as it is now: ${errorOf(e)}`);
     }
     await next('copied');
   }
@@ -335,7 +339,13 @@ export async function applyRestore(
     } else if (there(at.aside) && there(at.staging)) await fsp.rename(at.staging, at.store);
     else if (!there(at.store) && there(at.aside))
       return undoRestore(store, at, o); // the staging folder has gone: the old store goes back
-    else return refuse(NOT_WHOLE);
+    else if (there(at.store) && there(at.aside) && !there(path.join(at.store, RESTORING))) {
+      // The staging folder became the store, and the store has opened, which took its marker: it is hers now, as
+      // in the opened phase, and is never refused or undone.
+      await next('opened');
+      await endRestore(at, o).catch((e) => console.info('restore: not ended yet,', errorOf(e)));
+      return { did: 'none' };
+    } else return refuse(NOT_WHOLE, 'the store and the staging folder aren’t where the record says');
     await flush(path.dirname(at.store));
     await next('swapped');
     return { did: 'swapped' };
@@ -362,10 +372,9 @@ export async function undoRestore(store: string, p: Pending, o: { save: Save; tr
   const at: Pending = { ...p, phase: 'undoing' };
   await o.save(at);
   if (there(at.store) && there(at.aside)) await fsp.rename(at.store, at.failed);
-  if (there(at.aside)) {
-    await fsp.rename(at.aside, at.store);
-    await flush(path.dirname(at.store));
-  }
+  if (there(at.aside)) await fsp.rename(at.aside, at.store);
+  // Every time, as a run stopped just after the rename back may not have flushed it.
+  await flush(path.dirname(at.store));
   if (there(at.failed)) await o.trash(at.failed);
   await o.save(undefined);
   return { did: 'put back', why: NOT_OPENED, from: at.from };

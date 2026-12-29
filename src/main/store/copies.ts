@@ -16,7 +16,13 @@ import { checkPlace, DB, realOf, stamp } from './paths.ts';
 import { checkCompatible } from './runner.ts';
 
 export const KEEP = { daily: 7, 'before restore': 3 } as const;
+/** A copy made before a restore is kept this long, beyond the KEEP newest of them. */
+export const KEEP_BEFORE_MS = 30 * 24 * 60 * 60 * 1000;
 export const EVERY_MS = 20 * 60 * 60 * 1000;
+/** Settings says the copies have stopped when the newest daily one is older than this. */
+export const STALE_MS = 2 * 24 * 60 * 60 * 1000;
+/** Or, when there is none, once the store began longer ago than this. */
+export const FIRST_DUE_MS = 24 * 60 * 60 * 1000;
 export const NOTE = 'copy.json';
 /** The marker of a copy being made: { pid, time }. */
 export const MAKING = '.making';
@@ -42,6 +48,8 @@ export interface CopyNote {
   sits: number;
   photos: number;
   files: CopyFile[];
+  /** The files the database names that weren't on disk when the copy was made, sorted. Left out when there are none. */
+  missing?: string[];
 }
 export interface Copy {
   dir: string;
@@ -53,6 +61,8 @@ export interface MakeOptions {
   why: CopyWhy;
   pin: Pin;
   now?: Date;
+  /** Tests only: the home folder checkPlace looks in. */
+  home?: string;
   /** Tests only: counts the reads. sumOf by default. */
   sum?: (file: string) => Promise<string>;
   /** Tests only: after VACUUM INTO, before the first link, inside the pin. */
@@ -89,14 +99,15 @@ export function storeFiles(db: Db): string[] {
 
 /**
  * Checks every path in a note before any file is touched: each is a file of the store's own kinds, inside the folder
- * it is read from and the one it goes to, listed once, and the note's paths are exactly `need`. Null passes.
+ * it is read from and the one it goes to, listed once, and the note's paths, with those it says are missing, are
+ * exactly `need`. Null passes.
  */
 export function checkPaths(note: CopyNote, need: string[]): string | null {
   if (!Array.isArray(note?.files)) return 'the note lists no files';
+  if (note.missing !== undefined && !Array.isArray(note.missing)) return 'the note’s missing files aren’t a list';
   const want = new Set(need);
   const seen = new Set<string>();
-  for (const f of note.files) {
-    const p = f?.path;
+  for (const p of [...note.files.map((f) => f?.path), ...(note.missing ?? [])]) {
     if (typeof p !== 'string' || !PATH.test(p)) return `not a file a copy can hold: ${p}`;
     try {
       // The same for any folder, since inside() only looks at the path.
@@ -114,13 +125,18 @@ export function checkPaths(note: CopyNote, need: string[]): string | null {
 
 /**
  * Checks a copy against its note: the database is whole and of a version this app knows, the counts and files are
- * the ones it names, and each file is there at its size. With `sums`, every file and pets.db is read and its sum
- * compared too. Null passes.
+ * the ones it names, and each file is there at its size, apart from those the note says are missing. With `sums`,
+ * every file and pets.db is read and its sum compared too, and `heard` is told after each. Null passes.
  */
 export async function checkCopy(
   dir: string,
   note: CopyNote,
-  o: { need?: (db: Db) => string[]; fileAt?: (f: CopyFile) => string; sums?: boolean } = {},
+  o: {
+    need?: (db: Db) => string[];
+    fileAt?: (f: CopyFile) => string;
+    sums?: boolean;
+    heard?: (done: number, of: number) => void;
+  } = {},
 ): Promise<string | null> {
   const file = path.join(dir, DB);
   try {
@@ -142,13 +158,19 @@ export async function checkCopy(
     }
     const paths = checkPaths(note, need);
     if (paths) return paths;
-    for (const f of note.files) {
+    const of = note.files.length + 1;
+    if (o.sums) o.heard?.(0, of);
+    for (const [i, f] of note.files.entries()) {
       const at = o.fileAt ? o.fileAt(f) : inside(dir, f.path);
       const st = await fsp.stat(at);
       if (!st.isFile() || st.size !== f.size) return `${f.path} isn’t the size the note says`;
-      if (o.sums && (await sumOf(at)) !== f.sum) return `${f.path} isn’t what the note says`;
+      if (!o.sums) continue;
+      if ((await sumOf(at)) !== f.sum) return `${f.path} isn’t what the note says`;
+      o.heard?.(i + 1, of);
     }
-    if (o.sums && (await sumOf(file)) !== note.dbSum) return 'pets.db isn’t what the note says';
+    if (!o.sums) return null;
+    if ((await sumOf(file)) !== note.dbSum) return 'pets.db isn’t what the note says';
+    o.heard?.(of, of);
     return null;
   } catch (e) {
     return errorOf(e);
@@ -190,15 +212,24 @@ async function markerPid(dir: string): Promise<number | null> {
 }
 
 /**
- * Keeps the KEEP newest copies of each kind, and removes the folders of copies that an ended run was making. A
+ * Whether a copy is let go, being the `n`th newest of its kind: past the KEEP newest, and for a copy made before a
+ * restore, made more than KEEP_BEFORE_MS ago too.
+ */
+export function spare(note: CopyNote, n: number, now: number): boolean {
+  if (n <= KEEP[note.why]) return false;
+  return note.why === 'daily' || now - Date.parse(note.made) > KEEP_BEFORE_MS;
+}
+
+/**
+ * Keeps the copies `spare` doesn't let go of, and removes the folders of copies that an ended run was making. A
  * folder is removed only if it is a copy, or has our marker with another run's pid.
  */
-export async function keepNewest(copies: string): Promise<void> {
+export async function keepNewest(copies: string, now = Date.now()): Promise<void> {
   const left = new Map<CopyWhy, number>();
   for (const c of await listCopies(copies)) {
     const n = (left.get(c.note.why) ?? 0) + 1;
     left.set(c.note.why, n);
-    if (n > KEEP[c.note.why]) await fsp.rm(c.dir, { recursive: true, force: true });
+    if (spare(c.note, n, now)) await fsp.rm(c.dir, { recursive: true, force: true });
   }
   for (const name of await fsp.readdir(copies).catch(() => [])) {
     const dir = path.join(copies, name);
@@ -208,8 +239,8 @@ export async function keepNewest(copies: string): Promise<void> {
 }
 
 /** Throws when `copies` is a folder iCloud Drive may look after, or is in the store, or holds it. */
-function checkCopiesPlace(store: string, copies: string) {
-  checkPlace(copies);
+function checkCopiesPlace(store: string, copies: string, home?: string) {
+  checkPlace(copies, home);
   const [c, s] = [realOf(copies), realOf(store)];
   if (within(c, s) || within(s, c))
     throw new Error(
@@ -243,11 +274,12 @@ export async function linkOrCopy(from: string, to: string, link = fsp.link): Pro
 }
 
 /**
- * Makes a safety copy of the store in `copies`, checks it, and puts it in place under its own name. One that fails
- * part way leaves nothing behind.
+ * Makes a safety copy of the store in `copies`, checks it, and puts it in place under its own name. A file the
+ * database names that isn't on disk is left out, and the note says it is missing: a damaged store is when a copy is
+ * needed most. One that fails part way leaves nothing behind.
  */
 export async function makeCopy(store: string, copies: string, o: MakeOptions): Promise<Copy> {
-  checkCopiesPlace(store, copies);
+  checkCopiesPlace(store, copies, o.home);
   const now = o.now ?? new Date();
   const name = stamp(now);
   await makeDir(copies);
@@ -286,15 +318,24 @@ export async function makeCopy(store: string, copies: string, o: MakeOptions): P
       await o.beforeLinks?.();
       const copied: string[] = [];
       const dirs = new Set<string>();
+      const here: string[] = [];
+      const missing: string[] = [];
       for (const rel of facts.files) {
         const to = inside(work, rel);
         if (!dirs.has(path.dirname(to))) {
           await fsp.mkdir(path.dirname(to), { recursive: true });
           dirs.add(path.dirname(to));
         }
-        if (await linkOrCopy(inside(store, rel), to)) copied.push(to);
+        const from = inside(store, rel);
+        try {
+          if (await linkOrCopy(from, to)) copied.push(to);
+          here.push(rel);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || fs.existsSync(from)) throw e;
+          missing.push(rel); // in storeFiles' order, which is sorted
+        }
       }
-      return { ...facts, copied, dirs };
+      return { ...facts, files: here, missing, copied, dirs };
     });
 
     await flush(file);
@@ -329,6 +370,7 @@ export async function makeCopy(store: string, copies: string, o: MakeOptions): P
       sits: snap.sits,
       photos: snap.photos,
       files,
+      ...(snap.missing.length > 0 && { missing: snap.missing }),
     };
     await o.beforeNote?.();
     await fsp.writeFile(path.join(work, NOTE), JSON.stringify(note, null, 2), { flag: 'wx' });
@@ -353,21 +395,37 @@ export async function makeCopy(store: string, copies: string, o: MakeOptions): P
     await flush(copies);
     return { dir: path.join(copies, to), name: to, note };
   } catch (e) {
-    await fsp.rm(work, { recursive: true, force: true }); // only the folder made just above
+    await fsp.rm(work, { recursive: true, force: true }).catch(() => {}); // only the folder made just above
     throw e;
   }
+}
+
+/** The newest daily copy made by `now`. One dated later, by a clock that was wrong, isn't it. */
+export const lastDaily = (all: Copy[], now: number): Copy | undefined =>
+  all.find((c) => c.note.why === 'daily' && Date.parse(c.note.made) <= now);
+
+/**
+ * Whether the copies have stopped, for Settings to say so: the newest daily one is more than STALE_MS old, or there
+ * is none and the store began more than FIRST_DUE_MS ago. `begun` is when it began, if its records say.
+ */
+export function copiesStopped(last: string | null, begun: string | null, now: number): boolean {
+  if (last) return now - Date.parse(last) > STALE_MS;
+  return !!begun && now - Date.parse(begun) > FIRST_DUE_MS;
 }
 
 /** Makes a daily copy when the newest one is more than EVERY_MS old, or there is none, then keeps the newest. */
 export async function dailyCopy(store: string, copies: string, o: Omit<MakeOptions, 'why'>): Promise<Copy | null> {
   const now = o.now ?? new Date();
-  const last = (await listCopies(copies)).find((c) => c.note.why === 'daily');
+  const last = lastDaily(await listCopies(copies), now.getTime());
   if (last && now.getTime() - Date.parse(last.note.made) <= EVERY_MS) {
     console.info('copies: none due');
     return null;
   }
   const c = await makeCopy(store, copies, { ...o, now, why: 'daily' });
-  console.info(`copies: made ${c.name}, ${c.note.files.length} files`);
-  await keepNewest(copies);
+  const missing = c.note.missing?.length ?? 0;
+  console.info(
+    `copies: made ${c.name}, ${c.note.files.length} files${missing > 0 ? `, ${missing} files missing` : ''}`,
+  );
+  await keepNewest(copies, now.getTime());
   return c;
 }

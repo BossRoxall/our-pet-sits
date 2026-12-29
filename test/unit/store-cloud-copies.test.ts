@@ -19,7 +19,17 @@ import {
   poolFile,
   putInCloud,
 } from '../../src/main/store/cloud-copies.ts';
-import { type Copy, checkCopy, MAKING, makeCopy, NOTE, type Pin } from '../../src/main/store/copies.ts';
+import {
+  type Copy,
+  type CopyWhy,
+  checkCopy,
+  KEEP_BEFORE_MS,
+  MAKING,
+  makeCopy,
+  NOTE,
+  type Pin,
+  storeFiles,
+} from '../../src/main/store/copies.ts';
 import { type Db, openDb, openReadOnly } from '../../src/main/store/db.ts';
 import { DB } from '../../src/main/store/paths.ts';
 import { tempDir } from '../tmp.ts';
@@ -66,8 +76,8 @@ function change(store: string, what: string) {
   fs.writeFileSync(`${to}.new`, what);
   fs.renameSync(`${to}.new`, to);
 }
-const make = (store: string, local: string, when: Date) =>
-  makeCopy(store, local, { app: '0.10.0', why: 'daily', pin, now: when });
+const make = (store: string, local: string, when: Date, why: CopyWhy = 'daily') =>
+  makeCopy(store, local, { app: '0.10.0', why, pin, now: when });
 const live = <T>(store: string, fn: (db: Db) => T) => {
   const db = openReadOnly(path.join(store, DB));
   try {
@@ -116,6 +126,48 @@ test('an iCloud copy leaves out only small pictures Photos can give again', asyn
   for (const f of cloud.note.files) assert.match(path.basename(poolFile(drive, f)), /^[0-9a-f]{64}\.[a-z0-9]+$/i);
   fs.rmSync(poolFile(drive, cloud.note.files[0]));
   assert.match((await check())!, /./);
+});
+
+test('a small picture another row or a kept file also names is never left out', async (t) => {
+  const { store, local, drive } = await setup(t);
+  const db = openDb(path.join(store, DB));
+  try {
+    // 11's small picture is also 9's, which Photos can't give again, and 8's is a kept file's too.
+    db.run('UPDATE photos SET linked = 0, small = ? WHERE id = 9', ['small/11.jpg']);
+    db.run("INSERT INTO kept(path, file, size, kind) VALUES('Pictures/eight.jpg', 'small/8.jpg', 7, 'other')");
+  } finally {
+    db.close();
+  }
+  const [out, need] = live(store, (x) => [leftOut(x), cloudNeed(x)]);
+  assert.deepEqual([...out], []);
+  for (const p of ['small/11.jpg', 'small/8.jpg']) assert.ok(need.includes(p), `${p} stays in an iCloud copy`);
+  const cloud = await putInCloud(await make(store, local, T0), drive);
+  assert.ok(cloud.note.files.some((f) => f.path === 'small/11.jpg'));
+  assert.ok(cloud.note.files.some((f) => f.path === 'small/8.jpg'));
+});
+
+test('a file missing from a local copy stays missing in iCloud, with nothing in the pool for it', async (t) => {
+  const { store, local, drive } = await setup(t);
+  const [gone, smallGone] = ['files/2.jpg', 'small/11.jpg'];
+  // One missing file iCloud would hold, and one it leaves out anyway.
+  for (const p of [gone, smallGone]) fs.rmSync(path.join(store, p));
+  const c = await make(store, local, T0);
+  assert.deepEqual(c.note.missing, [gone, smallGone]);
+  const cloud = await putInCloud(c, drive);
+  assert.deepEqual(cloud.note.missing, [gone]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cloud.dir, NOTE), 'utf8')).missing, [gone]);
+  assert.deepEqual(pool(drive), [...poolNames([cloud], drive)].sort(), 'the files it holds, and no more');
+  assert.equal(
+    await checkCopy(cloud.dir, cloud.note, { need: cloudNeed, fileAt: (f) => poolFile(drive, f), sums: true }),
+    null,
+  );
+  assert.equal((await listCloud(drive, fetched)).copies[0].note.missing?.[0], gone);
+
+  // When all it is missing is left out of iCloud anyway, its note there has no field for it.
+  fs.writeFileSync(path.join(store, gone), 'back');
+  const only = await putInCloud(await make(store, local, days(1)), drive);
+  assert.ok(!('missing' in only.note));
+  assert.ok(live(store, storeFiles).includes(smallGone));
 });
 
 test('each file goes into iCloud once, and is checked before it is put in place', async (t) => {
@@ -261,6 +313,91 @@ test('listCloud fetches each note first', async (t) => {
     [b.name, a.name],
   );
   assert.equal(got.unread, 1);
+});
+
+test('copies made before a restore are kept in iCloud for 30 days, and the newest 3 always', async (t) => {
+  const { store, local, drive } = await setup(t);
+  const before: Copy[] = [];
+  for (let d = 0; d < 5; d++) {
+    change(store, `before ${d}`);
+    before.push(await putInCloud(await make(store, local, days(d), 'before restore'), drive));
+  }
+  const id = before[0].note.store;
+  const left = async () => (await listCloud(drive, fetched)).copies.map((c) => c.name);
+  const names = (cs: Copy[]) => cs.map((c) => c.name).reverse();
+  await keepNewestInCloud(drive, id, fetched, days(25).getTime());
+  assert.deepEqual(await left(), names(before));
+  await keepNewestInCloud(drive, id, fetched, days(0).getTime() + KEEP_BEFORE_MS + 1);
+  assert.deepEqual(await left(), names(before.slice(1)));
+  await keepNewestInCloud(drive, id, fetched, days(1000).getTime());
+  assert.deepEqual(await left(), names(before.slice(2)));
+});
+
+test('a note that isn’t fetched in time is one that can’t be read, and its fetch is told to stop', async (t) => {
+  const { store, local, drive } = await setup(t);
+  const a = await putInCloud(await make(store, local, T0), drive);
+  change(store, 'next');
+  const b = await putInCloud(await make(store, local, days(1)), drive);
+  const stopped: string[] = [];
+  const got = await listCloud(
+    drive,
+    (file, signal) =>
+      file.startsWith(a.dir)
+        ? new Promise((_ok, no) => {
+            signal?.addEventListener('abort', () => {
+              stopped.push(file);
+              no(signal.reason);
+            });
+          })
+        : Promise.resolve(),
+    { within: 50 },
+  );
+  assert.deepEqual(
+    got.copies.map((c) => c.name),
+    [b.name],
+  );
+  assert.equal(got.unread, 1);
+  assert.deepEqual(stopped, [path.join(a.dir, NOTE)]);
+});
+
+test('a folder of the copy’s name with no note is replaced only if it is marked as ours', async (t) => {
+  const { store, local, drive } = await setup(t);
+  const c = await make(store, local, T0);
+  const folder = path.join(drive, CLOUD_FOLDER, 'copies', cloudName(c));
+  // As iCloud leaves a copy whose note it hasn't brought to this Mac.
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, `.${NOTE}.icloud`), 'placeholder');
+  await assert.rejects(putInCloud(c, drive), (e: Error) => e.message.includes(folder));
+  assert.deepEqual(fs.readdirSync(folder), [`.${NOTE}.icloud`], 'left as it was');
+  assert.deepEqual(
+    fs.readdirSync(path.join(drive, CLOUD_FOLDER, 'copies')),
+    [cloudName(c)],
+    'and the working folder is gone',
+  );
+
+  // One an ended prune marked is ours.
+  fs.writeFileSync(path.join(folder, MAKING), JSON.stringify({ pid: 99999999, time: 1 }));
+  const cloud = await putInCloud(c, drive);
+  assert.deepEqual(fs.readdirSync(folder).sort(), [NOTE, DB].sort());
+  assert.equal(
+    await checkCopy(cloud.dir, cloud.note, { need: cloudNeed, fileAt: (f) => poolFile(drive, f), sums: true }),
+    null,
+  );
+});
+
+test('the marker goes only once the copy is in place', async (t) => {
+  const { store, local, drive } = await setup(t);
+  const c = await make(store, local, T0);
+  const folder = path.join(drive, CLOUD_FOLDER, 'copies', cloudName(c));
+  let marked: boolean | undefined;
+  const real = fsp.rename;
+  t.mock.method(fsp, 'rename', async (from: fs.PathLike, to: fs.PathLike) => {
+    if (to === folder) marked = fs.existsSync(path.join(String(from), MAKING));
+    return real(from, to);
+  });
+  await putInCloud(c, drive);
+  assert.equal(marked, true, 'still marked as it was renamed');
+  assert.ok(!fs.existsSync(path.join(folder, MAKING)));
 });
 
 test('a put stopped before its note leaves no copy folder', async (t) => {

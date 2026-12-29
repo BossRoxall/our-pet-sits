@@ -10,7 +10,7 @@ import type { Trash } from '../../src/main/data/backend.ts';
 import { oneAtATime } from '../../src/main/safely.ts';
 import { StoreBackend } from '../../src/main/store/backend.ts';
 import { type Fetch, leftOut, poolFile, putInCloud } from '../../src/main/store/cloud-copies.ts';
-import { type Copy, listCopies, makeCopy, type Pin } from '../../src/main/store/copies.ts';
+import { type Copy, listCopies, makeCopy, type Pin, storeFiles } from '../../src/main/store/copies.ts';
 import { type Db, openDb, openReadOnly } from '../../src/main/store/db.ts';
 import { watchFlush } from '../../src/main/store/files.ts';
 import { LATEST, MIGRATIONS } from '../../src/main/store/migrations/index.ts';
@@ -24,6 +24,7 @@ import {
   endRestore,
   mergeAdds,
   NEWER,
+  NO_ROOM,
   NOT_FETCHED,
   NOT_NOW,
   NOT_OPENED,
@@ -97,7 +98,9 @@ function saves() {
  * store's backend is still open.
  */
 async function setup(t: TestContext, shape?: (store: string) => void) {
-  t.mock.method(console, 'info', () => {});
+  // What the app logs, each line as one string.
+  const said: string[] = [];
+  t.mock.method(console, 'info', (...args: unknown[]) => void said.push(args.join(' ')));
   const { b } = await inStore(t, rich);
   const store = b.dir;
   shape?.(store);
@@ -112,7 +115,7 @@ async function setup(t: TestContext, shape?: (store: string) => void) {
   });
   assert.ok(!r.conflict);
   assert.equal(storyOf(store), CHANGED);
-  return { b, store, copies, c, old, changed: live(store, readStore), ...trashIn(t) };
+  return { b, store, copies, c, old, changed: live(store, readStore), said, ...trashIn(t) };
 }
 type Setup = Awaited<ReturnType<typeof setup>>;
 
@@ -166,6 +169,12 @@ test('a restored store is the copy, and the old one is kept until it opens', asy
       of: s.c.note.files.length,
     },
   );
+  // A sum for each file, and pets.db's.
+  const of = s.c.note.files.length + 1;
+  assert.deepEqual(
+    heard.filter((h) => h.step === 'checking'),
+    Array.from({ length: of + 1 }, (_, done) => ({ step: 'checking', done, of })),
+  );
   assert.deepEqual(stateOf(s.store).data, s.changed, 'nothing changes before the swap');
 
   s.b.close();
@@ -203,7 +212,8 @@ test('nothing changes until the check passes', async (t) => {
   const sentinel = path.join(path.dirname(s.store), 'sentinel.jpg');
   fs.writeFileSync(sentinel, 'mine');
   const away = 'files/../../sentinel.jpg';
-  const cases: [string, (c: Copy) => Promise<void>][] = [
+  // What is changed, how, and what the log says is wrong.
+  const cases: [string, (c: Copy) => Promise<void>, RegExp][] = [
     [
       'one byte changed at the same size, made as a new file',
       async (c) => {
@@ -214,12 +224,14 @@ test('nothing changes until the check passes', async (t) => {
         fs.writeFileSync(`${at}.new`, bytes);
         fs.renameSync(`${at}.new`, at);
       },
+      /files\/\S+ isn’t what the note says/,
     ],
     [
       'pets.db cut short',
       async (c) => fs.truncateSync(path.join(c.dir, DB), fs.statSync(path.join(c.dir, DB)).size >> 1),
+      /pets\.db isn’t what the note says/,
     ],
-    ['a file missing', async (c) => fs.rmSync(path.join(c.dir, c.note.files.at(-1)!.path))],
+    ['a file missing', async (c) => fs.rmSync(path.join(c.dir, c.note.files.at(-1)!.path)), /ENOENT/],
     [
       'changed counts',
       (c) =>
@@ -228,6 +240,7 @@ test('nothing changes until the check passes', async (t) => {
           () => {},
           (n) => ({ ...n, sits: n.sits + 1 }),
         ),
+      /the counts differ/,
     ],
     [
       'a database path missing from the note',
@@ -237,6 +250,7 @@ test('nothing changes until the check passes', async (t) => {
           () => {},
           (n) => ({ ...n, files: n.files.slice(1) }),
         ),
+      /named by the database but not in the note/,
     ],
     [
       'a note path that leaves the folder',
@@ -265,13 +279,17 @@ test('nothing changes until the check passes', async (t) => {
           }),
         );
       },
+      /not a file a copy can hold: files\/\.\.\/\.\.\/sentinel\.jpg/,
     ],
   ];
-  for (const [what, spoil] of cases) {
+  for (const [what, spoil, why] of cases) {
     const c = await fresh();
     await spoil(c);
     const before = stateOf(s.store);
     assert.deepEqual(await prepareRestore(s.store, here(c)), { refused: NOT_WHOLE }, what);
+    const line = s.said.at(-1) ?? '';
+    assert.ok(line.startsWith(`restore: ${c.name} refused: `), what);
+    assert.match(line, why, what);
     assert.deepEqual(stateOf(s.store), before, what);
     assert.deepEqual(staging(s.store), [], what);
   }
@@ -761,4 +779,122 @@ test('a restore that is stopped leaves nothing', async (t) => {
     { name: 'AbortError' },
   );
   assert.deepEqual(staging(s.store), []);
+});
+
+test('applyRestore refuses a staging folder that isn’t this restore’s, checked', async (t) => {
+  const s = await setup(t);
+  const p = await prepared(s.store, here(s.c));
+  s.b.close();
+  const marker = fs.readFileSync(path.join(p.staging, RESTORING), 'utf8');
+  const before = stateOf(s.store);
+  const cases: [string, () => void, RegExp][] = [
+    [
+      'another restore’s',
+      () =>
+        fs.writeFileSync(
+          path.join(p.staging, RESTORING),
+          JSON.stringify({ ...JSON.parse(marker), id: crypto.randomUUID() }),
+        ),
+      /another restore’s/,
+    ],
+    [
+      'not checked',
+      () =>
+        fs.writeFileSync(path.join(p.staging, RESTORING), JSON.stringify({ ...JSON.parse(marker), checked: false })),
+      /wasn’t checked/,
+    ],
+    ['missing', () => fs.rmSync(p.staging, { recursive: true, force: true }), /has no marker/],
+  ];
+  for (const [what, spoil, why] of cases)
+    for (const phase of ['prepared', 'copied'] as const) {
+      spoil();
+      const rec = saves();
+      assert.deepEqual(
+        await applyRestore(s.store, { ...p, phase }, { copies: s.copies, app: APP, save: rec.save, trash: s.trash }),
+        { did: 'refused', why: NOT_WHOLE, from: s.c.name },
+        what,
+      );
+      assert.match(s.said.at(-1) ?? '', why, what);
+      assert.deepEqual(rec.all, [undefined], what);
+      assert.deepEqual(stateOf(s.store), before, what);
+      assert.deepEqual(await listCopies(s.copies), [s.c], `${what}: no copy of now is made`);
+      if (fs.existsSync(p.staging)) fs.writeFileSync(path.join(p.staging, RESTORING), marker);
+    }
+});
+
+test('a full disk refuses the restore and changes nothing', async (t) => {
+  const s = await setup(t);
+  const link = (async () => {
+    throw Object.assign(new Error('ENOSPC: no space left on device, link'), { code: 'ENOSPC' });
+  }) as typeof fsp.link;
+  const before = stateOf(s.store);
+  assert.deepEqual(await prepareRestore(s.store, here(s.c), { link }), { refused: NO_ROOM });
+  assert.match(s.said.at(-1) ?? '', /refused: ENOSPC/);
+  assert.deepEqual(stateOf(s.store), before);
+  assert.deepEqual(staging(s.store), []);
+});
+
+test('a copy with a file missing is restored, from here and from iCloud', async (t) => {
+  for (const where of ['here', 'icloud'] as const) {
+    let gone = '';
+    const s = await setup(t, (store) => {
+      gone = live(store, storeFiles).find((p) => p.startsWith('files/'))!;
+      fs.rmSync(path.join(store, gone));
+    });
+    assert.deepEqual(s.c.note.missing, [gone]);
+    const drive = tempDir(t, 'pets-drive-');
+    const asked: string[] = [];
+    const from: Source =
+      where === 'here'
+        ? here(s.c)
+        : { where, copy: await putInCloud(s.c, drive), drive, fetch: async (f) => void asked.push(f) };
+    const { b } = await restore(t, s, from);
+    assert.deepEqual(live(s.store, readStore), s.old, where);
+    assert.ok(!fs.existsSync(path.join(s.store, gone)), `${where}: still missing`);
+    assert.ok(live(s.store, storeFiles).includes(gone), `${where}: and still named`);
+    // From iCloud: its note, pets.db and each file it holds, and nothing for the one missing.
+    assert.equal(asked.length, where === 'icloud' ? from.copy.note.files.length + 2 : 0, where);
+    b.close();
+  }
+});
+
+test('a swap whose store has opened, with the record still swapping, is ended and never refused', async (t) => {
+  const s = await setup(t);
+  const { p, rec, b } = await restore(t, s, here(s.c));
+  // The restored store opened, which takes its marker, and the record was never moved on.
+  b.close();
+  assert.ok(!fs.existsSync(path.join(s.store, RESTORING)));
+  const swapping: Pending = { ...rec.all.at(-1)!, phase: 'swapping' };
+  const again = saves();
+  assert.deepEqual(
+    await applyRestore(s.store, swapping, { copies: s.copies, app: APP, save: again.save, trash: s.trash }),
+    { did: 'none' },
+  );
+  assert.deepEqual(
+    again.all.map((x) => x?.phase),
+    ['opened', undefined],
+  );
+  assert.deepEqual(live(s.store, readStore), s.old, 'the restored store stays');
+  assert.ok(!fs.existsSync(p.aside));
+  assert.deepEqual(fs.readdirSync(s.bin), [path.basename(p.aside)]);
+});
+
+test('an undo carried on after the store went back flushes its folder', async (t) => {
+  const s = await setup(t);
+  const { p, rec, b } = await restore(t, s, here(s.c));
+  b.close();
+  // Stopped just after both renames, before the folder was flushed.
+  fs.renameSync(s.store, p.failed);
+  fs.renameSync(p.aside, s.store);
+  const flushed: string[] = [];
+  watchFlush((f) => void flushed.push(f));
+  t.after(() => watchFlush());
+  const undoing: Pending = { ...rec.all.at(-1)!, phase: 'undoing' };
+  assert.deepEqual(await undoRestore(s.store, undoing, { save: saves().save, trash: s.trash }), {
+    did: 'put back',
+    why: NOT_OPENED,
+    from: p.from,
+  });
+  assert.ok(flushed.includes(path.dirname(p.store)));
+  assert.deepEqual(live(s.store, readStore), s.changed);
 });

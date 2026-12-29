@@ -2,7 +2,6 @@
 // which copies are kept.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { oneAtATime } from '../../src/main/safely.ts';
@@ -11,8 +10,11 @@ import {
   type CopyNote,
   checkCopy,
   checkPaths,
+  copiesStopped,
   dailyCopy,
+  KEEP_BEFORE_MS,
   keepNewest,
+  lastDaily,
   listCopies,
   MAKING,
   type MakeOptions,
@@ -89,6 +91,7 @@ test('a copy holds the database and a link to every file it names', async (t) =>
     }
   });
   assert.equal(c.note.dbSum, await sumOf(path.join(c.dir, DB)));
+  assert.ok(!('missing' in c.note), 'nothing is missing, so there is no field for it');
   assert.deepEqual(fs.readdirSync(copies), [c.name]);
   assert.ok(!fs.existsSync(path.join(c.dir, MAKING)));
   assert.deepEqual(await listCopies(copies), [c]);
@@ -294,7 +297,8 @@ test('keepNewest keeps the newest of each kind and clears only our ended work', 
   fs.mkdirSync(path.join(copies, 'Unmarked'));
   fs.mkdirSync(path.join(copies, '2029-01-01 00.00.00'));
 
-  await keepNewest(copies);
+  // A month on from the last of them, so the copies made before a restore are kept only for being the newest 3.
+  await keepNewest(copies, days(40).getTime());
   assert.deepEqual(
     fs.readdirSync(copies).sort(),
     [
@@ -309,6 +313,56 @@ test('keepNewest keeps the newest of each kind and clears only our ended work', 
     (await listCopies(copies)).map((c) => c.name),
     [...daily.slice(2), ...before.slice(1)].sort((a, b) => b.note.made.localeCompare(a.note.made)).map((c) => c.name),
   );
+});
+
+test('copies made before a restore are kept for 30 days, and the newest 3 always', async (t) => {
+  const { store, copies } = await setup(t);
+  const before: Copy[] = [];
+  for (let d = 0; d < 5; d++) before.push(await make(store, copies, { why: 'before restore', now: days(d) }));
+  const daily: Copy[] = [];
+  for (let d = 0; d < 8; d++) daily.push(await make(store, copies, { now: days(d + 0.5) }));
+  const left = async () => (await listCopies(copies)).filter((c) => c.note.why === 'before restore').map((c) => c.name);
+  const names = (cs: Copy[]) => cs.map((c) => c.name).reverse();
+
+  await keepNewest(copies, days(25).getTime());
+  assert.deepEqual(await left(), names(before), 'all are less than 30 days old');
+  assert.equal((await listCopies(copies)).filter((c) => c.note.why === 'daily').length, 7, 'daily copies stay at 7');
+  // Day 1's is just inside the 30 days, day 0's just past it.
+  await keepNewest(copies, days(0).getTime() + KEEP_BEFORE_MS + 1);
+  assert.deepEqual(await left(), names(before.slice(1)));
+  await keepNewest(copies, days(1000).getTime());
+  assert.deepEqual(await left(), names(before.slice(2)), 'the newest 3 stay however old');
+});
+
+test('a file the database names that isn’t on disk is left out, and said to be missing', async (t) => {
+  const { store, copies } = await setup(t);
+  const need = live(store, storeFiles);
+  const [gone, other] = [need.find((p) => p.startsWith('files/'))!, need.find((p) => p.startsWith('kept/'))!];
+  fs.rmSync(path.join(store, gone));
+  const said: unknown[] = [];
+  t.mock.method(console, 'info', (...args: unknown[]) => void said.push(args.join(' ')));
+  const c = (await dailyCopy(store, copies, { app: '0.10.0', pin, now: hours(0) }))!;
+  assert.deepEqual(c.note.missing, [gone]);
+  assert.deepEqual(
+    c.note.files.map((f) => f.path),
+    need.filter((p) => p !== gone),
+  );
+  assert.ok(!fs.existsSync(path.join(c.dir, gone)));
+  assert.deepEqual(said, [`copies: made ${c.name}, ${need.length - 1} files, 1 files missing`]);
+  assert.deepEqual((await listCopies(copies))[0].note, c.note, 'the note on disk says so too');
+  assert.equal(await checkCopy(c.dir, c.note, { sums: true }), null);
+
+  // Only the files the note says are missing may be.
+  fs.rmSync(path.join(c.dir, other));
+  assert.match((await checkCopy(c.dir, c.note)) ?? '', /ENOENT/);
+  const paths = (missing: unknown) => checkPaths({ ...c.note, missing } as CopyNote, need);
+  assert.equal(paths([gone]), null);
+  assert.match(paths([]) ?? '', /named by the database but not in the note/);
+  assert.match(paths([gone, gone]) ?? '', /listed twice/);
+  assert.match(paths([gone, c.note.files[0].path]) ?? '', /listed twice/);
+  assert.match(paths([gone, 'files/none.jpg']) ?? '', /not named by the database/);
+  assert.match(paths([gone, '../x']) ?? '', /not a file a copy can hold/);
+  assert.match(paths(gone) ?? '', /aren’t a list/);
 });
 
 test('dailyCopy waits 20 hours', async (t) => {
@@ -329,16 +383,37 @@ test('dailyCopy waits 20 hours', async (t) => {
   assert.equal((await listCopies(copies)).length, 3);
 });
 
+test('a daily copy dated later than now doesn’t count as the last one', async (t) => {
+  const { store, copies } = await setup(t);
+  t.mock.method(console, 'info', () => {});
+  const ahead = await make(store, copies, { now: days(30) });
+  assert.equal(lastDaily(await listCopies(copies), hours(0).getTime()), undefined);
+  const made = await dailyCopy(store, copies, { app: '0.10.0', pin, now: hours(0) });
+  assert.ok(made, 'one is made, as if there were none');
+  assert.equal(lastDaily(await listCopies(copies), hours(1).getTime())?.name, made.name);
+  assert.equal(await dailyCopy(store, copies, { app: '0.10.0', pin, now: hours(1) }), null);
+  assert.equal(lastDaily(await listCopies(copies), days(31).getTime())?.name, ahead.name);
+});
+
+test('copiesStopped: more than 2 days since the last, or none a day after the store began', () => {
+  const at = (h: number) => hours(h).toISOString();
+  const now = hours(0).getTime();
+  assert.equal(copiesStopped(at(-47), null, now), false);
+  assert.equal(copiesStopped(at(-49), null, now), true);
+  assert.equal(copiesStopped(null, at(-23), now), false);
+  assert.equal(copiesStopped(null, at(-25), now), true);
+  assert.equal(copiesStopped(null, null, now), false, 'with no record of when it began, nothing is said');
+});
+
 test('the copies folder can’t be in iCloud’s places, in the store, or around it', async (t) => {
   const { store } = await setup(t);
-  const places = [
-    path.join(os.homedir(), 'Documents', 'x'),
-    path.join(store, 'copies'),
-    path.dirname(path.dirname(store)),
-  ];
+  // A home of the test's own, so nothing can be made in the real Documents.
+  const home = tempDir(t, 'pets-home-');
+  const places = [path.join(home, 'Documents', 'x'), path.join(store, 'copies'), path.dirname(path.dirname(store))];
   for (const copies of places) {
     const there = fs.existsSync(copies);
-    await assert.rejects(make(store, copies), copies);
+    await assert.rejects(make(store, copies, { home }), copies);
     assert.equal(fs.existsSync(copies), there, copies);
   }
+  assert.ok(!fs.existsSync(path.join(home, 'Documents')));
 });

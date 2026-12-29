@@ -256,6 +256,7 @@ test('a migration that has shipped never changes', () => {
     2: 'e47bf42a2189cee7435348bfdec41b33f0e8c1ef7c7eef668856ee95cfae998e',
     3: '7ffd4a9b796427c9ddd9d55b2450cc3e235bb4dd827d4f546ea5ff55d86b9b3c',
     4: '8a6913ebd4585663012ee23b5c445e494dc927c9a6fdc2cce940a041d8b2ddbd',
+    5: '471c30eefdb32b1c1a6df1872937d64c6757542c6566b8fc442374d33512d675',
   };
   assert.deepEqual(
     Object.fromEntries(MIGRATIONS.filter((m) => m.version in SHIPPED).map((m) => [m.version, sha256(m.sql)])),

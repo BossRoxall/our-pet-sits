@@ -15,6 +15,7 @@ import {
   MAKING,
   makeDir,
   NOTE,
+  spare,
   storeFiles,
 } from './copies.ts';
 import { type Db, openReadOnly } from './db.ts';
@@ -23,8 +24,8 @@ import { DB } from './paths.ts';
 
 export const CLOUD_FOLDER = 'Our Pet Sits safety copies';
 export const POOL_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
-/** Resolves only once the file is on this Mac, and throws if it can't be. */
-export type Fetch = (file: string) => Promise<void>;
+/** Resolves only once the file is on this Mac, and throws if it can't be, or once `signal` says to stop. */
+export type Fetch = (file: string, signal?: AbortSignal) => Promise<void>;
 
 let begun = 0;
 const SUM = /^[0-9a-f]{64}$/;
@@ -46,20 +47,16 @@ export function leftOut(db: Db): Set<string> {
   const misses = db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'link_misses'")
     ? 'AND NOT EXISTS (SELECT 1 FROM link_misses m WHERE m.photo_id = p.id)'
     : '';
-  const out = db.all<{ small: string }>(
-    `SELECT p.small FROM photos p
-     WHERE p.linked = 1 AND p.cloud IS NOT NULL AND p.is_out = 0 AND p.own IS NULL AND p.copy IS NULL
-       AND p.small IS NOT NULL AND p.small_for = p.cloud ${misses}`,
-  );
+  // A row whose small picture Photos can give again.
+  const again = `(p.linked = 1 AND p.cloud IS NOT NULL AND p.is_out = 0 AND p.own IS NULL AND p.copy IS NULL
+    AND p.small_for = p.cloud ${misses})`;
+  const out = db.all<{ small: string }>(`SELECT p.small FROM photos p WHERE p.small IS NOT NULL AND ${again}`);
   const set = new Set(out.map((r) => r.small));
   const kept = db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kept'")
     ? 'UNION SELECT file FROM kept'
     : '';
   const stays = db.all<{ f: string }>(
-    `SELECT p.small AS f FROM photos p WHERE p.small IS NOT NULL AND NOT (
-       p.linked = 1 AND p.cloud IS NOT NULL AND p.is_out = 0 AND p.own IS NULL AND p.copy IS NULL
-       AND p.small_for = p.cloud ${misses})
-     ${kept}`,
+    `SELECT p.small AS f FROM photos p WHERE p.small IS NOT NULL AND NOT ${again} ${kept}`,
   );
   for (const r of stays) set.delete(r.f);
   return set;
@@ -92,7 +89,7 @@ async function place(from: string, to: string, sum: string, beforeRename?: (tmp:
     if ((await sumOf(tmp)) !== sum) throw new Error(`${path.basename(from)} changed on its way to iCloud Drive`);
     await fsp.rename(tmp, to);
   } catch (e) {
-    await fsp.rm(tmp, { force: true });
+    await fsp.rm(tmp, { force: true }).catch(() => {});
     throw e;
   }
   await flush(path.dirname(to));
@@ -100,7 +97,8 @@ async function place(from: string, to: string, sum: string, beforeRename?: (tmp:
 
 /**
  * Puts a finished local copy in iCloud Drive, reading only the local copy. Each file goes in the pool unless one of
- * its size is there already, then pets.db, and copy.json last. One that fails leaves no note.
+ * its size is there already, then pets.db, and copy.json last. A file the local copy is missing stays missing. One
+ * that fails leaves no note.
  */
 export async function putInCloud(
   c: Copy,
@@ -115,8 +113,11 @@ export async function putInCloud(
   } finally {
     db.close();
   }
-  const files = c.note.files.filter((f) => need.includes(f.path)).map(({ ino: _, ...f }) => f);
-  const note: CopyNote = { ...c.note, files };
+  const want = new Set(need);
+  const files = c.note.files.filter((f) => want.has(f.path)).map(({ ino: _, ...f }) => f);
+  const missing = c.note.missing?.filter((p) => want.has(p)) ?? [];
+  const { missing: _, ...rest } = c.note;
+  const note: CopyNote = { ...rest, files, ...(missing.length > 0 && { missing }) };
   const wrong = checkPaths(note, need);
   if (wrong) throw new Error(`The safety copy can’t go to iCloud Drive: ${wrong}`);
 
@@ -141,15 +142,24 @@ export async function putInCloud(
     await o.beforeNote?.(work);
     await fsp.writeFile(path.join(work, NOTE), JSON.stringify(note, null, 2));
     await flush(path.join(work, NOTE));
-    await fsp.rm(path.join(work, MAKING));
     await flush(work);
     if (!(await readNote(folder))) {
-      await fsp.rm(folder, { recursive: true, force: true });
+      // A folder of that name with no note may be a copy whose note iCloud hasn't brought to this Mac. Only one an
+      // ended prune marked is ours to remove.
+      if (await fsp.lstat(folder).catch(() => null)) {
+        if ((await markerPid(folder)) === null)
+          throw new Error(`“${folder}” is in iCloud Drive with no note that can be read, so it was left as it is.`);
+        await fsp.rm(folder, { recursive: true, force: true });
+      }
       await fsp.rename(work, folder);
+      // The marker goes only once it is in place: a stray one in a copy is harmless, and a hidden folder with none
+      // would keep a whole pets.db in iCloud Drive for good.
+      await fsp.rm(path.join(folder, MAKING));
+      await flush(folder);
     } else await fsp.rm(work, { recursive: true, force: true }); // already there, whole
     await flush(copiesIn(drive));
   } catch (e) {
-    await fsp.rm(work, { recursive: true, force: true });
+    await fsp.rm(work, { recursive: true, force: true }).catch(() => {});
     throw e;
   }
   return { dir: folder, name: cloudName(c), note };
@@ -161,7 +171,8 @@ const isNote = (n: CopyNote | undefined): n is CopyNote =>
   typeof n.made === 'string' &&
   Object.hasOwn(KEEP, n.why) &&
   Array.isArray(n.files) &&
-  n.files.every((f) => PATH.test(f?.path) && SUM.test(f.sum) && Number.isInteger(f.size));
+  n.files.every((f) => PATH.test(f?.path) && SUM.test(f.sum) && Number.isInteger(f.size)) &&
+  (n.missing === undefined || (Array.isArray(n.missing) && n.missing.every((p) => PATH.test(p))));
 
 /** The note of a copy folder, or null when it has none that can be read. */
 async function readNote(dir: string): Promise<CopyNote | null> {
@@ -183,8 +194,33 @@ async function markerPid(dir: string): Promise<number | null> {
   }
 }
 
-/** The copies in iCloud Drive, newest first, and how many folders there had no note that could be read. */
-export async function listCloud(drive: string, fetch: Fetch): Promise<{ copies: Copy[]; unread: number }> {
+/** Fetches a note, giving up after `within` ms when that is given. */
+async function fetchNote(fetch: Fetch, file: string, within?: number) {
+  if (!within) return fetch(file);
+  const stop = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      fetch(file, stop.signal),
+      new Promise<never>((_ok, no) => {
+        timer = setTimeout(() => no(new Error(`${path.basename(file)} wasn’t fetched in time`)), within);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    stop.abort();
+  }
+}
+
+/**
+ * The copies in iCloud Drive, newest first, and how many folders there had no note that could be read. With
+ * `within`, each note not fetched in that many ms is one that couldn't be read.
+ */
+export async function listCloud(
+  drive: string,
+  fetch: Fetch,
+  o: { within?: number } = {},
+): Promise<{ copies: Copy[]; unread: number }> {
   const dir = copiesIn(drive);
   let found: fs.Dirent[];
   try {
@@ -199,7 +235,7 @@ export async function listCloud(drive: string, fetch: Fetch): Promise<{ copies: 
     if (!d.isDirectory() || d.name.startsWith('.')) continue; // a hidden one is being made or removed
     const at = path.join(dir, d.name);
     try {
-      await fetch(path.join(at, NOTE));
+      await fetchNote(fetch, path.join(at, NOTE), o.within);
       const note = JSON.parse(await fsp.readFile(path.join(at, NOTE), 'utf8')) as CopyNote;
       if (!isNote(note)) throw new Error('not a note this app knows');
       copies.push({ dir: at, name: d.name, note });
@@ -228,9 +264,9 @@ async function clearEnded(drive: string) {
 }
 
 /**
- * Keeps the newest copies of this store, as local copies are kept, and lets go of a pool file when no note names it
- * and it is more than POOL_GRACE_MS old. Another store's copies are never touched. When any note can't be read,
- * nothing is removed, for a pool file may be one of its.
+ * Keeps the copies of this store that `spare` keeps, as local copies are kept, and lets go of a pool file when no
+ * note names it and it is more than POOL_GRACE_MS old. Another store's copies are never touched. When any note can't
+ * be read, nothing is removed, for a pool file may be one of its.
  */
 export async function keepNewestInCloud(drive: string, store: string, fetch: Fetch, now = Date.now()): Promise<void> {
   await clearEnded(drive);
@@ -242,7 +278,7 @@ export async function keepNewestInCloud(drive: string, store: string, fetch: Fet
     const mine = c.note.store === store;
     const n = (left.get(c.note.why) ?? 0) + (mine ? 1 : 0);
     left.set(c.note.why, n);
-    if (!mine || n <= KEEP[c.note.why] || !CLOUD_COPY.test(c.name)) {
+    if (!mine || !spare(c.note, n, now) || !CLOUD_COPY.test(c.name)) {
       kept.push(c);
       continue;
     }
