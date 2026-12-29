@@ -356,8 +356,11 @@ test('with a site online, what goes on it stays open while its boxes are changed
   await goes.waitFor({ state: 'attached' });
   assert.equal(await goes.evaluate((el: HTMLDetailsElement) => el.open), false);
   await goes.locator('summary').click();
-  const only = await dialog.getByLabel('Only entries with shared photos').elementHandle();
-  await only!.uncheck();
+  // The box itself, to see it go, while the locator finds the new one: the list can be drawn again before uncheck
+  // looks at the box it clicked.
+  const onlyBox = dialog.getByLabel('Only entries with shared photos');
+  const only = await onlyBox.elementHandle();
+  await onlyBox.uncheck();
   // Drawn again, with a new box in place of the old one.
   await page.waitForFunction((old) => !old.isConnected && !!document.querySelector('[data-choice="only"]'), only);
   assert.equal(await goes.evaluate((el: HTMLDetailsElement) => el.open), true, 'it is still open');
@@ -396,8 +399,9 @@ test('a long group shows five sits and the rest when asked', async (t) => {
   await area.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   const was = await area.evaluate((el) => el.scrollTop);
   assert.ok(was > 0);
-  const stories = await dialog.getByLabel('The stories.', { exact: false }).elementHandle();
-  await stories!.uncheck();
+  const storiesBox = dialog.getByLabel('The stories.', { exact: false });
+  const stories = await storiesBox.elementHandle();
+  await storiesBox.uncheck();
   // Drawn again: the box is a new one, and has the keyboard once the list has been drawn. The old one has it until
   // then, so its going is what says the list is drawn.
   await page.waitForFunction(
