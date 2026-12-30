@@ -232,7 +232,7 @@ export function startOwner() {
   };
   // Pick up stories saved in another program and photos moved by hand. Never
   // while something is open that a redraw would throw away, such as photos marked for removing.
-  // A look that finds something open is kept, and made when a dialog next closes or the window is focused again.
+  // A look that finds something open is kept, and made once nothing holds it back or the window is focused again.
   const holdsBack = () =>
     !!document.querySelector('dialog[open], .panel, .tile.marked, .tile.marked-remove') || app.view.page === 'form';
   let kept = false;
@@ -250,14 +250,18 @@ export function startOwner() {
   api.onFocus(() => {
     look().catch(problem);
   });
-  // A dialog leaves the page as it closes (overlay.ts), so its close event never gets this far: its going is watched.
-  new MutationObserver((changes) => {
-    if (!kept || !changes.some((c) => [...c.removedNodes].some((n) => n instanceof HTMLDialogElement))) return;
+  // A dialog or a panel leaves the page as it closes (overlay.ts), and a panel hangs deep in it, so the whole page is
+  // watched for the moment nothing holds back any more.
+  let soon = false;
+  new MutationObserver(() => {
+    if (!kept || soon || holdsBack()) return;
+    soon = true;
     // After a macrotask, so whatever the dialog's answer sets off (a write to the store, say) goes first.
     setTimeout(() => {
+      soon = false;
       if (kept) look().catch(problem);
     });
-  }).observe(document.body, { childList: true });
+  }).observe(document.body, { childList: true, subtree: true });
   api.onProblem((text) => note(text));
   startPhotos();
   startPublishing();
