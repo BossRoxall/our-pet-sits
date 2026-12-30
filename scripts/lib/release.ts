@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
-import { type Feed, feedFor, newest } from '../../src/shared/updates.ts';
+import { type Feed, feedFor, newer, newest } from '../../src/shared/updates.ts';
 
 export const BUCKET = 'pet-sits-updates';
 export const ARCHES = ['arm64', 'x64'];
@@ -44,6 +44,33 @@ export function manifest(o: {
 /** Versions that nobody needs any more once `made` is out. */
 export const old = (before: Feed | undefined, made: Feed) =>
   (before?.releases || []).map((r) => r.version).filter((v) => !made.releases.some((r) => r.version === v));
+
+const sha256 = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+/** The fingerprint of each file, the way `shasum -a 256` writes them. */
+export const sums = (dir: string, names: string[]) =>
+  names.map((name) => `${sha256(path.join(dir, name))}  ${name}\n`).join('');
+/** The files in `text` that are missing from `dir` or aren't what it says. None when all is well. */
+export function checkSums(dir: string, text: string): string[] {
+  return text
+    .split('\n')
+    .filter(Boolean)
+    .flatMap((line) => {
+      const [, sum, name] = /^([0-9a-f]{64}) {2}(.+)$/.exec(line) || ['', '', line];
+      const file = path.join(dir, name);
+      return fs.existsSync(file) && sha256(file) === sum ? [] : [name];
+    });
+}
+
+/** The list with the version before the current one made current again. Nothing is taken out of it. */
+export function rollback(feed: Feed): { list: Feed; from: string; to: string } | { stop: string } {
+  const from = feed.currentRelease;
+  const to = feed.releases
+    .map((r) => r.version)
+    .filter((v) => newer(from, v))
+    .reduce<string | undefined>((best, v) => (!best || newer(v, best) ? v : best), undefined);
+  if (!to) return { stop: `There is no version before ${from} to go back to.` };
+  return { list: { ...feed, currentRelease: to }, from, to };
+}
 
 /** Looks through a finished app for anything that has no business in it. Gives what it found. */
 export function strays(app: string, home = os.homedir()): string[] {

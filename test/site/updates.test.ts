@@ -3,9 +3,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, before, type TestContext, test } from 'node:test';
 import type { R2Bucket } from '@cloudflare/workers-types';
 import { createTestHarness } from 'wrangler';
+import { ARCHES, dmgName, keysOf, manifest, sums, zipName } from '../../scripts/lib/release.ts';
+import type { Feed } from '../../src/shared/updates.ts';
 import { stopAtEnd, tempDir } from '../tmp.ts';
 import { ask } from './stand-in.ts';
 
@@ -53,9 +55,9 @@ test('the update address gives out the app and nothing else', async () => {
   assert.doesNotMatch((await ask(at, '/')).text, /Intel processor/);
 });
 
-test('a release sends the list of versions last, and leaves it alone if anything goes wrong', async (t) => {
+/** A stand-in for the feed, served from a folder the fake Cloudflare command writes to, and a way to run a script against both. */
+async function feedFor(t: TestContext) {
   const dir = tempDir(t, 'pets-release-');
-  const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const store = path.join(dir, 'store');
   const web = http.createServer((q, a) => {
     const f = path.join(store, q.url!);
@@ -67,21 +69,22 @@ test('a release sends the list of versions last, and leaves it alone if anything
     web.close();
   });
   const feed = `http://localhost:${(web.address() as { port: number }).port}`;
-  const names = ['arm64', 'x64'].flatMap((a) => ['zip', 'dmg'].map((e) => `Our-Pet-Sits-${version}-mac-${a}.${e}`));
-  for (const n of names) fs.writeFileSync(path.join(dir, n), n);
   const account = path.join(dir, 'account.json');
-  const release = (part: object) => {
+  const github = { GITHUB_OUTPUT: path.join(dir, 'output'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary') };
+  const script = (args: string[], part: object = {}, env: object = {}) => {
     fs.writeFileSync(account, JSON.stringify({ signedIn: true, ran: [], store, ...part }));
+    for (const f of Object.values(github)) fs.rmSync(f, { force: true });
     // Not spawnSync: the server above has to answer in the meantime.
     return new Promise<{ code: number | null; text: string; ran: string[] }>((ok) => {
-      const p = spawn(process.execPath, ['scripts/release.mjs', '--only-send'], {
+      const p = spawn(process.execPath, args, {
         cwd: root,
         env: {
           ...process.env,
+          ...github,
           PETSITS_WRANGLER: path.join(import.meta.dirname, 'fake-wrangler.mjs'),
           FAKE_ACCOUNT: account,
-          PETSITS_RELEASE_OUT: dir,
           PETSITS_RELEASE_FEED: feed,
+          ...env,
         },
       });
       let text = '';
@@ -89,21 +92,53 @@ test('a release sends the list of versions last, and leaves it alone if anything
       p.on('close', (code) => ok({ code, text, ran: JSON.parse(fs.readFileSync(account, 'utf8')).ran }));
     });
   };
-  const lists = () => ['arm64', 'x64'].map((a) => path.join(store, 'mac', a, 'releases.json'));
+  const listOf = (arch: string) => path.join(store, 'mac', arch, 'releases.json');
+  const read = (arch: string) => JSON.parse(fs.readFileSync(listOf(arch), 'utf8')) as Feed;
+  const write = (arch: string, list: object) => {
+    fs.mkdirSync(path.dirname(listOf(arch)), { recursive: true });
+    fs.writeFileSync(listOf(arch), JSON.stringify(list));
+  };
+  return { dir, store, feed, github, script, listOf, read, write };
+}
+const putsIn = (ran: string[]) => ran.filter((r) => r.startsWith('r2 object put'));
 
-  const broken = await release({ failOn: '.dmg' });
+test('a release sends the list of versions last, and leaves it alone if anything goes wrong', async (t) => {
+  const { dir, github, script, listOf, read, write } = await feedFor(t);
+  const out = path.join(dir, 'out');
+  fs.mkdirSync(out);
+  const names = ARCHES.flatMap((a) => [zipName('0.0.3', a), dmgName('0.0.3', a)]);
+  for (const n of names) fs.writeFileSync(path.join(out, n), n);
+  fs.writeFileSync(path.join(out, 'SHA256SUMS'), sums(out, names));
+  const deploy = (part?: object, env?: object) =>
+    script(['scripts/release/deploy.mjs', '--version', '0.0.3', '--dir', out], part, env);
+
+  const broken = await deploy({ failOn: '.dmg' });
   assert.equal(broken.code, 1);
   assert.match(broken.text, /Everyone still has the version before/);
-  assert.ok(!lists().some((f) => fs.existsSync(f)));
+  assert.ok(!ARCHES.some((a) => fs.existsSync(listOf(a))));
 
-  for (const f of lists()) {
-    fs.mkdirSync(path.dirname(f), { recursive: true });
-    const was = (v: string) => ({ version: v, updateTo: {} });
-    fs.writeFileSync(f, JSON.stringify({ currentRelease: '0.0.2', releases: [was('0.0.2'), was('0.0.1')] }));
-  }
-  const good = await release({});
+  const was = (v: string) => ({ version: v, updateTo: {} });
+  for (const a of ARCHES) write(a, { currentRelease: '0.0.2', releases: [was('0.0.2'), was('0.0.1')] });
+
+  // A file that isn't what was built.
+  const changed = path.join(out, names[1]);
+  fs.writeFileSync(changed, 'something else');
+  const wrong = await deploy();
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.text, new RegExp(names[1]));
+  assert.deepEqual(putsIn(wrong.ran), []);
+  fs.writeFileSync(changed, names[1]);
+
+  // On a runner there is nobody to sign in in a browser.
+  const refused = await deploy({ signedIn: false }, { CI: 'true' });
+  assert.equal(refused.code, 1);
+  assert.match(refused.text, /Cloudflare didn’t accept CLOUDFLARE_API_TOKEN\./);
+  assert.ok(!refused.ran.some((r) => r.startsWith('login')));
+  assert.deepEqual(putsIn(refused.ran), []);
+
+  const good = await deploy();
   assert.equal(good.code, 0, good.text);
-  const puts = good.ran.filter((r) => r.startsWith('r2 object put'));
+  const puts = putsIn(good.ran);
   assert.equal(puts.length, 6);
   assert.ok(puts.slice(-2).every((r) => r.includes('releases.json')));
   assert.ok(
@@ -113,7 +148,80 @@ test('a release sends the list of versions last, and leaves it alone if anything
   const gone = good.ran.filter((r) => r.startsWith('r2 object delete'));
   assert.equal(gone.length, 4);
   assert.ok(gone.every((r) => r.includes('/0.0.1/')));
-  for (const f of lists()) assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).currentRelease, version);
+  for (const a of ARCHES) assert.equal(read(a).currentRelease, '0.0.3');
+  assert.ok(!Object.values(github).some((f) => fs.existsSync(f)));
+});
+
+test('a rollback serves the version before again, and changes nothing if anything is odd', async (t) => {
+  const { dir, store, feed, github, script, read, write } = await feedFor(t);
+  const lists: Record<string, Feed> = {};
+  for (const arch of ARCHES) {
+    const made = (v: string, before?: Feed) => {
+      const zip = path.join(store, keysOf(v, arch)[0]);
+      fs.mkdirSync(path.dirname(zip), { recursive: true });
+      fs.writeFileSync(zip, `${v} for ${arch}`);
+      return manifest({ feed, arch, version: v, zip, before });
+    };
+    lists[arch] = made('0.0.3', made('0.0.2'));
+  }
+  const ready = () => {
+    for (const a of ARCHES) write(a, lists[a]);
+  };
+  const rollBack = (...args: string[]) => script(['scripts/release/rollback.mjs', ...args]);
+
+  ready();
+  write('x64', { ...lists.x64, currentRelease: '0.0.2' });
+  const disagree = await rollBack();
+  assert.equal(disagree.code, 1);
+  assert.match(disagree.text, /arm64 is on 0\.0\.3, x64 on 0\.0\.2/);
+  assert.deepEqual(putsIn(disagree.ran), []);
+
+  ready();
+  const earlier = path.join(store, keysOf('0.0.2', 'arm64')[0]);
+  fs.renameSync(earlier, path.join(dir, 'aside'));
+  const missing = await rollBack();
+  assert.equal(missing.code, 1);
+  assert.match(missing.text, /isn’t the 0\.0\.2 that was sent out/);
+  assert.deepEqual(putsIn(missing.ran), []);
+  fs.renameSync(path.join(dir, 'aside'), earlier);
+
+  // Half way, the first list goes back as it was.
+  const half = await script(['scripts/release/rollback.mjs'], { failOn: 'x64/releases.json' });
+  assert.equal(half.code, 1);
+  assert.match(half.text, /put back as it was/);
+  assert.equal(putsIn(half.ran).length, 3);
+  for (const a of ARCHES) assert.equal(read(a).currentRelease, '0.0.3');
+
+  const dry = await rollBack('--dry-run');
+  assert.equal(dry.code, 0, dry.text);
+  assert.deepEqual(putsIn(dry.ran), []);
+  assert.ok(!Object.values(github).some((f) => fs.existsSync(f)));
+
+  const good = await rollBack();
+  assert.equal(good.code, 0, good.text);
+  const puts = putsIn(good.ran);
+  assert.equal(puts.length, 2);
+  assert.ok(puts.every((r) => r.includes('releases.json')));
+  assert.ok(!good.ran.some((r) => r.startsWith('r2 object delete')));
+  for (const a of ARCHES) {
+    assert.equal(read(a).currentRelease, '0.0.2');
+    assert.deepEqual(
+      read(a).releases.map((r) => r.version),
+      ['0.0.3', '0.0.2'],
+    );
+  }
+  const said =
+    'Cloudflare serves 0.0.2 again. Macs already on 0.0.3 stay on it until the next release. ' +
+    'A Mac that downloaded 0.0.3 but hasn’t restarted will still install it.';
+  assert.ok(good.text.includes(said), good.text);
+  assert.ok(fs.readFileSync(github.GITHUB_STEP_SUMMARY, 'utf8').includes(said));
+  assert.equal(fs.readFileSync(github.GITHUB_OUTPUT, 'utf8'), 'from=0.0.3\nto=0.0.2\n');
+
+  // Only once: the version before 0.0.2 is gone from the list.
+  const again = await rollBack();
+  assert.equal(again.code, 1);
+  assert.match(again.text, /no version before 0\.0\.2/);
+  assert.deepEqual(putsIn(again.ran), []);
 });
 
 test('setting up the update address: a dry run changes nothing', (t) => {

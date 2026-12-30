@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createPackage } from '@electron/asar';
-import { manifest, old, strays } from '../../scripts/lib/release.ts';
+import { checkSums, manifest, old, rollback, strays, sums } from '../../scripts/lib/release.ts';
 import { findRoot, missingDrive, onOtherDrive } from '../../src/main/library.ts';
 import { type Feed, feedFor, newer, newest, nextState } from '../../src/shared/updates.ts';
 import { tempDir } from '../tmp.ts';
@@ -61,6 +61,39 @@ test('the list of versions: made for an app, and refused if it is odd', (t) => {
   assert.throws(() => newest(change({ sha256: '' }), from), /fingerprint/);
   assert.throws(() => newest(change({ version: '2.0.0' }), from), /damaged/);
   for (const bad of [null, {}, [], 'x', { currentRelease: '1.0.0' }]) assert.throws(() => newest(bad, from));
+});
+
+test('the fingerprints of a release: written once, and checked against the files', (t) => {
+  const dir = tempDir(t, 'pets-sums-');
+  const names = ['a.zip', 'b.dmg'];
+  for (const n of names) fs.writeFileSync(path.join(dir, n), n);
+  const text = sums(dir, names);
+  assert.match(text, /^[0-9a-f]{64} {2}a\.zip\n[0-9a-f]{64} {2}b\.dmg\n$/);
+  assert.deepEqual(checkSums(dir, text), []);
+  fs.writeFileSync(path.join(dir, 'b.dmg'), 'changed');
+  assert.deepEqual(checkSums(dir, text), ['b.dmg']);
+  assert.deepEqual(checkSums(dir, `${text}${'0'.repeat(64)}  gone.zip\n`), ['b.dmg', 'gone.zip']);
+});
+
+test('a rollback goes back one version, keeps both, and only once', () => {
+  const e = (version: string) => ({
+    version,
+    updateTo: { version, name: version, pub_date: '', url: '', sha256: '', size: 1 },
+  });
+  const back = rollback({ currentRelease: '0.11.0', releases: [e('0.11.0'), e('0.10.0')] });
+  assert.ok(!('stop' in back));
+  assert.equal(back.from, '0.11.0');
+  assert.equal(back.to, '0.10.0');
+  assert.equal(back.list.currentRelease, '0.10.0');
+  assert.deepEqual(
+    back.list.releases.map((r) => r.version),
+    ['0.11.0', '0.10.0'],
+  );
+  // The highest one below, whatever order the list is in.
+  const mixed = rollback({ currentRelease: '0.11.0', releases: [e('0.9.0'), e('0.11.0'), e('0.10.0')] });
+  assert.equal('to' in mixed && mixed.to, '0.10.0');
+  const again = rollback(back.list);
+  assert.ok('stop' in again && again.stop);
 });
 
 test('the PetSits folder is found from what someone is likely to pick', (t) => {

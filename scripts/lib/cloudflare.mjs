@@ -31,6 +31,8 @@ export const step = (text) => console.log(`\n- ${text}`);
 export function signIn() {
   step('Signing in to Cloudflare');
   if (run(['whoami', '--json']).ok) return;
+  // A runner has no browser, and no person to press Allow.
+  if (process.env.CI) stop('Cloudflare didn’t accept CLOUDFLARE_API_TOKEN.');
   console.log('  Your browser will open. Sign in, and press Allow.');
   if (!run(['login', '--use-keyring'], { show: true }).ok || !run(['whoami', '--json']).ok)
     stop('That didn’t sign in. Nothing has been changed. Run this again when you are ready.');
