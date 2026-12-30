@@ -19,8 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
+    # It writes nothing. GitHub only shows draft Releases to a token that can push, and preflight has to see an
+    # unfinished draft to resume it.
     permissions:
-      contents: read
+      contents: write
       checks: read
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
@@ -41,6 +43,7 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -149,10 +152,11 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2> /dev/null || true
           rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/apple-api-key.p8"
-  # Runs when build was skipped too, as it is when the draft Release already has every file.
+  # Runs when build was skipped too: preflight planned a resume, and the draft Release already has every file.
+  # A build that was cancelled, or timed out (which reads as cancelled), stops it.
   github:
     needs: [preflight, build]
-    if: always() && needs.preflight.result == 'success' && needs.build.result != 'failure' && !inputs.rehearse
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && !inputs.rehearse }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -201,9 +205,10 @@ jobs:
         run: |
           gh release upload "v$VERSION" --clobber \
             out/release/*.zip out/release/*.dmg out/release/SHA256SUMS
+  # Not after a cancel, so a run stopped part way never sends anything.
   deploy:
     needs: [preflight, github]
-    if: always() && needs.preflight.result == 'success' && needs.github.result == 'success' && !inputs.rehearse
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.github.result == 'success' && !inputs.rehearse }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: release
