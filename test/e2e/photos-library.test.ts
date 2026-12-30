@@ -7,7 +7,19 @@ import type { Page } from 'playwright-core';
 import { facts } from '../../src/main/facts.ts';
 import { tempDir } from '../tmp.ts';
 import { makeFamily } from '../unit/family.ts';
-import { F1, FIXTURES, fakePhotos, faults, openStory, start, startFolder } from './app.ts';
+import {
+  F1,
+  FIXTURES,
+  fakePhotos,
+  faults,
+  fromStore,
+  launch,
+  openStory,
+  prepare,
+  saved,
+  start,
+  startFolder,
+} from './app.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
 type Extra = Record<string, unknown>;
@@ -46,15 +58,24 @@ test(
   async (t) => {
     const lib = invented(t);
     lib.set({ offline: true });
-    const r = await start(t, lib.env);
-    const { page, button, family } = r;
-    const file = path.join(family.dir, 'Photos library.json');
-    fs.writeFileSync(file, JSON.stringify({ format: 1, photos: LINKS }));
-    fs.writeFileSync(
-      path.join(family.dir, 'Photo details.json'),
-      JSON.stringify({ format: 1, photos: { '2030-02-03 11.05.00 IMG_0102.JPG': { caption: 'Pip by the mill' } } }),
-    );
-    await page.reload();
+    const p = await prepare(t, {
+      store: true,
+      family: (f) => {
+        fs.writeFileSync(path.join(f.dir, 'Photos library.json'), JSON.stringify({ format: 1, photos: LINKS }));
+        fs.writeFileSync(
+          path.join(f.dir, 'Photo details.json'),
+          JSON.stringify({ format: 1, photos: { '2030-02-03 11.05.00 IMG_0102.JPG': { caption: 'Pip by the mill' } } }),
+        );
+      },
+    });
+    const r = await launch(t, p, { env: lib.env });
+    const { page, button } = r;
+    const row = (name: string) =>
+      fromStore<{ cloud: string | null; copy: string | null; is_out: number }>(
+        p,
+        'SELECT cloud, copy, is_out FROM photos WHERE name = ?',
+        name,
+      )[0];
     await openStory(r);
     await button(/^All \(/).click();
     const tile = (n: string) =>
@@ -85,23 +106,25 @@ test(
     // Sharing brings the original here, under its own name.
     await page.locator('.viewer .top').getByRole('button', { name: 'Share' }).click();
     await page.locator('.viewer .top').getByRole('button', { name: 'Shared' }).waitFor();
-    const chosen = path.join(family.dir, 'Selected images', '2030-02-03 11.05.00 IMG_0102.JPG');
-    assert.deepEqual(fs.readFileSync(chosen), fs.readFileSync(path.join(FIXTURES, 'picture-3.jpg')));
+    const { copy } = row('2030-02-03 11.05.00 IMG_0102.JPG');
+    assert.ok(copy, 'the shared one has a copy here');
+    assert.deepEqual(fs.readFileSync(path.join(p.store, copy)), fs.readFileSync(path.join(FIXTURES, 'picture-3.jpg')));
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(
       () => (document.querySelector<HTMLVideoElement>('.stage > video')?.readyState || 0) >= 2,
     );
     await page.keyboard.press('ArrowRight');
-    await page.locator('.getting', { hasText: 'hasn’t been found in Photos' }).waitFor();
+    // The store has never found it in Photos, so it says so under the small picture.
+    await page.locator('.not-found-note', { hasText: 'It hasn’t been found in Photos.' }).waitFor();
     await page.keyboard.press('Escape');
 
-    // Nothing was ever asked of Photos but to look.
+    // Nothing was ever asked of Photos but to look, and whether it may.
     const asked = fs
       .readFileSync(path.join(lib.dir, 'asked.txt'), 'utf8')
       .trim()
       .split('\n')
       .map((l) => JSON.parse(l).do);
-    assert.deepEqual([...new Set(asked)].sort(), ['here', 'original', 'small']);
+    assert.deepEqual([...new Set(asked)].sort(), ['here', 'may', 'original', 'small']);
 
     // Taking one out of the entry leaves Photos alone, and it stays out.
     await page.locator('.photos-head').getByRole('button', { name: 'Remove photos' }).click();
@@ -111,27 +134,27 @@ test(
     await ask.getByText('nothing changes there').waitFor();
     await ask.getByRole('button', { name: 'Take out' }).click();
     await page.getByText('1 photo taken out of this entry.').waitFor();
-    const after = JSON.parse(fs.readFileSync(file, 'utf8')).photos;
-    assert.deepEqual(after['2030-02-03 11.00.00 IMG_0101.HEIC'], { cloud: 'c1', later: 'kept', out: true });
-    assert.equal(Object.keys(after).length, 4);
-    const media = await page.evaluate(async () => {
-      const all = await window.petsits!.load();
-      return all.ok ? all.entries.flatMap((e) => e.media.map((m) => `${m.from}: ${m.name}`)) : [];
-    });
-    assert.ok(!media.some((m) => m.includes('IMG_0101')));
-    assert.ok(media.includes('Selected images: 2030-02-03 11.05.00 IMG_0102.JPG'));
+    assert.deepEqual(row('2030-02-03 11.00.00 IMG_0101.HEIC'), { cloud: 'c1', copy: null, is_out: 1 });
+    assert.equal(fromStore(p, "SELECT 1 FROM photos WHERE name LIKE '%IMG_010%'").length, 4);
+    const media = (await saved(r)).entries.flatMap((e) => e.media);
+    assert.ok(!media.some((m) => m.name.includes('IMG_0101')));
+    assert.ok(media.some((m) => m.name === '2030-02-03 11.05.00 IMG_0102.JPG' && m.selected));
   },
 );
 
-test('with Photos turned off everything that is in the folder still works', fakePhotos, async (t) => {
+test('with Photos turned off everything that is here still works', fakePhotos, async (t) => {
   const lib = invented(t);
   lib.set({ may: 'no' });
-  const r = await start(t, lib.env);
-  fs.writeFileSync(path.join(r.family.dir, 'Photos library.json'), JSON.stringify({ photos: LINKS }));
-  const small = path.join(r.family.dir, 'Small pictures');
-  fs.mkdirSync(small);
-  fs.copyFileSync(path.join(FIXTURES, 'picture-2.jpg'), path.join(small, '2030-02-03 11.05.00 IMG_0102.JPG.jpg'));
-  await r.page.reload();
+  const p = await prepare(t, {
+    store: true,
+    family: (f) => {
+      fs.writeFileSync(path.join(f.dir, 'Photos library.json'), JSON.stringify({ photos: LINKS }));
+      const small = path.join(f.dir, 'Small pictures');
+      fs.mkdirSync(small);
+      fs.copyFileSync(path.join(FIXTURES, 'picture-2.jpg'), path.join(small, '2030-02-03 11.05.00 IMG_0102.JPG.jpg'));
+    },
+  });
+  const r = await launch(t, p, { env: lib.env });
   await openStory(r);
   await r.button(/^All \(/).click();
   const seen = r.page.locator('img[data-src*="IMG_0102"]');
@@ -150,7 +173,7 @@ const shot = (page: Page, name: string) =>
 test('a light folder is made, connected, and given more photos', fakePhotos, async (t) => {
   const home = tempDir(t, 'pets-made-');
   const to = path.join(home, 'PetSits');
-  const full = await start(t, { PETSITS_LIGHT_TO: to });
+  const full = await startFolder(t, { PETSITS_LIGHT_TO: to });
   await full.button('Settings').click();
   await full.page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
   await full.button('Make a light folder').click();
@@ -272,17 +295,26 @@ test(
     // The last one could be either of two.
     items.push({ ...items[13], id: 'p99', cloud: 'k99' });
     lib.set({ items });
-    const r = await start(t, lib.env);
-    const { page, button, family } = r;
-    const file = path.join(family.dir, 'Photos library.json');
+    const p = await prepare(t, {
+      store: true,
+      family: (f) => {
+        const file = path.join(f.dir, 'Photos library.json');
+        fs.writeFileSync(
+          file,
+          JSON.stringify({ photos: Object.fromEntries(names.map((n) => [n, { size: [40, 30] }])) }),
+        );
+        fs.mkdirSync(path.join(f.dir, 'Small pictures'));
+        for (const n of names)
+          fs.copyFileSync(path.join(FIXTURES, 'picture-2.jpg'), path.join(f.dir, 'Small pictures', `${n}.jpg`));
+      },
+    });
+    const r = await launch(t, p, { env: lib.env });
+    const { page, button } = r;
     const links = () =>
-      Object.values(JSON.parse(fs.readFileSync(file, 'utf8')).photos) as { cloud?: string; none?: boolean }[];
-    fs.writeFileSync(file, JSON.stringify({ photos: Object.fromEntries(names.map((n) => [n, { size: [40, 30] }])) }));
-    fs.mkdirSync(path.join(family.dir, 'Small pictures'));
-    for (const n of names)
-      fs.copyFileSync(path.join(FIXTURES, 'picture-2.jpg'), path.join(family.dir, 'Small pictures', `${n}.jpg`));
-    await page.reload();
-    await page.waitForSelector('main.globe-page');
+      fromStore<{ cloud: string | null; none: number }>(
+        p,
+        "SELECT cloud, is_none AS none FROM photos WHERE name LIKE '% pic %'",
+      );
     await button('Settings').click();
     await page.getByRole('heading', { name: 'Photos', exact: true }).waitFor();
     await button('Connect to Photos').click();
@@ -353,7 +385,7 @@ test(
     const { root: made } = makeFamily(t);
     fs.cpSync(made, root, { recursive: true });
     lib.set({ cloud: true, waiting: 0 });
-    const r = await start(t, { ...lib.env, HOME: home, PETSITS_DIR: root });
+    const r = await startFolder(t, { ...lib.env, HOME: home, PETSITS_DIR: root });
     const { page, button } = r;
     const says = page.getByRole('dialog', { name: 'This folder is in iCloud Drive' });
     await says.waitFor();
@@ -441,13 +473,14 @@ test('photos for a new entry are looked for on its days, and kept until it is sa
   // One that the sit in the family's list already has.
   items.push({ ...items[0], id: 'h2', cloud: 'c2', name: 'IMG_0102.JPG', taken: taken('2030-02-03') });
   lib.set({ may: 'ask', items });
-  const r = await start(t, lib.env);
-  const { page, button, family } = r;
-  fs.writeFileSync(path.join(family.dir, 'Photos library.json'), JSON.stringify({ photos: LINKS }));
-  await page.reload();
-  await page.waitForSelector('main.globe-page');
-  const folders = () => fs.readdirSync(family.timeline).sort();
-  const before = folders();
+  const p = await prepare(t, {
+    store: true,
+    family: (f) => fs.writeFileSync(path.join(f.dir, 'Photos library.json'), JSON.stringify({ photos: LINKS })),
+  });
+  const r = await launch(t, p, { env: lib.env });
+  const { page, button } = r;
+  const places = async () => (await saved(r)).entries.map((e) => e.place).sort();
+  const before = await places();
 
   await button('Add new').click();
   const check = button('Check for photos');
@@ -490,7 +523,7 @@ test('photos for a new entry are looked for on its days, and kept until it is sa
   await button('Add 2 photos and videos').click();
   await page.getByText('2 photos and videos chosen, added when you press Save.').waitFor();
   assert.equal(await page.getByLabel('Town or village').inputValue(), 'Nowhere Much', 'the form is as it was');
-  assert.deepEqual(folders(), before, 'nothing is made yet');
+  assert.deepEqual(await places(), before, 'nothing is made yet');
 
   // Those that were chosen aren't offered again. Other days are other photos.
   await check.click();
@@ -512,7 +545,7 @@ test('photos for a new entry are looked for on its days, and kept until it is sa
   await button('Cancel').last().click();
   await button('Leave without saving').click();
   await page.waitForSelector('main.globe-page');
-  assert.deepEqual(folders(), before);
+  assert.deepEqual(await places(), before);
 
   // And saving keeps them.
   await button('Add new').click();
@@ -532,16 +565,15 @@ test('photos for a new entry are looked for on its days, and kept until it is sa
   await page.getByRole('textbox', { name: /^Caption for / }).fill('The gate');
   await button('Save').click();
   await page.locator('.story-page').waitFor();
-  const made = folders().filter((f) => !before.includes(f));
-  assert.deepEqual(made, ['2031-05-01 to 2031-05-02 - Wales - Nowhere Much']);
-  const kept = (f: string) =>
-    JSON.parse(fs.readFileSync(path.join(family.timeline, made[0], f), 'utf8')).photos as Record<string, Extra>;
   assert.deepEqual(
-    Object.values(kept('Photos library.json')).map((l) => l.cloud),
-    ['n1'],
+    (await places()).filter((f) => !before.includes(f)),
+    ['Nowhere Much'],
   );
   assert.deepEqual(
-    Object.values(kept('Photo details.json')).map((d) => d.caption),
-    ['The gate'],
+    fromStore(
+      p,
+      `SELECT s.country, p.cloud, p.caption FROM photos p JOIN sits s ON s.id = p.sit_id WHERE s.place = 'Nowhere Much'`,
+    ),
+    [{ country: 'Wales', cloud: 'n1', caption: 'The gate' }],
   );
 });

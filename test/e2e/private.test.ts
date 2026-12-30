@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { tempDir } from '../tmp.ts';
-import { offlineCopy, openStory, start } from './app.ts';
+import { F1, offlineCopy, openStory, savedEntry, start } from './app.ts';
 
 const CANARY = 'zebraquartz';
 /** Every byte of every file, and whatever a PDF has squeezed inside it. */
@@ -50,7 +51,7 @@ test('words and entries that are just for us stay in the app', async (t) => {
   const pdf = path.join(box, 'book', 'book.pdf');
   fs.mkdirSync(path.dirname(pdf));
   const r = await start(t, { PETSITS_SHARE_TO: copy, PETSITS_BOOK_TO: pdf });
-  const { page, button, family } = r;
+  const { page, button } = r;
   const edit = page.locator('#story');
   const ours = page.getByRole('button', { name: 'Just for us', exact: true });
 
@@ -71,7 +72,7 @@ test('words and entries that are just for us stay in the app', async (t) => {
   assert.equal(await edit.locator('mark.ours').count(), 2, 'two private passages');
   await button('Save').click();
   await page.locator('main.story-page mark.ours').first().waitFor();
-  assert.match(family.story(), /\[\[Just for us: zebraquartz again\]\]/);
+  assert.match((await savedEntry(r)).story, /\[\[Just for us: zebraquartz again\]\]/);
 
   // Nothing on the other pages shows them, though a search still finds them.
   await page.getByRole('navigation').getByRole('button', { name: 'Timeline' }).click();
@@ -89,8 +90,7 @@ test('words and entries that are just for us stay in the app', async (t) => {
   await page.getByLabel(/^Keep this whole entry just for us/).check();
   await button('Save').click();
   await page.locator('.ours-badge').waitFor();
-  assert.match(family.csv().split('\r\n')[0], /,Just for us$/);
-  assert.match(family.csv(), /Dusty Creek, Nevada.*,Yes\r/);
+  assert.equal((await savedEntry(r, 'Dusty Creek, Nevada')).ours, true);
 
   const makeCopy = async () => {
     await offlineCopy(r);
@@ -126,10 +126,16 @@ test('words and entries that are just for us stay in the app', async (t) => {
     assert.ok(!pages.includes(word) && !words.includes(word), `"${word}" in the book`);
   }
 
-  // A mark that lost a bracket in another program stops both, and says where.
+  // A mark that lost a bracket before it came to the store stops both, and says where.
   fs.rmSync(copy, { recursive: true });
-  const file = path.join(family.dir, 'Our story.txt');
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\]\]/, ']'));
+  const db = new DatabaseSync(path.join(r.store, 'pets.db'));
+  try {
+    const sit = 'SELECT id FROM sits WHERE key = ?';
+    const { body } = db.prepare(`SELECT body FROM stories WHERE sit_id = (${sit})`).get(F1) as { body: string };
+    db.prepare(`UPDATE stories SET body = ? WHERE sit_id = (${sit})`).run(body.replace(/\]\]/, ']'), F1);
+  } finally {
+    db.close();
+  }
   await page.reload();
   await page.waitForSelector('main.globe-page');
   await makeCopy();

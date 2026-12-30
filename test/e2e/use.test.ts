@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { F1, openStory, type Running, start } from './app.ts';
+import { F1, openStory, type Running, savedEntry, start, startFolder } from './app.ts';
 
 const toTimeline = (r: Running) => r.page.getByRole('navigation').getByRole('button', { name: 'Timeline' }).click();
 
@@ -181,9 +181,8 @@ test('? lists the keys for this view, and no key acts while typing', async (t) =
 
 test('the story editor formats, saves, and shows no symbols anywhere', async (t) => {
   const r = await start(t);
-  const { page, button, family } = r;
-  const file = path.join(family.dir, 'Our story.txt');
-  const before = fs.readFileSync(file);
+  const { page, button } = r;
+  const before = (await savedEntry(r)).story;
   await openStory(r);
   await button('Edit').click();
   const box = page.locator('#story');
@@ -195,7 +194,7 @@ test('the story editor formats, saves, and shows no symbols anywhere', async (t)
   for (let i = 0; i < 5; i++) await page.keyboard.press('Backspace');
   await button('Save').click();
   await page.waitForSelector('main.story-page');
-  assert.ok(fs.readFileSync(file).equals(before), 'byte for byte the same');
+  assert.equal((await savedEntry(r)).story, before, 'letter for letter the same');
 
   await button('Edit').click();
   await box.click();
@@ -242,7 +241,10 @@ test('the story editor formats, saves, and shows no symbols anywhere', async (t)
   assert.deepEqual(await story.locator('li').allTextContents(), ['Bone', 'Ball']);
   assert.equal(await story.locator('h2').textContent(), 'The end');
   assert.match((await story.textContent()) || '', /Bold and \* a star/);
-  assert.match(family.story(), /\*\*Bold\*\* and \\\* a star\r\n\r\n- Bone\r\n- Ball\r\n\r\n## The end/);
+  assert.match(
+    (await savedEntry(r)).story,
+    /\*\*Bold\*\* and \\\* a star\r?\n\r?\n- Bone\r?\n- Ball\r?\n\r?\n## The end/,
+  );
   // Everywhere else has the words alone.
   await button('Back to the timeline').click();
   const row = page.locator('button.row', { hasText: 'Little Marrow' });
@@ -378,8 +380,8 @@ test('timeline: the date rail follows the list, and moves it', async (t) => {
   await rail.waitFor({ state: 'hidden' });
 });
 
-test('deleting an entry says what goes, can be undone, and ends in the Trash', async (t) => {
-  const r = await start(t);
+test('in folder mode, deleting an entry says what goes, can be undone, and ends in the Trash', async (t) => {
+  const r = await startFolder(t);
   const { page, button, family, app } = r;
   const csv = family.csv();
   const drop = async () => {
@@ -552,7 +554,9 @@ test('lists can be typed in, and a wrong word puts the last choice back', async 
   await page.keyboard.press('Tab');
   await button('Save').click();
   await page.waitForSelector('main.story-page');
-  assert.match(r.family.csv(), /Scotland,"?Axolotl/);
+  const e = await savedEntry(r);
+  assert.equal(e.country, 'Scotland');
+  assert.match(e.petsRaw, /Axolotl/);
 });
 
 test('compact spacing applies at once, is remembered, and keeps everything big enough to press', async (t) => {

@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
-import { openStory, start } from './app.ts';
+import { openStory, saved, savedEntry, start } from './app.ts';
 
 test('pets and tags: one photo in the viewer, many in the grid, and one place to change a tag', async (t) => {
   const r = await start(t);
-  const { page, button, family } = r;
-  const read = () => {
-    const { photos } = JSON.parse(fs.readFileSync(path.join(family.dir, 'Photo details.json'), 'utf8'));
-    return Object.values(photos) as { tags?: string[]; pets?: string[] }[];
-  };
-  const with_ = (tag: string) => read().filter((p) => p.tags?.includes(tag)).length;
+  const { page, button } = r;
+  const read = async () => (await savedEntry(r)).media;
+  const with_ = async (tag: string) => (await read()).filter((p) => p.tags?.includes(tag)).length;
   await openStory(r);
   await page.locator('.tile .open').first().click();
   const viewer = page.locator('.viewer');
@@ -21,8 +16,12 @@ test('pets and tags: one photo in the viewer, many in the grid, and one place to
   const pet = viewer.locator('.chip.toggle').first();
   await pet.click();
   await viewer.locator('.chip.toggle[aria-pressed="true"]').waitFor();
-  assert.equal(read()[0].pets?.length, 1);
-  assert.ok(fs.existsSync(path.join(family.root, 'Pets.json')));
+  const [chosen] = (await read())[0].pets ?? [];
+  assert.equal((await read())[0].pets?.length, 1);
+  assert.ok(
+    (await saved(r)).pets.some((p) => p.id === chosen),
+    'the pet has its record',
+  );
   await viewer.getByRole('button', { name: /^Use as .* picture$/ }).click();
   await viewer.getByText(/^This is .* picture$/).waitFor();
 
@@ -38,7 +37,7 @@ test('pets and tags: one photo in the viewer, many in the grid, and one place to
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await viewer.getByRole('button', { name: 'garden, take this tag off' }).waitFor();
-  assert.equal(with_('garden'), 2);
+  assert.equal(await with_('garden'), 2);
   // Typed and not added is asked about.
   await tag.fill('snow');
   await viewer.locator('.top').getByRole('button', { name: 'Close' }).click();
@@ -57,7 +56,7 @@ test('pets and tags: one photo in the viewer, many in the grid, and one place to
   await page.getByRole('combobox', { name: 'Add a tag' }).fill('winter walk');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('button', { name: 'winter walk, take this tag off' }).waitFor();
-  assert.equal(with_('winter walk'), 3);
+  assert.equal(await with_('winter walk'), 3);
 
   // Give one the name of another, and they are one.
   await button('Change tags everywhere').click();
@@ -65,10 +64,10 @@ test('pets and tags: one photo in the viewer, many in the grid, and one place to
   await page.getByLabel('New name for winter walk').fill('Garden');
   await button('Join with “garden”').click();
   await page.getByText('is part of “garden” now').waitFor();
-  assert.equal(with_('garden'), 4);
-  assert.equal(with_('winter walk'), 0);
+  assert.equal(await with_('garden'), 4);
+  assert.equal(await with_('winter walk'), 0);
   await button('Remove garden').click();
   await button('Remove the tag').click();
   await page.getByText('No photo has a tag yet').waitFor();
-  assert.equal(with_('garden'), 0);
+  assert.equal(await with_('garden'), 0);
 });

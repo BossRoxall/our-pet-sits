@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { closing, F1, FIXTURES, openStory, start } from './app.ts';
+import { closing, F1, FIXTURES, openStory, savedEntry, start, startFolder } from './app.ts';
 
-test('adding a sit, with photos, makes its folder, its row and its point', async (t) => {
+test('adding a sit, with photos, saves its details, its story, its photo and its point', async (t) => {
   const r = await start(t);
-  const { page, button, family } = r;
+  const { page, button } = r;
   await button('Add new').click();
   await button('Save').click();
   assert.notEqual(await page.locator('.wrong').textContent(), '', 'says what is missing');
@@ -22,21 +22,35 @@ test('adding a sit, with photos, makes its folder, its row and its point', async
   await page.locator('input[type=file]').setInputFiles([path.join(FIXTURES, 'picture-4.jpg')]);
   await button('Save').click();
   await page.getByRole('heading', { level: 1, name: 'Ludlow' }).waitFor();
-  const folder = '2030-05-05 to 2030-05-09 - England - Ludlow';
-  assert.equal(family.story(folder).replace('\uFEFF', '').trim(), 'Mabel ate the post.');
-  assert.equal(fs.readdirSync(path.join(family.timeline, folder, 'All images')).length, 1);
-  const line = family
-    .csv()
-    .split('\r\n')
-    .find((l) => l.includes('Ludlow'))!;
-  assert.match(line, /Sit,2030-05-05,2030-05-09,Ludlow,England/);
-  assert.match(line, /52\.37,-2\.71/);
-  assert.match(line, /Dog \(Mabel\)/);
-  assert.ok(family.csv().includes('something odd,"left, by hand"'), 'odd rows are kept');
+  const e = await savedEntry(r, 'Ludlow');
+  assert.equal(e.story.trim(), 'Mabel ate the post.');
+  assert.equal(e.media.length, 1);
+  assert.deepEqual(
+    [e.type, e.start, e.end, e.country, e.petsRaw],
+    ['Sit', '2030-05-05', '2030-05-09', 'England', 'Dog (Mabel)'],
+  );
+  assert.deepEqual(
+    e.at?.map((n) => n.toFixed(2)),
+    ['52.37', '-2.71'],
+  );
 });
 
-test('editing the place renames the folder and keeps a backup', async (t) => {
+test('editing the place keeps the sit, its story and its photos', async (t) => {
   const r = await start(t);
+  const { page, button } = r;
+  const was = await savedEntry(r);
+  await openStory(r);
+  await button('Edit').click();
+  await page.getByLabel('Town or village').fill('Great Marrow');
+  await page.keyboard.press('Escape');
+  await button('Save').click();
+  await page.getByRole('heading', { level: 1, name: 'Great Marrow' }).waitFor();
+  const now = await savedEntry(r, 'Great Marrow');
+  assert.deepEqual([now.story, now.media.length], [was.story, was.media.length]);
+});
+
+test('in folder mode, editing the place renames the folder and keeps a backup', async (t) => {
+  const r = await startFolder(t);
   const { page, button, family } = r;
   await openStory(r);
   await button('Edit').click();
@@ -52,8 +66,8 @@ test('editing the place renames the folder and keeps a backup', async (t) => {
 
 test('leaving with unsaved changes asks first', async (t) => {
   const r = await start(t);
-  const { page, button, family } = r;
-  const before = family.csv();
+  const { page, button } = r;
+  const before = await savedEntry(r);
   await openStory(r);
   await button('Edit').click();
   await page.locator('#story').fill('Half a thought');
@@ -71,12 +85,11 @@ test('leaving with unsaved changes asks first', async (t) => {
   await button('Cancel').click();
   await button('Leave without saving').click();
   await page.waitForSelector('main.story-page');
-  assert.match(family.story(), /Pip dug a hole/);
-  assert.equal(family.csv(), before);
+  assert.deepEqual(await savedEntry(r), before);
 });
 
-test('a story changed elsewhere is never overwritten without asking', async (t) => {
-  const r = await start(t);
+test('in folder mode, a story changed elsewhere is never overwritten without asking', async (t) => {
+  const r = await startFolder(t);
   const { page, button, family } = r;
   await openStory(r);
   await button('Edit').click();
@@ -91,8 +104,8 @@ test('a story changed elsewhere is never overwritten without asking', async (t) 
   assert.match(family.story(), /Theirs\.\r?\n\r?\nMine\./);
 });
 
-test('a story changed elsewhere while a panel is open shows once it closes', async (t) => {
-  const r = await start(t);
+test('in folder mode, a story changed elsewhere while a panel is open shows once it closes', async (t) => {
+  const r = await startFolder(t);
   const { page, button, family } = r;
   await page.getByRole('navigation').getByRole('button', { name: 'Timeline' }).click();
   await page.waitForSelector('main.timeline-page');
@@ -110,7 +123,7 @@ test('a story changed elsewhere while a panel is open shows once it closes', asy
 
 test('duplicates: the exact copy is ticked, the near one is not, and removing asks first', async (t) => {
   const r = await start(t);
-  const { page, button, family } = r;
+  const { page, button, trash } = r;
   await openStory(r);
   await button('Find duplicates').click();
   await page.locator('.dupe-set').first().waitFor();
@@ -118,22 +131,22 @@ test('duplicates: the exact copy is ticked, the near one is not, and removing as
   await button('Move 1 photo to the').click();
   await page.locator('dialog .names', { hasText: 'ONE copy' }).waitFor();
   assert.equal(
-    fs.readdirSync(family.all).filter((n) => n.includes(' ONE')).length,
+    (await savedEntry(r)).media.filter((m) => m.name.includes(' ONE')).length,
     3,
     'nothing goes before the answer',
   );
   await button(/^Move to the/).click();
   await page.getByText('1 photo moved').waitFor();
-  assert.deepEqual(fs.readdirSync(path.join(family.root, 'Trash')), ['2030-02-02 10.00.00 ONE copy.jpg']);
+  assert.deepEqual(fs.readdirSync(trash), ['2030-02-02 10.00.00 ONE copy.jpg']);
 });
 
 test('captions: typed one after another in the viewer, and kept as the photo’s description', async (t) => {
   const r = await start(t);
-  const { page, button, family } = r;
-  const details = path.join(family.dir, 'Photo details.json');
+  const { page, button } = r;
+  const captions = async () => (await savedEntry(r)).media.flatMap((m) => m.caption ?? []);
   await openStory(r);
   await page.locator('.tile .open').first().click();
-  assert.ok(!fs.existsSync(details), 'looking writes nothing');
+  assert.deepEqual(await captions(), [], 'looking saves nothing');
   const box = page.getByLabel('Caption', { exact: true });
   await page.keyboard.press('c');
   await page.keyboard.type('Pip by the gate');
@@ -143,11 +156,7 @@ test('captions: typed one after another in the viewer, and kept as the photo’s
   await page.keyboard.type('The same again');
   await page.keyboard.press('Enter');
   await page.getByText('3 of 6').waitFor();
-  const { photos } = JSON.parse(fs.readFileSync(details, 'utf8'));
-  assert.deepEqual(
-    Object.values(photos).map((p) => (p as { caption: string }).caption),
-    ['Pip by the gate', 'The same again'],
-  );
+  assert.deepEqual(await captions(), ['Pip by the gate', 'The same again']);
   // Something typed and not saved is asked about, and Escape puts back what was there.
   await page.keyboard.type('Half a thou');
   await page.getByRole('button', { name: 'Next photo' }).click();
@@ -169,7 +178,8 @@ test('captions: typed one after another in the viewer, and kept as the photo’s
 
 test('captions in the form go with Save, for photos here and for new ones', async (t) => {
   const r = await start(t);
-  const { page, button, family } = r;
+  const { page, button } = r;
+  const captioned = async () => (await savedEntry(r)).media.filter((m) => m.caption).length;
   await openStory(r);
   await button('Edit').click();
   await page.locator('input[type=file]').setInputFiles(path.join(FIXTURES, 'picture-3.jpg'));
@@ -179,12 +189,10 @@ test('captions in the form go with Save, for photos here and for new ones', asyn
   await page.keyboard.type('The first of the old ones');
   await page.keyboard.press('Enter');
   assert.ok(await boxes.nth(2).evaluate((b) => b === document.activeElement));
-  const details = path.join(family.dir, 'Photo details.json');
-  assert.ok(!fs.existsSync(details), 'nothing is written before Save');
+  assert.equal(await captioned(), 0, 'nothing is saved before Save');
   await button('Save').click();
   await page.waitForSelector('main.story-page');
   await page.locator('.tile .caption', { hasText: 'A new one' }).waitFor({ state: 'attached' });
   await page.locator('.tile .caption', { hasText: 'The first of the old ones' }).waitFor({ state: 'attached' });
-  const { photos } = JSON.parse(fs.readFileSync(details, 'utf8'));
-  assert.equal(Object.keys(photos).length, 2);
+  assert.equal(await captioned(), 2);
 });

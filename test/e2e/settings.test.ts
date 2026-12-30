@@ -13,6 +13,8 @@ import {
   fakeKeychain,
   fakePhotos,
   faults,
+  launch,
+  prepare,
   type Running,
   siteFaults,
   start,
@@ -29,6 +31,9 @@ function library(t: TestContext) {
   return { PETSITS_PHOTOS: JSON.stringify([process.execPath, fake, dir]) };
 }
 
+/** The Photos group shows itself once the app has looked in Photos, as it always does for its own store. */
+const photosShown = (page: Page) =>
+  page.locator('dialog .group', { has: page.getByRole('heading', { name: 'Photos', exact: true }) }).waitFor();
 /** The headings of the groups that can be seen. */
 const titles = (page: Page) =>
   page
@@ -40,19 +45,24 @@ const titles = (page: Page) =>
 test('settings come in groups, each setting with its help', async (t) => {
   const { page, button } = await start(t);
   await button('Settings').click();
-  await page.locator('dialog .group').first().waitFor();
+  await photosShown(page);
   assert.deepEqual(await titles(page), [
     'Text and colours',
     'Your web site',
     'Updates',
     'Maps and stories',
+    'Photos',
     'Keyboard',
     'Advanced',
   ]);
   const bare = await page
     .locator('dialog .setting')
-    .evaluateAll((all) => all.filter((s) => !s.querySelector('.hint')?.textContent?.trim()).map((s) => s.textContent));
-  assert.deepEqual(bare, [], 'every setting has its help');
+    .evaluateAll((all) =>
+      all
+        .filter((s) => s.getClientRects().length && !s.querySelector('.hint')?.textContent?.trim())
+        .map((s) => s.textContent),
+    );
+  assert.deepEqual(bare, [], 'every setting that can be seen has its help');
   const size = page.locator('dialog .setting', { has: page.getByRole('heading', { name: 'Text size', exact: true }) });
   assert.match((await size.locator('.hint').textContent()) || '', /⌘\+/);
 });
@@ -133,7 +143,11 @@ const byScreen = async (page: Page) => {
   const { cards, advanced } = await position(page);
   const withTabs = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('dialog .group')]
-      .filter((g) => g.getClientRects().length && g.querySelector('button, input, summary'))
+      .filter(
+        (g) =>
+          g.getClientRects().length &&
+          [...g.querySelectorAll('button, input, summary')].some((x) => x.getClientRects().length),
+      )
       .map((g) => g.querySelector('h3')!.textContent!),
   );
   const lefts = [...new Set(cards.map((c) => c.left))].sort((a, b) => a - b);
@@ -147,7 +161,7 @@ const byScreen = async (page: Page) => {
 test('tab order follows what is on screen', async (t) => {
   const { page, button } = await start(t);
   await button('Settings').click();
-  await page.locator('dialog .group').first().waitFor();
+  await photosShown(page);
   for (const size of [
     { width: 1360, height: 848 },
     { width: 900, height: 620 },
@@ -159,15 +173,17 @@ test('tab order follows what is on screen', async (t) => {
 });
 
 test('tab order follows what is on screen, with Photos', fakePhotos, async (t) => {
-  const { page, button, family } = await start(t, library(t));
-  fs.writeFileSync(
-    path.join(family.dir, 'Photos library.json'),
-    JSON.stringify({ format: 1, photos: { '2030-02-03 11.00.00 IMG_0101.JPG': { cloud: 'c1' } } }),
-  );
-  await page.reload();
-  await page.waitForSelector('main.globe-page');
+  const p = await prepare(t, {
+    store: true,
+    family: (f) =>
+      fs.writeFileSync(
+        path.join(f.dir, 'Photos library.json'),
+        JSON.stringify({ format: 1, photos: { '2030-02-03 11.00.00 IMG_0101.JPG': { cloud: 'c1' } } }),
+      ),
+  });
+  const { page, button } = await launch(t, p, { env: library(t) });
   await button('Settings').click();
-  await page.locator('dialog .group', { has: page.getByRole('heading', { name: 'Photos', exact: true }) }).waitFor();
+  await photosShown(page);
   for (const size of [
     { width: 1360, height: 848 },
     { width: 900, height: 620 },
@@ -179,7 +195,7 @@ test('tab order follows what is on screen, with Photos', fakePhotos, async (t) =
 });
 
 test('make a light folder is under advanced', async (t) => {
-  const { page, button } = await start(t);
+  const { page, button } = await startFolder(t);
   await button('Settings').click();
   const make = page.getByRole('button', { name: 'Make a light folder', exact: true });
   await page.locator('dialog .group').first().waitFor();
@@ -189,7 +205,7 @@ test('make a light folder is under advanced', async (t) => {
 });
 
 test('a full folder is told why it stays a folder', async (t) => {
-  const { page, button } = await start(t);
+  const { page, button } = await startFolder(t);
   await button('Settings').click();
   await page.locator('dialog summary').filter({ hasText: 'Advanced' }).click();
   await page
@@ -411,8 +427,8 @@ async function moving({ page }: Running) {
   return { note, has: (text: string) => note.getByText(text, { exact: false }).count() };
 }
 
-test('moving to a new mac: the note, its button, and what changes it', async (t) => {
-  const r = await start(t);
+test('moving to a new mac from a folder: the note, its button, and what changes it', async (t) => {
+  const r = await startFolder(t);
   await r.app.evaluate(({ shell }) => {
     const g = globalThis as unknown as { shown: string[] };
     g.shown = [];
@@ -447,7 +463,7 @@ test('moving to a new mac: the note, its button, and what changes it', async (t)
 });
 
 test('a PetSits folder in the home folder, as the note says, opens without being asked for', async (t) => {
-  const r = await start(t);
+  const r = await startFolder(t);
   const home = fs.realpathSync(tempDir(t, 'pets-home-'));
   const documents = path.join(home, 'Documents');
   fs.mkdirSync(documents);

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { UpdateState } from '../../src/shared/updates.ts';
 import { removeAtEnd } from '../tmp.ts';
-import { F1, faults, openStory, type Running, start } from './app.ts';
+import { F1, faults, openStory, type Running, start, startFolder } from './app.ts';
 
 const say = (r: Running, s: UpdateState) =>
   r.app.evaluate(({ BrowserWindow }, state) => BrowserWindow.getAllWindows()[0].webContents.send('update', state), s);
@@ -157,7 +157,7 @@ test('it looks by itself; nothing is said when there is nothing new or the answe
 });
 
 test('a folder that isn’t there: what is said, and choosing another', async (t) => {
-  const r = await start(t);
+  const r = await startFolder(t);
   await r.page.locator('.card').first().waitFor();
   const { root } = r.family;
   const away = `${root}-moved`;
