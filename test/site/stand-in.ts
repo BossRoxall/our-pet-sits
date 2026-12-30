@@ -135,9 +135,12 @@ export function ask(
       ...(o.ip && !live && { 'cf-connecting-ip': o.ip }),
       ...o.headers,
     };
+    // A DELETE with a body has no length, so the stand-in lets its connection go once it has answered. Kept out of
+    // the pool, that connection is never the one the next request is sent on while it closes.
+    const alone = !live && o.method === 'DELETE' && o.body !== undefined;
     const r = (at.startsWith('https:') ? https : http).request(
       new URL(at),
-      { method: o.method || 'GET', path: to, headers },
+      { method: o.method || 'GET', path: to, headers, ...(alone && { agent: false }) },
       (a) => {
         const parts: Buffer[] = [];
         a.on('data', (b) => parts.push(b));
