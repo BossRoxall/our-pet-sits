@@ -6,15 +6,11 @@ An app that is signed asks that address for a list of versions 20 seconds after 
 
 An app built without a certificate never looks.
 
-## Once, on the Mac that makes releases
+## Once, in GitHub
 
-1. Make a "Developer ID Application" certificate. In Keychain Access choose Certificate Assistant, Request a Certificate From a Certificate Authority, and save the request to disk. Upload it at developer.apple.com under Certificates, with the G2 intermediary, and double-click what comes back. Install Apple's own [G2 intermediate](https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer) too. `security find-identity -v -p codesigning` should then list one identity.
-2. Make an app-specific password at account.apple.com, then run the command below. It asks for everything, and keeps it in the keychain.
-3. Make the place for updates.
+A release is made by GitHub Actions, not on a Mac here. It needs seven secrets and one variable, which are made by hand once.
 
-```bash
-xcrun notarytool store-credentials our-pet-sits
-```
+First make the place for updates, on any Mac with the repository:
 
 ```bash
 npm run updates:setup -- --dry-run
@@ -26,29 +22,57 @@ npm run updates:setup
 
 The last one writes the address in `.release.json`, which git leaves out. The address is built into every app, so it has to stay the same once one is handed out.
 
-Keep a backup of the certificate with its private key. In Keychain Access, export it as a `.p12` and store that in a password manager, never in this folder. A new certificate for the same Apple team works for updates as well, so losing it isn't the end, but Apple limits how many there can be.
+Then in the repository settings, under Environments, make one called `release`, and limit its deployment branches to `main`. Add these as secrets of that environment. No other workflow uses it.
+
+- `MAC_CERT_P12` is the "Developer ID Application" certificate with its private key, as base64. Make the certificate if there isn't one: in Keychain Access choose Certificate Assistant, Request a Certificate From a Certificate Authority, and save the request to disk. Upload it at developer.apple.com under Certificates, with the G2 intermediary, and double-click what comes back. Then in Keychain Access export the certificate with its key as a `.p12`, giving it a password, and run `base64 -i certificate.p12 | pbcopy`. Paste that. Keep the `.p12` in a password manager, never in this folder. A new certificate for the same Apple team works for updates as well, so losing it isn't the end, but Apple limits how many there can be.
+- `MAC_CERT_PASSWORD` is the password given when exporting it.
+- `APPLE_API_KEY` is the text of a `.p8` file, from the first line `-----BEGIN PRIVATE KEY-----` to the last. At appstoreconnect.apple.com, under Users and Access, Integrations, make a key for the App Store Connect API with the Developer role, and download it. Apple lets it be downloaded once.
+- `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` are the key's ID and the issuer ID, both shown on the page where the key was made.
+- `CLOUDFLARE_API_TOKEN` is a token that can edit R2 in the account. At dash.cloudflare.com under My Profile, API Tokens, make one from the "Edit Cloudflare Workers" template or a custom one with the permission "Workers R2 Storage: Edit", and limit it to this account.
+- `CLOUDFLARE_ACCOUNT_ID` is the account's ID, shown on the right of its overview page.
+
+Under Variables of the repository, not the environment, add `PETSITS_RELEASE_FEED`. It is the address from `.release.json`, such as `https://pet-sits-updates.boxall.workers.dev`.
 
 ## For each version
 
-1. Raise `version` in `package.json` and write what is new in `CHANGELOG.md`, under a heading with that number.
-2. Commit, on `main`.
-3. Try it, then do it:
+Nothing is raised or written by hand. The version comes from the commit titles since the last version, and the notes come from them too. A `feat`, `change` or `remove` makes the second number higher, a `fix` or the like makes the third higher, and a `!` before the colon makes the first higher. A `build`, `ci`, `docs`, `refactor`, `revert` or `test` on its own makes nothing, and then there is nothing to release. `package.json` says `0.0.0-dev`, and the build writes the real version in. A copy run from a checkout shows `0.0.0-dev` and never offers an update.
 
-```bash
-npm run release -- --dry-run
-```
+1. Merge what should go out to `main`, and wait for its checks to pass.
+2. In GitHub, open Actions, choose Release, press Run workflow, keep it on `main`, and run it.
 
-```bash
-npm run release
-```
+It looks at the commit at the tip of main when it starts. A merge made later isn't in it.
 
-It runs the tests, builds the app for both kinds of Mac, and checks every program inside it for what Apple asks for. It sends the app and the disk images to Apple, and waits. It looks through the finished app for keys, names and photos. Then it says what it is about to send, and does so only after you type yes. The list of versions goes last, so if anything stops half way, everyone still has the version before.
+The first job, preflight, stops the run before anything is built if it can't succeed or shouldn't: the checks on that commit haven't passed, the commit is behind the last version, there is nothing to release, a secret is missing, or the version wouldn't be newer than what is out. Its summary says what it will make, the notes it wrote, and any commit it left out because its title isn't conventional. Then it builds both kinds of Mac, signs the apps, sends them to Apple, and waits. It looks through the apps for keys, names and photos. Then it tags the commit `vX.Y.Z` and makes a draft Release with the notes, the four files and `SHA256SUMS`. Last it sends the files to Cloudflare and reads each back. The lists of versions go after everything else, so until then everyone still has the version before. Then it publishes the Release, and a published Release means the version is out.
 
-The version before stays available, and older ones are deleted. `--keep-old` leaves them.
+The version before stays available, and older ones are deleted.
 
-`--apple-chip-only` leaves out Macs with an Intel processor, which saves about half the wait. They stay on the version they have.
+There is no way to take a version back from people who have it. If something is wrong with one, release a higher number with the old code, or run Rollback.
 
-There is no way to take a version back from people who have it. If something is wrong with one, release a higher number with the old code.
+### A rehearsal
+
+Run workflow has a box, "Rehearse". With it ticked, the run does the preflight and a signed, notarized build, so it shows that the secrets, the certificate and Apple's check work. It tags nothing, makes no Release and sends nothing to Cloudflare. The apps it built are kept for a week under the run's Artifacts.
+
+### When a run fails
+
+The state it stopped in says what to do.
+
+- Preflight or the build failed: nothing was made. Fix what it says and run Release again.
+- There is a tag, with a draft Release or none: the build is done and the files are not out yet.
+- There is a draft Release with some files sent to Cloudflare: no app knows, because the lists go last.
+
+For the last two, run Release again. It sees the unfinished version, says in its summary that it is finishing it, builds again only if the draft doesn't have all four files and `SHA256SUMS`, and goes on from there. It never builds a version whose Release is published, and never makes a second version while one is unfinished.
+
+To give up an unfinished version instead, do these by hand: delete the draft Release, delete the tag locally and on GitHub, and delete any files under `mac/<arch>/<version>/` in R2, for `arm64` and `x64`. No app has seen that version, so its number can be used again.
+
+### Rollback
+
+If a version that has gone out is bad, Actions, Rollback, Run workflow has Cloudflare serve the version before again. Macs that haven't updated yet get the old one. It deletes nothing, and it stops without changing anything if either kind of Mac has no earlier version, or if the two kinds aren't on the same version now. Its summary says:
+
+> Cloudflare serves 0.10.0 again. Macs already on 0.11.0 stay on it until the next release. A Mac that downloaded 0.11.0 but hasn't restarted will still install it.
+
+If the two kinds of Mac had been on different earlier versions, it says which each goes back to, such as "Cloudflare serves 0.10.0 again to Macs with an Apple chip, and 0.8.0 to Macs with an Intel processor."
+
+An app never goes down a version, which is why the Macs on the bad version stay there. The way out for them is a higher number: the fix after a rollback of 0.11.0 is 0.11.1 or higher, never 0.11.0 again. The rolled-back Release becomes a pre-release with "Rolled back" in its title, and the earlier version's Release, if it has one, is marked latest. A second Rollback straight after the first stops, as the version before that is gone.
 
 ## The first copy on a new Mac
 

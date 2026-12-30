@@ -2,6 +2,8 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+From 0.11.0 on, what changed in each version is on the [Releases page](https://github.com/BossRoxall/our-pet-sits/releases).
+
 ## 0.11.0
 
 - The app keeps the sits in a store of its own, in its folder in Library, instead of in the PetSits folder. The first time it opens, a page says what it found and moves everything across when you press the button, with a bar and the time left. The PetSits folder isn't changed or deleted. Photos that are in Photos stay there and the store keeps a link to each, and shared photos are copied in full.

@@ -32,5 +32,5 @@ const feed = deploy(config);
 if (!feed) stop('Cloudflare didn’t say what the address is. Look above for it, and put it in .release.json as "feed".');
 fs.writeFileSync(path.join(root, '.release.json'), `${JSON.stringify({ feed }, null, 2)}\n`);
 console.log(
-  `\n${'='.repeat(64)}\nReady: ${feed}\n\nIt is empty until the first release: npm run release -- --dry-run\n${'='.repeat(64)}`,
+  `\n${'='.repeat(64)}\nReady: ${feed}\n\nIt is empty until the first release, from the Release workflow in GitHub Actions.\n${'='.repeat(64)}`,
 );

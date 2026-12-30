@@ -24,7 +24,7 @@ The issue called "Dependency Dashboard" lists everything that is waiting, includ
 
 The dev dependencies group, and the GitHub Actions group, are merged by GitHub once CI has passed and the newest version in them is at least three days old. Most releases that turn out to be broken or malicious are pulled from npm within that time. Everything else waits for a person.
 
-Every package in `package.json` is a devDependency, because the build bundles what it needs. So that group includes libraries that end up in the app, such as MapLibre and ProseMirror, and CI is what checks them. A merged update reaches the family only with the next `npm run release`, which runs all the tests again.
+Every package in `package.json` is a devDependency, because the build bundles what it needs. So that group includes libraries that end up in the app, such as MapLibre and ProseMirror, and CI is what checks them. A merged update reaches the family only with the next release, which is started from the Release workflow in GitHub Actions.
 
 ## Handling each kind
 
