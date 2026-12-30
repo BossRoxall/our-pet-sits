@@ -98,6 +98,23 @@ test('a light folder has everything but the originals nobody selected, and the f
   assert.equal(read!.entries.length, (await L.readLibrary(f.root))!.entries.length);
 });
 
+test('a photo named in the other Unicode form from its link keeps one link', async (t) => {
+  const { f, small, to } = await family(t);
+  // The file as a Mac may save it, with the accent as a mark of its own, and its link as the matching wrote it.
+  const nfc = '2030-02-05 09.00.00 Café.jpg';
+  put(path.join(f.dir, 'All images', nfc.normalize('NFD')), 'picture-3.jpg');
+  fs.writeFileSync(
+    path.join(f.dir, 'Photos library.json'),
+    JSON.stringify({ format: 1, photos: { [nfc]: { cloud: 'cloud-cafe' } } }),
+  );
+  await makeLight(f.library, to, { small: async (x) => (x.endsWith('.mp4') ? null : small) });
+  const { photos } = JSON.parse(fs.readFileSync(path.join(to, 'Timeline', F1, 'Photos library.json'), 'utf8'));
+  const cafe = Object.keys(photos).filter((k) => k.normalize('NFC') === nfc);
+  assert.deepEqual(cafe, [nfc], 'one key, the one it had');
+  assert.equal(photos[nfc].cloud, 'cloud-cafe');
+  assert.ok(photos[nfc].size, 'with the file’s size');
+});
+
 test('writing that isn’t about one sit goes along, and photos beside it don’t', async (t) => {
   const { f, small, to } = await family(t);
   const own = path.join(f.timeline, '00 - Before we begin');
