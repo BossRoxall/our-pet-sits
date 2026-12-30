@@ -8,6 +8,8 @@ import { type Feed, feedFor, newer, newest } from '../../src/shared/updates.ts';
 
 export const BUCKET = 'pet-sits-updates';
 export const ARCHES = ['arm64', 'x64'];
+/** What each kind of Mac is called, in what people read. */
+export const KIND: Record<string, string> = { arm64: 'Macs with an Apple chip', x64: 'Macs with an Intel processor' };
 export const zipName = (v: string, arch: string) => `Our-Pet-Sits-${v}-mac-${arch}.zip`;
 export const dmgName = (v: string, arch: string) => `Our-Pet-Sits-${v}-mac-${arch}.dmg`;
 /** Where a version's files go in the storage. */

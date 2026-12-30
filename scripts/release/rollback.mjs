@@ -12,7 +12,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { feedFor, newest } from '../../src/shared/updates.ts';
 import { run, signIn, step, stop } from '../lib/cloudflare.mjs';
-import { ARCHES, BUCKET, rollback } from '../lib/release.ts';
+import { ARCHES, BUCKET, KIND, rollback } from '../lib/release.ts';
 
 const { values: how } = parseArgs({ options: { 'dry-run': { type: 'boolean' } } });
 const feed = (process.env.PETSITS_RELEASE_FEED || '').replace(/\/+$/, '');
@@ -55,8 +55,14 @@ for (const arch of ARCHES) {
   console.log(`  ${arch}: ${back.to} is there`);
   lists.push({ arch, key: `mac/${arch}/releases.json`, ...back });
 }
-const { from, to } = lists[0];
-const said = `Cloudflare serves ${to} again. Macs already on ${from} stay on it until the next release. A Mac that downloaded ${from} but hasn’t restarted will still install it.`;
+const { from } = lists[0];
+// Each kind of Mac goes back to its own version before. They differ when one kind skipped a release.
+const same = lists.every((l) => l.to === lists[0].to);
+const to = same ? lists[0].to : '';
+const serves = same
+  ? `${to} again`
+  : lists.map((l, i) => `${l.to}${i ? '' : ' again'} to ${KIND[l.arch]}`).join(', and ');
+const said = `Cloudflare serves ${serves}. Macs already on ${from} stay on it until the next release. A Mac that downloaded ${from} but hasn’t restarted will still install it.`;
 if (how['dry-run']) {
   console.log(`\nA real rollback would now send ${lists.map((l) => l.key).join(' and ')}, and then:\n${said}`);
   console.log('\nNothing has been changed.');
@@ -64,7 +70,7 @@ if (how['dry-run']) {
 }
 
 signIn();
-step(`Going back to ${to}`);
+step(`Going back to ${lists.map((l) => `${l.to} for ${l.arch}`).join(' and ')}`);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'petsits-rollback-'));
 /** Sends a list and reads it back the way an app would. Says what went wrong, and whether it was sent, if anything did. */
 const send = async (arch, key, list) => {

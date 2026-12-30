@@ -11,7 +11,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { newer } from '../../src/shared/updates.ts';
 import { run, signIn, step, stop } from '../lib/cloudflare.mjs';
-import { ARCHES, BUCKET, checkSums, dmgName, keysOf, manifest, old, zipName } from '../lib/release.ts';
+import { ARCHES, BUCKET, checkSums, dmgName, KIND, keysOf, manifest, old, zipName } from '../lib/release.ts';
 
 const { values: how } = parseArgs({
   options: {
@@ -40,7 +40,10 @@ if (wrong.length) stop('These aren’t the files that were built, so nothing was
 console.log('  They are the ones that were built.');
 
 step('Reading what is out now');
+const sum = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const before = {};
+/** Kinds of Mac whose list already says this version. */
+const told = [];
 for (const arch of ARCHES) {
   const r = await fetch(`${feed}/mac/${arch}/releases.json`, { cache: 'no-store' }).catch((e) => ({
     status: e.message,
@@ -48,20 +51,41 @@ for (const arch of ARCHES) {
   if (r.ok) before[arch] = await r.json();
   else if (r.status !== 404) stop(`${feed} didn’t answer as it should (${r.status}). Nothing was sent out.`);
   const now = before[arch]?.currentRelease;
-  if (now === version) stop(`${version} is already out.`);
+  if (now === version) {
+    // A run before this one stopped part way. Finish it, but only if this is what it sent.
+    const entry = before[arch].releases?.find((e) => e.version === version);
+    if (entry?.updateTo?.sha256 !== sum(fs.readFileSync(path.join(out, zipName(version, arch)))))
+      stop(`${KIND[arch]} already get a different ${version}. Nothing was sent out.`);
+    told.push(arch);
+    console.log(`  ${arch}: ${version} already, so it is left as it is`);
+    continue;
+  }
   if (now && !newer(version, now)) stop(`${now} is already out, and ${version} isn’t newer.`);
   console.log(`  ${arch}: ${now || 'nothing yet'}`);
 }
+const arches = ARCHES.filter((arch) => !told.includes(arch));
+if (!arches.length) {
+  console.log(`\n${version} is already out, so nothing was sent.\n`);
+  process.exit();
+}
+/** Who has what, for when it stops. */
+const where = () => {
+  const others = ARCHES.filter((a) => !told.includes(a));
+  if (!told.length) return 'Everyone still has the version before.';
+  if (!others.length) return `Everyone gets ${version}.`;
+  const names = (list) => list.map((a) => KIND[a]).join(' and ');
+  return `${names(told)} now get ${version}, and ${names(others)} still have the version before. Running this again finishes it.`;
+};
 
 const files = [];
-for (const arch of ARCHES)
+for (const arch of arches)
   for (const [i, name] of [zipName(version, arch), dmgName(version, arch)].entries())
     files.push({
       file: path.join(out, name),
       key: keysOf(version, arch)[i],
       type: ['application/zip', 'application/x-apple-diskimage'][i],
     });
-const lists = ARCHES.map((arch) => {
+const lists = arches.map((arch) => {
   const made = manifest({ feed, arch, version, zip: path.join(out, zipName(version, arch)), before: before[arch] });
   const file = path.join(out, `releases-${arch}.json`);
   fs.writeFileSync(file, `${JSON.stringify(made, null, 2)}\n`);
@@ -82,9 +106,8 @@ if (dry) {
 signIn();
 const put = ({ file, key, type }) => {
   const r = run(['r2', 'object', 'put', `${BUCKET}/${key}`, '--file', file, '--content-type', type, '--remote']);
-  if (!r.ok) stop(`${key} couldn’t be sent. Everyone still has the version before. Cloudflare said:`, r.text.trim());
+  if (!r.ok) stop(`${key} couldn’t be sent. ${where()} Cloudflare said:`, r.text.trim());
 };
-const sum = (b) => crypto.createHash('sha256').update(b).digest('hex');
 /** Reads it back the way an app would. */
 const check = async ({ file, key }) => {
   const r = await fetch(`${feed}/${key}`, { cache: 'no-store' });
@@ -101,6 +124,7 @@ for (const f of files) {
 step('Telling the apps about it');
 for (const f of lists) {
   put(f);
+  told.push(f.arch);
   await check(f);
 }
 for (const key of gone)

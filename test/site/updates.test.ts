@@ -150,20 +150,45 @@ test('a release sends the list of versions last, and leaves it alone if anything
   assert.ok(gone.every((r) => r.includes('/0.0.1/')));
   for (const a of ARCHES) assert.equal(read(a).currentRelease, '0.0.3');
   assert.ok(!Object.values(github).some((f) => fs.existsSync(f)));
+
+  // Once it is out, there is nothing left to send.
+  const done = await deploy();
+  assert.equal(done.code, 0, done.text);
+  assert.deepEqual(putsIn(done.ran), []);
+
+  // A run that stopped after one kind of Mac heard about it is finished by the next.
+  for (const a of ARCHES) write(a, { currentRelease: '0.0.2', releases: [was('0.0.2'), was('0.0.1')] });
+  const half = await deploy({ failOn: 'x64/releases.json' });
+  assert.equal(half.code, 1);
+  assert.match(half.text, /Macs with an Apple chip now get 0\.0\.3, and Macs with an Intel processor still have/);
+  assert.doesNotMatch(half.text, /Everyone still has/);
+  assert.deepEqual([read('arm64').currentRelease, read('x64').currentRelease], ['0.0.3', '0.0.2']);
+  const rest = await deploy();
+  assert.equal(rest.code, 0, rest.text);
+  const sent = putsIn(rest.ran);
+  assert.equal(sent.length, 3);
+  assert.ok(sent.every((r) => r.includes('mac/x64/')));
+  assert.ok(sent.at(-1)?.includes('releases.json'));
+  for (const a of ARCHES) assert.equal(read(a).currentRelease, '0.0.3');
+
+  // The same version, but not these files.
+  write('x64', { ...read('x64'), releases: [{ ...read('x64').releases[0], updateTo: { sha256: 'other' } }] });
+  const other = await deploy();
+  assert.equal(other.code, 1);
+  assert.match(other.text, /Macs with an Intel processor already get a different 0\.0\.3/);
+  assert.deepEqual(putsIn(other.ran), []);
 });
 
 test('a rollback serves the version before again, and changes nothing if anything is odd', async (t) => {
   const { dir, store, feed, github, script, read, write } = await feedFor(t);
   const lists: Record<string, Feed> = {};
-  for (const arch of ARCHES) {
-    const made = (v: string, before?: Feed) => {
-      const zip = path.join(store, keysOf(v, arch)[0]);
-      fs.mkdirSync(path.dirname(zip), { recursive: true });
-      fs.writeFileSync(zip, `${v} for ${arch}`);
-      return manifest({ feed, arch, version: v, zip, before });
-    };
-    lists[arch] = made('0.0.3', made('0.0.2'));
-  }
+  const made = (arch: string, v: string, before?: Feed) => {
+    const zip = path.join(store, keysOf(v, arch)[0]);
+    fs.mkdirSync(path.dirname(zip), { recursive: true });
+    fs.writeFileSync(zip, `${v} for ${arch}`);
+    return manifest({ feed, arch, version: v, zip, before });
+  };
+  for (const arch of ARCHES) lists[arch] = made(arch, '0.0.3', made(arch, '0.0.2'));
   const ready = () => {
     for (const a of ARCHES) write(a, lists[a]);
   };
@@ -222,6 +247,21 @@ test('a rollback serves the version before again, and changes nothing if anythin
   assert.equal(again.code, 1);
   assert.match(again.text, /no version before 0\.0\.2/);
   assert.deepEqual(putsIn(again.ran), []);
+
+  // When one kind of Mac skipped a version, each goes back to its own.
+  write('arm64', lists.arm64);
+  write('x64', made('x64', '0.0.3', made('x64', '0.0.1')));
+  const apart = await rollBack();
+  assert.equal(apart.code, 0, apart.text);
+  assert.equal(putsIn(apart.ran).length, 2);
+  assert.deepEqual([read('arm64').currentRelease, read('x64').currentRelease], ['0.0.2', '0.0.1']);
+  const each =
+    'Cloudflare serves 0.0.2 again to Macs with an Apple chip, and 0.0.1 to Macs with an Intel processor. ' +
+    'Macs already on 0.0.3 stay on it until the next release. ' +
+    'A Mac that downloaded 0.0.3 but hasn’t restarted will still install it.';
+  assert.ok(apart.text.includes(each), apart.text);
+  assert.ok(fs.readFileSync(github.GITHUB_STEP_SUMMARY, 'utf8').includes(each));
+  assert.equal(fs.readFileSync(github.GITHUB_OUTPUT, 'utf8'), 'from=0.0.3\nto=\n');
 });
 
 test('setting up the update address: a dry run changes nothing', (t) => {
