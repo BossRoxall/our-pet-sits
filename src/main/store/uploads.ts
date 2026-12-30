@@ -66,7 +66,12 @@ export function unfinishedAdds(db: Db): void {
   inTransaction(db, () => void db.run("UPDATE photo_adds SET outcome = 'unknown' WHERE outcome IS NULL"));
 }
 
-async function uploadsNow(s: UploadStore, which: Spot[] | 'waiting'): Promise<Waiting[]> {
+/**
+ * Those still waiting, each with its sum and token. A missing sum is made outside the queue, so that changes needn't
+ * wait for every file to be read, and written in one turn of it, only to a photo that still has no sum and the same
+ * file. One that changed meanwhile is left for the next look. Once stopped, nothing more is read and nothing written.
+ */
+async function uploadsOf(s: UploadStore, which: Spot[] | 'waiting', signal?: AbortSignal): Promise<Waiting[]> {
   const { db, dir } = s;
   const found =
     which === 'waiting'
@@ -75,25 +80,41 @@ async function uploadsNow(s: UploadStore, which: Spot[] | 'waiting'): Promise<Wa
           db.all<Row>(`${ROWS} WHERE s.key = ? AND p.name = ? AND ${WAITING}`, [w.folder, w.name.normalize('NFC')]),
         );
   const rows = [...new Map(found.map((r) => [r.id, r])).values()];
-  const made: [id: number, sum: string, token: string][] = [];
-  const out: Waiting[] = [];
+  const sums = new Map<number, string>();
   for (const r of rows) {
-    let sum = r.sum;
-    if (sum === null)
-      try {
-        sum = await sumOf(inside(dir, (r.own ?? r.copy)!));
-      } catch {
-        continue; // a file that can't be read can't be looked for either
-      }
-    const token = r.token ?? crypto.randomUUID();
-    if (sum !== r.sum || token !== r.token) made.push([r.id, sum, token]);
-    out.push(waitingOf(dir, { ...r, sum, token }, r.sum === null));
+    if (r.sum !== null) continue;
+    signal?.throwIfAborted();
+    try {
+      sums.set(r.id, await sumOf(inside(dir, (r.own ?? r.copy)!), signal));
+    } catch {
+      signal?.throwIfAborted();
+      // a file that can't be read can't be looked for either
+    }
   }
-  if (made.length)
-    inTransaction(db, () => {
-      for (const [id, sum, token] of made)
-        db.run('UPDATE photos SET sum = ?, token = ? WHERE id = ?', [sum, token, id]);
-    });
+  const made = sums.size ? await writeSums(s, rows, sums) : new Map<number, Row>();
+  return rows.flatMap((r) => {
+    if (r.sum !== null) return [waitingOf(dir, r, false)];
+    const now = made.get(r.id);
+    return now ? [waitingOf(dir, now, true)] : [];
+  });
+}
+
+/** Queued. Writes each sum, with a token, to its photo while it has none and the same file. The rows written. */
+async function writeSumsNow(s: UploadStore, rows: Row[], sums: Map<number, string>): Promise<Map<number, Row>> {
+  const out = new Map<number, Row>();
+  inTransaction(s.db, () => {
+    for (const r of rows) {
+      const sum = sums.get(r.id);
+      if (!sum) continue;
+      const token = r.token ?? crypto.randomUUID();
+      const { changes } = s.db.run(
+        `UPDATE photos AS p SET sum = ?, token = ?
+         WHERE p.id = ? AND p.sum IS NULL AND p.own IS ? AND p.copy IS ? AND ${WAITING}`,
+        [sum, token, r.id, r.own, r.copy],
+      );
+      if (changes) out.set(r.id, { ...r, sum, token });
+    }
+  });
   return out;
 }
 
@@ -245,7 +266,7 @@ async function addedNow(
   });
 }
 
-const uploads = oneAtATime(uploadsNow);
+const writeSums = oneAtATime(writeSumsNow);
 const settleAll = oneAtATime(settleNow);
 const claim = oneAtATime(claimNow);
 const added = oneAtATime(addedNow);
@@ -263,8 +284,8 @@ export class StoreUploads implements UploadBook {
       )
       .map((r) => ({ folder: r.folder, name: r.name, fresh: !!r.fresh }));
   }
-  uploads(which: Spot[] | 'waiting') {
-    return uploads(this.s, which);
+  uploads(which: Spot[] | 'waiting', signal?: AbortSignal) {
+    return uploadsOf(this.s, which, signal);
   }
   async named(refs: Ref[]) {
     const out: Waiting[] = [];

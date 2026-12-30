@@ -185,7 +185,12 @@ export function lookDialog(which: Spot[] | 'waiting'): Promise<void> {
         chose = true;
         d.fill(TITLE, h('p', { role: 'status' }, 'One moment...'));
         await link();
-        next([...left, ...[...none].map(groupOf)], unsure);
+        // One whose add was lost may be in Photos already, so it is never offered for adding.
+        const notIt = [...none];
+        next(
+          [...left, ...notIt.filter((p) => !p.noAdd).map(groupOf)],
+          [...unsure, ...notIt.filter((p) => p.noAdd).map(groupOf)],
+        );
       };
       chooseSame(d, r.near, {
         decide: async (p, cloud) => {

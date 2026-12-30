@@ -240,6 +240,37 @@ test('uploads makes a missing sum and token, and keeps them', async (t) => {
   assert.ok((await s.book.waiting()).every((w) => !w.fresh));
 });
 
+test('uploads makes and writes nothing once stopped', async (t) => {
+  const s = await storeOf(t);
+  await assert.rejects(s.book.uploads('waiting', AbortSignal.abort()), { name: 'AbortError' });
+  assert.ok(
+    (await s.book.waiting()).every((w) => w.fresh),
+    'no sum was written',
+  );
+});
+
+test('a sum written while uploads reads the files is kept, and that photo is left for the next look', async (t) => {
+  const s = await storeOf(t);
+  const asked = s.book.uploads([
+    { folder: F1, name: R.one },
+    { folder: F1, name: R.two },
+  ]);
+  // The files are read outside the queue, so a change can come first.
+  const db = openDb(path.join(s.dir, 'pets.db'));
+  try {
+    db.run("UPDATE photos SET sum = 'theirs', token = 'their token' WHERE id = ?", [s.row(R.one).id]);
+  } finally {
+    db.close();
+  }
+  const got = await asked;
+  assert.deepEqual(
+    got.map((w) => w.name),
+    [R.two],
+  );
+  assert.deepEqual([s.row(R.one).sum, s.row(R.one).token], ['theirs', 'their token']);
+  assert.equal(s.row(R.two).sum, sha(path.join(s.dir, s.row(R.two).own!)));
+});
+
 test('a ref names one row only', async (t) => {
   const s = await storeOf(t);
   const { trash } = trashIn(t);

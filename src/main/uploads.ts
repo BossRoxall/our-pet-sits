@@ -52,14 +52,14 @@ interface Pic {
   keep?: boolean;
   left?: boolean;
   unsure?: boolean;
-  /** An add of it was sent and nobody knows whether it was made, so it is never offered for adding. */
+  /** An add of it was sent and nobody knows whether it was made, so it is never offered for adding, only near ones. */
   noLeft?: boolean;
   incoming?: Incoming;
 }
 
 /** The waiting photos asked about and every other waiting photo with one of their sums, as pictures. */
-async function picturesOf(book: UploadBook, which: Which): Promise<Pic[]> {
-  const batch = await book.uploads(which);
+async function picturesOf(book: UploadBook, which: Which, signal?: AbortSignal): Promise<Pic[]> {
+  const batch = await book.uploads(which, signal);
   const sums = [...new Set(batch.map((w) => w.sum))];
   const twins = await book.twins(sums);
   const rows = new Map(batch.map((w) => [w.ref.id, w]));
@@ -69,7 +69,8 @@ async function picturesOf(book: UploadBook, which: Which): Promise<Pic[]> {
       .map((t) => ({ folder: t.folder, name: t.name })),
   );
   if (more.length)
-    for (const w of await book.uploads(more)) if (sums.includes(w.sum) && !rows.has(w.ref.id)) rows.set(w.ref.id, w);
+    for (const w of await book.uploads(more, signal))
+      if (sums.includes(w.sum) && !rows.has(w.ref.id)) rows.set(w.ref.id, w);
   const bySum = new Map<string, Waiting[]>();
   for (const w of rows.values()) bySum.set(w.sum, [...(bySum.get(w.sum) || []), w]);
   return [...bySum].map(([sum, some]) => ({ sum, rows: some.sort(bySpot), twins: twins.get(sum) || [] }));
@@ -271,7 +272,7 @@ export async function lookUp(
   const { signal } = o;
   try {
     if ((await photos.may()) !== 'yes') return { skipped: 'not allowed' };
-    const pics = await picturesOf(book, which);
+    const pics = await picturesOf(book, which, signal);
     await fromWhatIsKnown(book, photos, pics);
     const look = pics.filter((p) => !p.follow && !p.keep && !p.unsure);
     await readFiles(photos, look, signal);
@@ -290,7 +291,7 @@ export async function lookUp(
       if ('sure' in v && [...(held.get(items.get(v.sure)!.cloud!) ?? [])].some((sum) => sum !== p.sum))
         v = { near: [{ id: v.sure, why: 'two' }] };
       if ('sure' in v) p.sure = items.get(v.sure);
-      else if ('near' in v && !p.noLeft)
+      else if ('near' in v)
         p.near = v.near.flatMap(({ id, why }) => {
           const i = items.get(id)!;
           return i.cloud ? [{ id, cloud: i.cloud, name: i.name || '', taken: i.taken, size: i.size, why }] : [];
@@ -359,7 +360,9 @@ export async function lookUp(
     return {
       looked: pics.length,
       found: linking.filter((p) => p.rows.some((r) => done.has(r.ref.id))).length,
-      near: pics.flatMap((p): NearUpload[] => (p.near ? answer(p).map((g) => ({ ...g, like: p.near! })) : [])),
+      near: pics.flatMap((p): NearUpload[] =>
+        p.near ? answer(p).map((g) => ({ ...g, like: p.near!, ...(p.noLeft && { noAdd: true as const }) })) : [],
+      ),
       left: pics.filter((p) => p.left).flatMap(answer),
       unsure: pics.filter((p) => p.unsure).flatMap(answer),
     };

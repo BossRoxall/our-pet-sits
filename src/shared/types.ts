@@ -133,6 +133,8 @@ export interface Group extends Spot {
 /** One added from outside that wasn't sure, and what it might be. */
 export interface NearUpload extends Group {
   like: NearPhoto['like'];
+  /** An add of it was sent and its answer lost, so if none of these is it, it isn't offered for adding. */
+  noAdd?: true;
 }
 /** What a lookup of photos added from outside found. `looked` and `found` count pictures, not photos. */
 export interface UploadsFound {

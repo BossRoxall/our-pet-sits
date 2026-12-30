@@ -294,6 +294,33 @@ test('a near one that is none of these is asked about', fakePhotos, async (t) =>
   assert.ok(waitingRow(one(p, 'phone-on-its-side')));
 });
 
+test('a near one whose add was lost, and is none of these, is never offered for adding', fakePhotos, async (t) => {
+  const lib = library(t, { prints: { [sha(HEIC)]: PRINT } });
+  const p = await prepare(t, { store: true });
+  const r = await launch(t, p, { env: lib.env });
+  await addTo(r, files(t, ['phone-on-its-side.heic', HEIC]));
+  await question(r).getByText('The app looked in Photos and didn’t find this one.').waitFor();
+  await r.page.keyboard.press('Escape');
+  await question(r).waitFor({ state: 'detached' });
+  // An add of it was sent and its answer never came, and Photos has one like it now.
+  const db = new DatabaseSync(path.join(p.store, 'pets.db'));
+  try {
+    db.prepare("INSERT INTO photo_adds(sum, started, outcome) VALUES (?, ?, 'unknown')").run(sha(HEIC), Date.now());
+  } finally {
+    db.close();
+  }
+  lib.set({ items: [item({ print: NEARBY })] });
+  const d = await connect(r);
+  await d.getByRole('button', { name: 'Look for them' }).click();
+  await which(r);
+  await r.button('None of these').click();
+  await r.page
+    .getByText('The app couldn’t tell whether 1 photo or video is in Photos already, so it isn’t added.')
+    .waitFor();
+  assert.equal(await question(r).count(), 0, 'never offered for adding');
+  assert.ok(waitingRow(one(p, 'phone-on-its-side')));
+});
+
 test('a near one chosen before Escape is still linked', fakePhotos, async (t) => {
   const lib = nearLibrary(t);
   const p = await prepare(t, { store: true });

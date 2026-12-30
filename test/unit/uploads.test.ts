@@ -736,6 +736,26 @@ test('an add whose answer was lost is never sent again', async (t) => {
   }
 });
 
+test('an add whose answer was lost offers the near ones, and never adding', async (t) => {
+  const w = await world(t, { addLost: true });
+  const file = w.file(`${W} IMG_0100.JPG`);
+  const [name] = await w.add(F1, file);
+  const group = { folder: F1, name, refs: [w.ref(name)] };
+  assert.equal((await w.addAll([group], { within: 300 })).unknown, 1);
+  w.set({ prints: { [sha(file)]: PRINT } });
+  w.inPhotos(null, { id: 'p1', cloud: 'c1', taken: AT, print: NEARBY });
+  const r = found(await w.look([{ folder: F1, name }]));
+  assert.deepEqual(r.near, [
+    {
+      ...group,
+      like: [{ id: 'p1', cloud: 'c1', name: 'IMG_0100.JPG', taken: AT, size: [40, 30], why: 'name' }],
+      noAdd: true,
+    },
+  ]);
+  assert.deepEqual([r.left, r.unsure], [[], []]);
+  assert.ok(waiting(w.row(name)));
+});
+
 test('another copy of a picture dated only by the plain date tag is found after it was added', async (t) => {
   // Photos dates the item it makes by the file, not by that tag, so the time in the name finds nothing.
   const w = await world(t);
