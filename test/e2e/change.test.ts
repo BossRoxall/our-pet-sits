@@ -91,6 +91,23 @@ test('a story changed elsewhere is never overwritten without asking', async (t) 
   assert.match(family.story(), /Theirs\.\r?\n\r?\nMine\./);
 });
 
+test('a story changed elsewhere while a panel is open shows once it closes', async (t) => {
+  const r = await start(t);
+  const { page, button, family } = r;
+  await page.getByRole('navigation').getByRole('button', { name: 'Timeline' }).click();
+  await page.waitForSelector('main.timeline-page');
+  await button('Filters').click();
+  const filters = page.getByRole('dialog', { name: 'Filters' });
+  await filters.waitFor();
+  fs.writeFileSync(path.join(family.dir, 'Our story.txt'), 'Written in another program.\r\n');
+  await r.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('focus'));
+  await page.waitForTimeout(500);
+  assert.equal(await page.getByText('Written in another program.').count(), 0, 'nothing is redrawn behind the panel');
+  await page.keyboard.press('Escape');
+  await filters.waitFor({ state: 'detached' });
+  await page.getByText('Written in another program.').waitFor({ timeout: 3000 });
+});
+
 test('duplicates: the exact copy is ticked, the near one is not, and removing asks first', async (t) => {
   const r = await start(t);
   const { page, button, family } = r;
