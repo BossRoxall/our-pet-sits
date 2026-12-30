@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { localName } from '../src/main/connect.ts';
 import { point } from '../src/main/library.ts';
-import { type Item, Photos } from '../src/main/photos.ts';
+import { type Item, type May, Photos, PhotosError } from '../src/main/photos.ts';
 import { putFile } from '../src/main/store/files.ts';
 import { checkPlace, DB, openStore, storeState } from '../src/main/store/paths.ts';
 import { inTransaction } from '../src/main/store/runner.ts';
@@ -207,6 +207,13 @@ export async function reseed(
   return made;
 }
 
+// macOS holds the program the helper was started from responsible for it, and stops a helper whose program gives no
+// reason for looking at Photos. A terminal is that program.
+const STOPPED =
+  'The Photos helper stopped before it answered. macOS stops it when the terminal it runs in gives no reason for ' +
+  'looking at Photos: Terminal and Zed give none, iTerm2 does. Run this in iTerm2. If it stops there too, build the ' +
+  'helper again with npm run package.';
+
 const USAGE = `Usage: node scripts/seed.ts [--store <dir>] [--sits 4] [--per-sit 25] [--shared 3] [--from YYYY-MM-DD] [--until YYYY-MM-DD] [--replace]`;
 
 export async function main(argv: string[], env = process.env) {
@@ -270,8 +277,14 @@ export async function main(argv: string[], env = process.env) {
     );
   const photos = new Photos(command);
   try {
-    let may = await photos.may();
-    if (may === 'ask') may = await photos.askToLook();
+    let may: May;
+    try {
+      may = await photos.may();
+      if (may === 'ask') may = await photos.askToLook();
+    } catch (e) {
+      if (e instanceof PhotosError && e.why === 'failed') throw new Error(STOPPED);
+      throw e;
+    }
     if (may !== 'yes' && may !== 'some')
       throw new Error(`Photos can’t be looked at (${may}). Allow it in System Settings.`);
     const made = v.replace ? await reseed(dir, photos, opts) : await seed(dir, photos, opts);

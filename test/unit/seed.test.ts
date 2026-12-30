@@ -176,3 +176,14 @@ test('the command refuses an existing store and a place in the cloud', async (t)
   assert.notEqual(cloud.status, 0);
   assert.match(cloud.stderr, /iCloud/);
 });
+
+test('the command explains a Photos helper that macOS stops before it answers', (t) => {
+  const dir = path.join(tempDir(t, 'pets-seed-'), 'store');
+  // As macOS does to a helper whose terminal gives no reason for looking at Photos.
+  const env = { ...process.env, PETSITS_PHOTOS: JSON.stringify([process.execPath, '-e', 'process.abort()']) };
+  const r = spawnSync(process.execPath, [SEED, '--store', dir], { env, encoding: 'utf8' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /stopped before it answered/);
+  assert.match(r.stderr, /iTerm2/);
+  assert.equal(fs.existsSync(dir), false, 'nothing is made');
+});
