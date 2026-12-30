@@ -46,10 +46,10 @@ export const old = (before: Feed | undefined, made: Feed) =>
   (before?.releases || []).map((r) => r.version).filter((v) => !made.releases.some((r) => r.version === v));
 
 /** Looks through a finished app for anything that has no business in it. Gives what it found. */
-export function strays(app: string): string[] {
+export function strays(app: string, home = os.homedir()): string[] {
   const asar = path.join(app, 'Contents/Resources/app.asar');
   const found: string[] = [];
-  const me = [os.homedir(), os.userInfo().username];
+  const me = [home];
   for (const f of listPackage(asar, { isPack: false })) {
     if (!/^\/(package\.json|dist(\/.*)?)$/.test(f)) found.push(`${f}: only dist/ belongs in the app`);
     if (/\.(jpe?g|png|heic|mp4|mov|csv|env|pem|p8|p12|cer|key)$|\/\.env|timeline|places\.json/i.test(f))

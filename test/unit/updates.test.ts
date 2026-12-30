@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { manifest, old } from '../../scripts/lib/release.ts';
+import { createPackage } from '@electron/asar';
+import { manifest, old, strays } from '../../scripts/lib/release.ts';
 import { findRoot, missingDrive, onOtherDrive } from '../../src/main/library.ts';
 import { type Feed, feedFor, newer, newest, nextState } from '../../src/shared/updates.ts';
 import { tempDir } from '../tmp.ts';
@@ -90,4 +91,21 @@ test('a folder is on another drive only where its links lead there', () => {
     throw new Error('ENOENT');
   };
   assert.equal(onOtherDrive('/Volumes/Unplugged/PetSits', gone), true, 'a drive that isn’t connected');
+});
+
+test('strays looks for the home path, not the bare user name', async (t) => {
+  const build = async (text: string) => {
+    const src = tempDir(t, 'strays-src-');
+    fs.mkdirSync(path.join(src, 'dist'));
+    fs.writeFileSync(path.join(src, 'package.json'), '{}');
+    fs.writeFileSync(path.join(src, 'dist/main.js'), text);
+    const app = path.join(tempDir(t, 'strays-app-'), 'X.app');
+    fs.mkdirSync(path.join(app, 'Contents/Resources'), { recursive: true });
+    await createPackage(src, path.join(app, 'Contents/Resources/app.asar'));
+    return app;
+  };
+  assert.deepEqual(strays(await build('a pragma the runner owns'), '/Users/runner'), []);
+  const found = strays(await build('/Users/runner/work/x'), '/Users/runner');
+  assert.equal(found.length, 1);
+  assert.ok(found[0].endsWith('names this computer or its user'));
 });
