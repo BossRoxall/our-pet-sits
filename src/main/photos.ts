@@ -150,9 +150,17 @@ export class Photos {
   ) {
     return this.items({ do: 'list', from, until, ...how }, heard, signal);
   }
-  /** Items of one size, either way up, or videos of a length between two, from any time, hidden ones too. */
-  find(only: { w: number; h: number } | { dmin: number; dmax: number }, limit: number, signal?: AbortSignal) {
-    return this.items({ do: 'list', ...only, all: true, limit }, undefined, signal);
+  /**
+   * Items of one size, either way up, or videos of a length between two, from any time. `all`, unless it is false,
+   * adds hidden items and every frame of a burst.
+   */
+  find(
+    only: { w: number; h: number } | { dmin: number; dmax: number },
+    limit?: number,
+    signal?: AbortSignal,
+    all = true,
+  ) {
+    return this.items({ do: 'list', ...only, ...(all && { all }), limit }, undefined, signal);
   }
   private async items(
     request: Record<string, unknown>,

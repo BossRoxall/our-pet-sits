@@ -32,7 +32,7 @@ export async function linkCounts(book: LinkBook) {
 /** `only` is for a trial: that many photos that aren't matched yet, spread over the entries. */
 export async function matchAll(
   book: LinkBook,
-  photos: Photos,
+  photos: Pick<Photos, 'here' | 'list' | 'find'>,
   { only, heard, signal }: { only?: number; heard?: (have: number, of: number) => void; signal?: AbortSignal } = {},
 ): Promise<MatchResult> {
   const work: { folder: string; links: Map<string, Linked>; wanted: Wanted[] }[] = [];
@@ -57,13 +57,7 @@ export async function matchAll(
   if (!busy.length) return out;
 
   const spans = busy.map(span);
-  const every = spans.some((s) => !s);
-  const items = await photos.list(
-    every ? 0 : Math.min(...spans.map((s) => s!.from)),
-    every ? Date.now() / 1000 + DAY : Math.max(...spans.map((s) => s!.until)),
-    heard,
-    signal,
-  );
+  const items = await lookIn(photos, together(spans), sizesOf(busy.flatMap((w) => w.wanted)), { heard, signal });
   const byId = new Map(items.map((i) => [i.id, i]));
   const changes = new Map<string, Map<string, Linked>>();
   busy.forEach((w, n) => {
@@ -92,23 +86,77 @@ export async function matchAll(
 }
 
 type Span = { from: number; until: number };
-/** From 15 hours before the earliest time in their names to 15 hours after the latest, or null if one has none. */
+/** From 15 hours before the earliest time in their names to 15 hours after the latest, or null if none has one. */
 function span(w: { wanted: Wanted[] }): Span | null {
   let [from, until] = [Infinity, -Infinity];
   for (const x of w.wanted) {
     const t = clock(x.name);
-    if (t === null) return null; // without a time it could be any of them
+    if (t === null) continue; // looked for by its size instead
     from = Math.min(from, t);
     until = Math.max(until, t);
   }
-  return { from: from - HOURS, until: until + HOURS };
+  return from === Infinity ? null : { from: from - HOURS, until: until + HOURS };
+}
+/** The spans there are, with those that overlap put into one, earliest first. */
+function together(spans: (Span | null)[]): Span[] {
+  const out: Span[] = [];
+  for (const s of spans.filter((s) => !!s).sort((a, b) => a.from - b.from)) {
+    const last = out.at(-1);
+    if (last && s.from <= last.until) last.until = Math.max(last.until, s.until);
+    else out.push({ ...s });
+  }
+  return out;
 }
 
-/** An entry's wanted photos against the items listed, less those it has linked already and those out of its span. */
+const sameSize = (a: [number, number], b?: [number, number]) =>
+  !!b && Math.max(...a) === Math.max(...b) && Math.min(...a) === Math.min(...b);
+/** The sizes of those with no time in their name, once each. One with no size can't be matched, so it has none. */
+function sizesOf(wanted: Wanted[]) {
+  const out = new Map<string, [number, number]>();
+  for (const x of wanted)
+    if (clock(x.name) === null && x.size) out.set(`${Math.max(...x.size)}x${Math.min(...x.size)}`, x.size);
+  return [...out.values()];
+}
+
+/**
+ * The items taken over each span, and those of each size from any time, once each. Never the whole library: a photo
+ * with no time could only be matched by its name and size anyway.
+ */
+async function lookIn(
+  photos: Pick<Photos, 'list' | 'find'>,
+  spans: Span[],
+  sizes: [number, number][],
+  { heard, signal }: { heard?: (have: number, of: number) => void; signal?: AbortSignal },
+) {
+  const items = new Map<string, Item>();
+  // Each list is one step of the bar, and the items within it move it along that step.
+  const steps = spans.length + sizes.length;
+  const step = (n: number) => (have: number, of: number) =>
+    heard?.(n * STEP + Math.round((STEP * have) / (of || 1)), steps * STEP);
+  for (const [n, s] of spans.entries())
+    for (const i of await photos.list(s.from, s.until, step(n), signal)) items.set(i.id, i);
+  for (const [n, size] of sizes.entries()) {
+    const found = await photos.find({ w: Math.max(...size), h: Math.min(...size) }, undefined, signal, false);
+    for (const i of found) items.set(i.id, i);
+    step(spans.length + n)(1, 1);
+  }
+  return [...items.values()];
+}
+const STEP = 1000;
+
+/**
+ * An entry's wanted photos against the items listed, less those it has linked already. An item counts if it is
+ * from the entry's span, or is the size of one of its photos with no time.
+ */
 function matchIn(w: { links: Map<string, Linked>; wanted: Wanted[] }, s: Span | null, items: Item[]) {
   const used = new Set([...w.links.values()].map((l) => l.cloud).filter(Boolean));
+  const sizes = sizesOf(w.wanted);
   const some = items.filter(
-    (i) => !(i.cloud && used.has(i.cloud)) && (!s || i.taken === null || (i.taken >= s.from && i.taken <= s.until)),
+    (i) =>
+      !(i.cloud && used.has(i.cloud)) &&
+      (i.taken === null ||
+        (s && i.taken >= s.from && i.taken <= s.until) ||
+        sizes.some((z) => sameSize(z, i.size) || sameSize(z, i.before))),
   );
   return match(w.wanted, some);
 }
