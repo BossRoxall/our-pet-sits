@@ -83,7 +83,8 @@ function joinLinks(a: [key: string, link: Linked], b: [key: string, link: Linked
 }
 /**
  * Whether two links for one photo are odd to her: not when they agree, by their cloud id or in full, nor when they
- * are as makeLight leaves them, one matched to Photos and the other only the file's own size and place.
+ * are as makeLight left them before it kept one key, one matched to Photos and the other only the file's own size
+ * and place. Folders made then still have them.
  */
 function oddPair(a: Linked, b: Linked): boolean {
   if (isDeepStrictEqual(a, b) || (a.cloud && a.cloud === b.cloud)) return false;

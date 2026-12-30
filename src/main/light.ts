@@ -128,6 +128,8 @@ export async function makeLight(library: L.Library, to: string, { small, heard, 
 
       const before = await readLinks(dir);
       const links: Record<string, Linked> = Object.fromEntries(before);
+      // A file named in the other Unicode form from its link's key is the same photo, so its link keeps that key.
+      const keyOf = new Map(Object.keys(links).map((k) => [k.normalize('NFC'), k]));
       const left = [...media];
       const worker = async () => {
         for (let m = left.shift(); m; m = left.shift()) {
@@ -135,8 +137,9 @@ export async function makeLight(library: L.Library, to: string, { small, heard, 
           if (m.from !== 'Photos') {
             const file = L.mediaPath(library, folder, m.from, m.name);
             const { size, at } = await facts(file);
-            links[m.name] = {
-              ...links[m.name],
+            const key = keyOf.get(m.name.normalize('NFC')) ?? m.name;
+            links[key] = {
+              ...links[key],
               ...(size && { size }),
               ...(at && { at: [round(at[0]), round(at[1])] }),
             };

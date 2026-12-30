@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import * as D from '../../src/main/details.ts';
+import { facts } from '../../src/main/facts.ts';
 import * as L from '../../src/main/library.ts';
 import { MARK } from '../../src/main/light.ts';
 import { LINKS } from '../../src/main/links.ts';
@@ -102,9 +103,16 @@ const storeFiles = (dir: string) =>
 
 test('a clean light folder gives exactly what was expected', async (t) => {
   const f = await lightFamily(t);
+  // A light folder made before makeLight kept one key lists a file whose link had the NFD form of its name under both
+  // forms: the old key keeps its cloud id and size, and the new NFC one has the file's own size and no cloud id. Hers
+  // was made then. That is the app's own doing, not odd to her.
+  const file = path.join(f.dir, LINKS);
+  const links = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const { size } = await facts(path.join(FIXTURES, 'picture-3.jpg'));
+  links.photos[R.cafe] = { size };
+  links.photos[R.cafe.normalize('NFD')].size = [640, 480];
+  fs.writeFileSync(file, JSON.stringify(links));
   const plan = await readFolder(f.root);
-  // makeLight lists a file whose link had the NFD form of its name under both forms: the old key keeps its cloud id
-  // and size, and the new NFC one has the file's own size and no cloud id. That is the app's own doing, not odd to her.
   assert.deepEqual(plan.noticed, []);
   const dir = where(t);
   const done = await importFolder(f.root, dir, { ready: true });
