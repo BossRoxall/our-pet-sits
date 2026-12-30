@@ -62,6 +62,8 @@ It's a match only if all of these agree, no other item fits, and no other file f
 
  The camera starts again at `IMG_0001` after 9,999 photos, so a name alone says little.
 
+Connect to Photos asks the library only for items that could match, so it never reads the whole library. For each entry it lists what was taken from 15 hours before its earliest photo to 15 hours after its latest, and entries whose days overlap share one list. A photo with no time in its name can only be matched by its name and size, so it is looked for among the items of its size, taken at any time. A photo with neither isn't looked for. PhotoKit can't search by name, or by the size an item had before it was cropped, so those are compared once the items are listed. Photos can't give a checksum of an item without downloading its original, which for this library would be more than 100 GB, so matching here uses the name, time, size and place instead.
+
 Everything else is listed for a person, with the likely ones side by side:
 
 | | Usual reason |
