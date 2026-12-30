@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { test } from 'node:test';
 import { commitsBetween, isAncestor, versionTags } from '../../scripts/lib/git.ts';
 import { tempDir } from '../tmp.ts';
@@ -62,4 +63,34 @@ test('version tags are plain versions, newest first, and only those', (t) => {
   assert.ok(tags.every((x) => x.sha === tagged));
   assert.equal(isAncestor(tagged, 'main', dir), true);
   assert.equal(isAncestor(sideSha, 'main', dir), false);
+});
+
+// Runs the pull request check against the temp repo, from inside it.
+function check(dir: string, base: string, head: string) {
+  const script = path.resolve('scripts/commits.mjs');
+  return spawnSync(process.execPath, [script, base, head], { cwd: dir, encoding: 'utf8' });
+}
+
+test('the commit check passes good titles and merges', (t) => {
+  const { dir, git, commit } = repo(t);
+  commit('chore(x): a');
+  git('switch', '-c', 'y');
+  commit('feat(y): one');
+  git('switch', 'main');
+  git('merge', '--no-ff', 'y', '-m', 'Merge pull request #7 from me/y');
+  const r = check(dir, 'main~1', 'main');
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('the commit check names each bad title and says what a good one is', (t) => {
+  const { dir, git, commit } = repo(t);
+  commit('chore(x): a');
+  const base = git('rev-parse', 'HEAD');
+  commit('feat(y): fine');
+  commit('oops');
+  const r = check(dir, base, 'main');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, new RegExp(`${git('rev-parse', '--short', 'HEAD')} oops`));
+  assert.doesNotMatch(r.stderr, /fine/);
+  assert.match(r.stderr, /A title is type\(scope\): description, with one of: build, change,/);
 });

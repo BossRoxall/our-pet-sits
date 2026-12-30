@@ -58,10 +58,23 @@ jobs:
       - run: npm ci
       - run: node node_modules/electron/install.js
       - run: npm run package
+  commits:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/commits.mjs ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }}
   # The one status check the ruleset on main waits for. Its name must stay `check`.
+  # `commits` is skipped on a push to main, so a skipped job counts as a pass.
   check:
     name: check
-    needs: [checks, e2e, package]
+    needs: [checks, e2e, package, commits]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -70,7 +83,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "checks, e2e, package: $RESULTS"
+          echo "checks, e2e, package, commits: $RESULTS"
           for result in $RESULTS; do
-            [ "$result" = success ] || exit 1
+            [ "$result" = success ] || [ "$result" = skipped ] || exit 1
           done
