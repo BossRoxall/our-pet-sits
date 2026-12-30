@@ -2,6 +2,22 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.11.0
+
+- The app keeps the sits in a store of its own, in its folder in Library, instead of in the PetSits folder. The first time it opens, a page says what it found and moves everything across when you press the button, with a bar and the time left. The PetSits folder isn't changed or deleted. Photos that are in Photos stay there and the store keeps a link to each, and shared photos are copied in full.
+- A safety copy of the store is made each day, and the 7 newest are kept. "Also keep them in iCloud Drive", under Advanced in Settings, puts them there as well. "Restore to a previous version", beside it, puts back how things were on an earlier day, and keeps a copy of how they were just before.
+- Each time the app opens it checks that its photos are still in Photos. One that has been missing on two days is marked "Not found in Photos", keeps its small picture, and can be taken out of the sit.
+- Photos added from an email, Messages or the web are looked for in Photos first. One that is surely there becomes a link, and a likely one is shown side by side to choose. For the rest the app asks once: "Add to Photos" or "Keep it in this app only". Adding is the one thing the app can do in Photos; it still can't change or delete anything there.
+- Connect to Photos looks only at the days of each sit, and for a photo with no time in its name only at those of its size, so it no longer reads the whole library.
+- Each sit can be marked done, skipped or still to do. The timeline shows the marks, says which is next, and can show only one kind.
+- "Remove photos" on a sit's page marks the ones to take out, with a red bar and a count, and asks before anything goes to the Trash. Sharing can be done from the Edit page too, and sharing and removing have colours of their own.
+- "Write captions" on the list of shared photos opens the first one with its caption ready to type.
+- Settings is in groups, with a line of help under every setting, and uses two columns in a wide window. It says whether the app is up to date and when it last checked, and whether the connection to the site works.
+- Zoom in and Zoom out (⌘+ and ⌘-) change the text size setting.
+- Publish says what will change on the site before it changes anything, and a long list shows that there is more below. Copy link and Copy both work again.
+- A link to the friends' site shows a card with a picture when it is sent in Messages.
+- For the developer: `node scripts/seed.ts` makes sits from photos in your own Photos library, and the end-to-end tests run with the app hidden.
+
 ## 0.10.0
 
 - The version is under the app's name. Pointing at it shows the day it was first opened on this Mac, and clicking it checks for updates.
