@@ -5,11 +5,12 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { AxeResults, RunOptions } from 'axe-core';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
 import { LINKS } from '../../src/main/links.ts';
+import type { LoadResult, OwnedEntry } from '../../src/shared/types.ts';
 import type { StandIn } from '../site/stand-in.ts';
 import { checkAtEnd, stopAtEnd, tempDir } from '../tmp.ts';
 import { F1, makeFamily } from '../unit/family.ts';
@@ -222,7 +223,7 @@ export interface Running extends Prepared {
   quit: () => Promise<void>;
 }
 export async function start(t: TestContext, env: Record<string, string> = {}, flags: string[] = []): Promise<Running> {
-  return launch(t, await prepare(t), { env, flags });
+  return launch(t, await prepare(t, { store: true }), { env, flags });
 }
 /**
  * What the app is launched with: the test's own folders, and `env`. A packaged app is never launched where it would
@@ -413,6 +414,30 @@ export async function openStory(r: Running, place = 'Little Marrow') {
   await r.page.waitForSelector('main.story-page');
 }
 export { F1 };
+/** What the app has saved, as it reads it, from the store or the folder, whichever it opened. */
+export async function saved(r: Running) {
+  const l = (await r.page.evaluate(() => window.petsits!.load())) as LoadResult;
+  assert.ok(l.ok, 'it loads');
+  return l;
+}
+/** Rows from the test's store, read while the app has it open, as plain objects. */
+export function fromStore<T = Record<string, SQLOutputValue>>(p: Prepared, sql: string, ...args: SQLInputValue[]): T[] {
+  const db = new DatabaseSync(path.join(p.store, 'pets.db'), { readOnly: true });
+  try {
+    return db
+      .prepare(sql)
+      .all(...args)
+      .map((row) => ({ ...row })) as T[];
+  } finally {
+    db.close();
+  }
+}
+/** One entry as saved: the first one, unless `place` names another. */
+export async function savedEntry(r: Running, place = 'Little Marrow'): Promise<OwnedEntry> {
+  const e = (await saved(r)).entries.find((e) => e.place === place);
+  assert.ok(e, `${place} is saved`);
+  return e;
+}
 
 /** The keychain of whoever runs the tests is left alone: this one only turns the letters round. */
 export const fakeKeychain = ({ app }: Running) =>
@@ -438,7 +463,7 @@ export async function connected(t: TestContext, o: { prepared?: Prepared; site?:
     t.after(made.stop);
     site = made;
   }
-  const r = await launch(t, o.prepared ?? (await prepare(t)), { expect: o.expect });
+  const r = await launch(t, o.prepared ?? (await prepare(t, { store: true })), { expect: o.expect });
   await fakeKeychain(r);
   const { page } = r;
   const bar = page.locator('.bar .publish');

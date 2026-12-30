@@ -6,7 +6,16 @@ import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
 import { ask, KEY, order, stored } from '../site/stand-in.ts';
-import { connected, faults, openStory, type Running, siteFaults } from './app.ts';
+import {
+  connected,
+  faults,
+  openStory,
+  type Prepared,
+  prepare,
+  prepareFolder,
+  type Running,
+  siteFaults,
+} from './app.ts';
 
 const CANARY = 'zebraquartz';
 /** Leaves room for the site to notice, which it does within two seconds. */
@@ -283,8 +292,8 @@ test('an entry whose shared photos are all taken back is listed as leaving the s
 });
 
 /** More sits in the test's own family folder, so that a list is long. */
-async function crowd(r: Running, n: number, from = 1) {
-  const { timeline, root } = r.family;
+/** Sits added to the family's folder, for a store made from it or a launch in folder mode. */
+function crowdFolder({ timeline, root }: Prepared['family'], n: number, from = 1) {
   for (let i = from; i < from + n; i++) {
     const day = `2030-07-${String(i).padStart(2, '0')}`;
     const folder = `${day} to ${day} - England - Crowd Lane ${i}`;
@@ -294,6 +303,10 @@ async function crowd(r: Running, n: number, from = 1) {
       `${10 + i},Sit,${day},${day},Crowd Lane ${i},England,Cats (Tom),,${10 + i},No,,"${folder}"\r\n`,
     );
   }
+}
+/** As `crowdFolder`, in folder mode, read again. */
+async function crowd(r: Running, n: number, from = 1) {
+  crowdFolder(r.family, n, from);
   // The app read the folder when it started.
   await r.page.reload();
   await r.page.waitForSelector('main.globe-page');
@@ -368,10 +381,11 @@ test('with a site online, what goes on it stays open while its boxes are changed
   await page.waitForFunction(() => document.activeElement?.getAttribute('data-choice') === 'only');
 });
 
+const crowded = (t: Parameters<typeof prepare>[0]) => prepare(t, { store: true, family: (f) => crowdFolder(f, 8) });
+
 test('a long group shows five sits and the rest when asked', async (t) => {
-  const c = await connected(t);
-  const { r, page, dialog } = c;
-  await crowd(r, 8);
+  const c = await connected(t, { prepared: await crowded(t) });
+  const { page, dialog } = c;
   await toTheList(c);
   const items = dialog.locator('.changes ul.names > li');
   const more = dialog.getByRole('button', { name: /^Show all \d+ to add$/ });
@@ -414,9 +428,8 @@ test('a long group shows five sits and the rest when asked', async (t) => {
 });
 
 test('the buttons stay in view while a long list scrolls, with a fade while there is more below', async (t) => {
-  const c = await connected(t);
+  const c = await connected(t, { prepared: await crowded(t) });
   const { page, dialog, inside } = c;
-  await crowd(c.r, 8);
   await page.setViewportSize({ width: 1360, height: 620 });
   await toTheList(c);
   await dialog.getByRole('button', { name: /^Show all/ }).click();
@@ -448,8 +461,8 @@ test('the buttons stay in view while a long list scrolls, with a fade while ther
   await page.waitForFunction(() => !document.querySelector('dialog.publish-dialog .scroll')?.hasAttribute('data-more'));
 });
 
-test('the summary line names only the groups that have something', async (t) => {
-  const c = await connected(t);
+test('in folder mode, the summary line names only the groups that have something', async (t) => {
+  const c = await connected(t, { prepared: await prepareFolder(t) });
   const { r, page, bar, dialog, inside, title } = c;
   await crowd(r, 2);
   await toTheList(c);

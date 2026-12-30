@@ -22,10 +22,11 @@ import {
   openStory,
   type Prepared,
   prepare,
+  prepareFolder,
   prepareLight,
   type Running,
   siteFaults,
-  start,
+  startFolder,
 } from './app.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'fake-photos.mjs');
@@ -321,7 +322,7 @@ test('folder tests never touch an exported store', async (t) => {
     else process.env.PETSITS_STORE = was;
   });
 
-  const r = await start(t);
+  const r = await startFolder(t);
   assert.equal((await loaded(r)).where, 'folder');
   await openStory(r);
   await describe(r, 0, 'Pip on the lawn', 'garden');
@@ -342,7 +343,7 @@ const onTheSite = async (at: string) => (await stored(at)).filter((f) => f.start
 
 test('publishing from the store keeps what the folder published', async (t) => {
   // The first publish, from the folder.
-  const folder = await connected(t);
+  const folder = await connected(t, { prepared: await prepareFolder(t) });
   await openStory(folder.r);
   for (const n of [5, 4, 3]) await folder.page.locator('.tile .tick').nth(n).click(); // the video, the HEIC and one JPEG
   await folder.page.getByText('Shared (3)').waitFor();
@@ -463,7 +464,7 @@ test('unsharing a photo Photos can give back shows it from Photos at once', fake
 });
 
 test('in folder mode, dated folders that move are read and written where they are now', async (t) => {
-  const r = await start(t);
+  const r = await startFolder(t);
   const { family, page } = r;
   assert.equal((await loaded(r)).where, 'folder');
   // The dated folders move out of Timeline, into the PetSits folder itself, while the app is open.

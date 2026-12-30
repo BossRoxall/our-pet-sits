@@ -2,25 +2,28 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { start } from './app.ts';
+import { launch, prepare, saved } from './app.ts';
 
 test('pets: a card for each, joined only when asked, and a page with sits and photos', async (t) => {
-  const r = await start(t);
-  const { page, button, family } = r;
   const again = '2031-02-01 to 2031-02-06 - England - Little Marrow';
-  // The same dog, in the same place, a year later.
-  fs.appendFileSync(
-    path.join(family.root, 'timeline.csv'),
-    `5,Sit,2031-02-01,2031-02-06,Little Marrow,England,"Dogs (Pip, dachshund, and one other)",,3,No,,"${again}"\r\n`,
-  );
-  fs.mkdirSync(path.join(family.timeline, again));
-  await page.reload();
-  await page.waitForSelector('main.globe-page');
+  const p = await prepare(t, {
+    store: true,
+    // The same dog, in the same place, a year later.
+    family: (f) => {
+      fs.appendFileSync(
+        path.join(f.root, 'timeline.csv'),
+        `5,Sit,2031-02-01,2031-02-06,Little Marrow,England,"Dogs (Pip, dachshund, and one other)",,3,No,,"${again}"\r\n`,
+      );
+      fs.mkdirSync(path.join(f.timeline, again));
+    },
+  });
+  const r = await launch(t, p);
+  const { page, button } = r;
+  const before = (await saved(r)).pets;
   await button('Pets').click();
   const cards = page.locator('.pet-card');
-  const file = path.join(family.root, 'Pets.json');
   assert.equal(await cards.count(), 5); // Pip, Moss, Biscuit, Pip again, and one other
-  assert.ok(!fs.existsSync(file), 'looking writes nothing');
+  assert.deepEqual((await saved(r)).pets, before, 'looking saves nothing');
 
   await button('Oldest first').click();
   assert.match((await cards.last().textContent()) || '', /2031/);

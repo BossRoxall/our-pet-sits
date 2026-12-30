@@ -6,7 +6,7 @@ import { type TestContext, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { stopAtEnd, tempDir } from '../tmp.ts';
-import { offlineCopy, openStory, type Running, start } from './app.ts';
+import { launch, offlineCopy, openStory, prepare, type Running, saved, savedEntry, start, startFolder } from './app.ts';
 
 const today = () => {
   const d = new Date();
@@ -17,33 +17,36 @@ const longToday = () =>
 const bar = (r: Running) => r.page.locator('.status-bar');
 const timeline = (r: Running) => r.page.getByRole('navigation').getByRole('button', { name: 'Timeline' }).click();
 const row = (r: Running, place: string) => r.page.locator('button.row', { hasText: place });
-const rowLines = (csv: string) => csv.split('\r\n');
+const statusOf = async (r: Running) => {
+  const e = await savedEntry(r);
+  return [e.status, e.statusOn];
+};
 
 /** The family, plus a third sit with no folder yet. */
 async function withThird(t: TestContext) {
-  const r = await start(t);
-  fs.appendFileSync(
-    path.join(r.family.root, 'timeline.csv'),
-    '5,Sit,2030-09-01,2030-09-05,Ludlow,England,Dog (Mabel),,3,No,,\r\n',
-  );
-  await r.page.reload();
-  await r.page.waitForSelector('main.globe-page');
-  return r;
+  const p = await prepare(t, {
+    store: true,
+    family: (f) =>
+      fs.appendFileSync(
+        path.join(f.root, 'timeline.csv'),
+        '5,Sit,2030-09-01,2030-09-05,Ludlow,England,Dog (Mabel),,3,No,,\r\n',
+      ),
+  });
+  return launch(t, p);
 }
 
 test('marking a sit done and back', async (t) => {
   const r = await start(t);
-  const { page, button, family } = r;
-  const before = rowLines(family.csv());
+  const { page, button } = r;
+  const others = async () => (await saved(r)).entries.filter((e) => e.place !== 'Little Marrow');
+  const before = await others();
   await openStory(r);
   await bar(r).getByRole('button', { name: 'Skip for now' }).waitFor();
   await button('Mark as done').click();
   await bar(r).getByText(`Done on ${longToday()}`).waitFor();
   assert.equal(await bar(r).getByRole('button', { name: 'Set back to pending' }).count(), 1);
-  const after = rowLines(family.csv());
-  assert.equal(after[0], `${before[0]},Status`);
-  assert.equal(after[1], `${before[1]},Done ${today()}`);
-  assert.deepEqual(after.slice(2), before.slice(2), 'no other line changes');
+  assert.deepEqual(await statusOf(r), ['done', today()]);
+  assert.deepEqual(await others(), before, 'no other entry changes');
   // The focus goes on to the next pending sit, so a second Enter doesn't undo it.
   const focused = () =>
     page.evaluate(() => document.activeElement?.closest('.status-bar') && document.activeElement.textContent);
@@ -61,7 +64,7 @@ test('marking a sit done and back', async (t) => {
   await button('Set back to pending').click();
   await bar(r).getByRole('button', { name: 'Mark as done' }).waitFor();
   assert.equal(await focused(), 'Mark as done');
-  assert.equal(rowLines(family.csv())[1], `${before[1]},`);
+  assert.deepEqual(await statusOf(r), ['pending', '']);
   // Skipping goes on to the next one in the same way.
   await button('Skip for now').click();
   await bar(r).getByText('Skipped for now').waitFor();
@@ -110,8 +113,8 @@ test('mark two, then edit a third and delete one', async (t) => {
   assert.equal(r.problems.length, 0);
 });
 
-test('a status that could not be saved says so and changes nothing', async (t) => {
-  const r = await start(t);
+test('in folder mode, a status that could not be saved says so and changes nothing', async (t) => {
+  const r = await startFolder(t);
   const { page, button, family } = r;
   await openStory(r);
   fs.writeFileSync(
@@ -135,13 +138,13 @@ test('a status that could not be saved says so and changes nothing', async (t) =
 
 test('skipped is passed over by next pending', async (t) => {
   const r = await start(t);
-  const { page, button, family } = r;
+  const { page, button } = r;
   await timeline(r);
   await page.getByText('2 of 2 still to do').waitFor();
   await row(r, 'Little Marrow').click();
   await button('Skip for now').click();
   await bar(r).getByText('Skipped for now').waitFor();
-  assert.match(family.csv(), /,Skipped \d{4}-\d\d-\d\d\r\n/);
+  assert.deepEqual(await statusOf(r), ['skipped', today()]);
   // The bar offers the next one too, with the focus on it.
   const next = bar(r).getByRole('button', { name: 'Go to the next pending sit' });
   await next.waitFor();

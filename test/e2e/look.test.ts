@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { removeAtEnd } from '../tmp.ts';
-import { openStory, pick, start } from './app.ts';
+import { openStory, pick, savedEntry, start, startFolder } from './app.ts';
 
 test('globe: pick, step, filter by dates and play', async (t) => {
   const r = await start(t);
@@ -107,7 +107,7 @@ test('stories: every view, arrow keys, viewer and slideshow', async (t) => {
 
 test('sharing a photo does not move the page', async (t) => {
   const r = await start(t);
-  const { page, family } = r;
+  const { page } = r;
   await openStory(r);
   await page.setViewportSize({ width: 900, height: 620 });
   const tick = page.locator('.tile .tick').last();
@@ -117,8 +117,8 @@ test('sharing a photo does not move the page', async (t) => {
   await tick.click();
   await page.getByText('Shared (1)').waitFor();
   assert.equal(await top(), before);
-  const { readdirSync } = await import('node:fs');
-  assert.deepEqual(readdirSync(`${family.dir}/Selected images`), ['2030-02-05 12.00.00 CLIP.mp4']);
+  const shared = (await savedEntry(r)).media.filter((m) => m.selected).map((m) => m.name);
+  assert.deepEqual(shared, ['2030-02-05 12.00.00 CLIP.mp4']);
 });
 
 test('settings: themes and text size apply and are remembered', async (t) => {
@@ -245,7 +245,7 @@ test('with larger text in a small window everything is still inside it', async (
 
 // It was a grid as tall as the window, so its rows spread apart and the buttons grew with them.
 test('the page that asks where the folder is keeps together', async (t) => {
-  const { page, family } = await start(t);
+  const { page, family } = await startFolder(t);
   const away = `${family.root}-moved`;
   removeAtEnd(t, away);
   fs.renameSync(family.root, away);

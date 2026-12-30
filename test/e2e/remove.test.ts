@@ -1,9 +1,8 @@
 // Removing photos from a sit's page: its own mode, with a red bar, until Done.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { closing, F1, faults, openStory, type Running, start } from './app.ts';
+import { closing, F1, faults, openStory, type Running, savedEntry, start } from './app.ts';
 
 /** Little Marrow, with its second photo shared. */
 async function ready(t: TestContext, enter = true) {
@@ -84,7 +83,7 @@ test('removing photos: marking, runs and the shared photo', async (t) => {
 
 test('removing photos: moving to the Trash', async (t) => {
   const r = await ready(t);
-  const { page, button, family } = r;
+  const { page, button, trash } = r;
   const names = [await nameOf(r, 0), await nameOf(r, 2)];
   await tiles(r).nth(0).click();
   await tiles(r).nth(2).click();
@@ -97,20 +96,20 @@ test('removing photos: moving to the Trash', async (t) => {
   await ask.getByRole('button', { name: 'Cancel' }).click();
   await ask.waitFor({ state: 'detached' });
   await says(r, 'Removing photos: 2 marked');
-  assert.deepEqual(fs.readdirSync(path.join(family.root, 'Trash')), []);
+  assert.deepEqual(fs.readdirSync(trash), []);
 
   await button('Move 2 to the Trash').click();
   await ask.getByRole('button', { name: 'Move to the Trash' }).click();
   await page.locator('.note', { hasText: '2 photos moved to the Trash' }).waitFor();
   await says(r, 'Removing photos: 0 marked');
-  assert.deepEqual(fs.readdirSync(path.join(family.root, 'Trash')).sort(), [...names].sort());
+  assert.deepEqual(fs.readdirSync(trash).sort(), [...names].sort());
   assert.equal(await tiles(r).count(), 4);
   assert.equal(await page.locator('.photos-head.removing .btn.danger').isHidden(), true);
 });
 
 test('removing photos: a photo shared meanwhile is kept', async (t) => {
   const r = await ready(t);
-  const { page, button, family } = r;
+  const { page, button, trash } = r;
   const name = await nameOf(r, 2);
   await tiles(r).nth(2).click();
   await says(r, 'Removing photos: 1 marked');
@@ -121,9 +120,8 @@ test('removing photos: a photo shared meanwhile is kept', async (t) => {
   await page.evaluate(([f, n]) => window.petsits!.setSelected(f, n, true), [F1, name]);
   await ask.getByRole('button', { name: 'Move to the Trash' }).click();
   await page.locator('.note', { hasText: `${name}: It is shared now, so it was left.` }).waitFor();
-  assert.ok(fs.existsSync(path.join(family.all, name)));
-  assert.ok(fs.existsSync(path.join(family.dir, 'Selected images', name)));
-  assert.deepEqual(fs.readdirSync(path.join(family.root, 'Trash')), []);
+  assert.ok((await savedEntry(r)).media.some((m) => m.name === name && m.selected));
+  assert.deepEqual(fs.readdirSync(trash), []);
   await says(r, 'Removing photos: 0 marked');
   assert.equal(await tiles(r).nth(2).getAttribute('aria-disabled'), 'true');
 });
@@ -148,12 +146,10 @@ test('removing photos: leaving with marks asks first', async (t) => {
   await heading.waitFor();
   await says(r, 'Removing photos: 1 marked');
 
-  // Coming back to the window doesn't redraw the page, even with the story changed elsewhere.
-  fs.writeFileSync(path.join(r.family.dir, 'Our story.txt'), 'Written in another program.\r\n');
+  // Coming back to the window doesn't redraw the page.
   await r.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('focus'));
   await page.waitForTimeout(500);
   await says(r, 'Removing photos: 1 marked');
-  assert.equal(await page.getByText('Written in another program.').count(), 0);
 
   // The app bar asks.
   await page.getByRole('navigation').getByRole('button', { name: 'Timeline' }).click();
@@ -189,7 +185,7 @@ test('removing photos: leaving with marks asks first', async (t) => {
   await page.getByRole('navigation').getByRole('button', { name: 'Timeline' }).click();
   await page.getByRole('dialog', { name: LEAVE }).getByRole('button', { name: 'Leave' }).click();
   await page.waitForSelector('main.timeline-page');
-  assert.equal(fs.readdirSync(path.join(r.family.root, 'Trash')).length, 0);
+  assert.equal(fs.readdirSync(r.trash).length, 0);
 
   // Done with marks, and yes: the mode ends.
   await openStory(r);
@@ -253,8 +249,8 @@ test('removing photos: closing the window with marks asks first', async (t) => {
 
 test('removing photos: every photo shared, nothing to mark', async (t) => {
   const r = await start(t);
-  const { page, button, family } = r;
-  const names = fs.readdirSync(family.all).filter((n) => !n.startsWith('.'));
+  const { page, button } = r;
+  const names = (await savedEntry(r)).media.map((m) => m.name);
   await page.evaluate(
     async ({ f, list }) => {
       for (const n of list) await window.petsits!.setSelected(f, n, true);
