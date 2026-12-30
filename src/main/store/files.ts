@@ -54,9 +54,9 @@ export async function sameBytes(a: string, b: string): Promise<boolean> {
 }
 
 /** The SHA-256 of a file, in hex, read a piece at a time: a video can be gigabytes. */
-export async function sumOf(file: string): Promise<string> {
+export async function sumOf(file: string, signal?: AbortSignal): Promise<string> {
   const hash = crypto.createHash('sha256');
-  for await (const piece of fs.createReadStream(file)) hash.update(piece);
+  for await (const piece of fs.createReadStream(file, { signal })) hash.update(piece);
   return hash.digest('hex');
 }
 

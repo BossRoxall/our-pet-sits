@@ -124,8 +124,11 @@ export interface Settle {
 export interface UploadBook {
   /** The waiting photos. `fresh` are those never looked for (no sum yet). */
   waiting(): Promise<(Spot & { fresh: boolean })[]>;
-  /** Queued. Those still waiting, by spot or all of them, each with its file. A missing sum or token is made and saved. */
-  uploads(which: Spot[] | 'waiting'): Promise<Waiting[]>;
+  /**
+   * Those still waiting, by spot or all of them, each with its file. A missing sum or token is made outside the queue
+   * until `signal` stops it, and saved in a turn of it. One whose photo changed meanwhile is left out.
+   */
+  uploads(which: Spot[] | 'waiting', signal?: AbortSignal): Promise<Waiting[]>;
   /** The photos these refs still name that are waiting and have a sum, in the order asked. Writes nothing. */
   named(refs: Ref[]): Promise<Waiting[]>;
   /**
