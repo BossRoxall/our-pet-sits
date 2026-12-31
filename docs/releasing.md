@@ -22,13 +22,13 @@ npm run updates:setup
 
 The last one writes the address in `.release.json`, which git leaves out. The address is built into every app, so it has to stay the same once one is handed out.
 
-Then in the repository settings, under Environments, make one called `release`, and limit its deployment branches to `main`. Add these as secrets of that environment. No other workflow uses it.
+Then in the repository settings, under Environments, make one called `release`, and limit its deployment branches to `main`. Add these as secrets of that environment. Only Release and Rollback use it.
 
 - `MAC_CERT_P12` is the "Developer ID Application" certificate with its private key, as base64. Make the certificate if there isn't one: in Keychain Access choose Certificate Assistant, Request a Certificate From a Certificate Authority, and save the request to disk. Upload it at developer.apple.com under Certificates, with the G2 intermediary, and double-click what comes back. Then in Keychain Access export the certificate with its key as a `.p12`, giving it a password, and run `base64 -i certificate.p12 | pbcopy`. Paste that. Keep the `.p12` in a password manager, never in this folder. A new certificate for the same Apple team works for updates as well, so losing it isn't the end, but Apple limits how many there can be.
 - `MAC_CERT_PASSWORD` is the password given when exporting it.
 - `APPLE_API_KEY` is the text of a `.p8` file, from the first line `-----BEGIN PRIVATE KEY-----` to the last. At appstoreconnect.apple.com, under Users and Access, Integrations, make a key for the App Store Connect API with the Developer role, and download it. Apple lets it be downloaded once.
 - `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` are the key's ID and the issuer ID, both shown on the page where the key was made.
-- `CLOUDFLARE_API_TOKEN` is a token that can edit R2 in the account. At dash.cloudflare.com under My Profile, API Tokens, make one from the "Edit Cloudflare Workers" template or a custom one with the permission "Workers R2 Storage: Edit", and limit it to this account.
+- `CLOUDFLARE_API_TOKEN` is a token that can edit R2 in the account. At dash.cloudflare.com under My Profile, API Tokens, make one from the "Edit Cloudflare Workers" template, limited to this account. A custom token needs Account: Workers R2 Storage: Edit, User: User Details: Read and User: Memberships: Read, because preflight runs `wrangler whoami` and reads the bucket. A Rehearse run checks the token.
 - `CLOUDFLARE_ACCOUNT_ID` is the account's ID, shown on the right of its overview page.
 
 Under Variables of the repository, not the environment, add `PETSITS_RELEASE_FEED`. It is the address from `.release.json`, such as `https://pet-sits-updates.boxall.workers.dev`.
@@ -42,7 +42,7 @@ Nothing is raised or written by hand. The version comes from the commit titles s
 
 It looks at the commit at the tip of main when it starts. A merge made later isn't in it.
 
-The first job, preflight, stops the run before anything is built if it can't succeed or shouldn't: the checks on that commit haven't passed, the commit is behind the last version, there is nothing to release, a secret is missing, or the version wouldn't be newer than what is out. Its summary says what it will make, the notes it wrote, and any commit it left out because its title isn't conventional. Then it builds both kinds of Mac, signs the apps, sends them to Apple, and waits. It looks through the apps for keys, names and photos. Then it tags the commit `vX.Y.Z` and makes a draft Release with the notes, the four files and `SHA256SUMS`. Last it sends the files to Cloudflare and reads each back. The lists of versions go after everything else, so until then everyone still has the version before. Then it publishes the Release, and a published Release means the version is out.
+The first job, preflight, stops the run before anything is built if it can't succeed or shouldn't: the checks on that commit haven't passed, the commit is behind the last version, there is nothing to release, a secret is missing, the Cloudflare token can't see the storage, the version wouldn't be newer than what is out, or main has moved past the commit while it ran. For that last one, start the release again. Its summary says what it will make, the notes it wrote, and any commit it left out because its title isn't conventional. Then it builds both kinds of Mac, signs the apps, sends them to Apple, and waits. It looks through the apps for keys, names and photos. Then it tags the commit `vX.Y.Z` and makes a draft Release with the notes, the four files and `SHA256SUMS`. Last it sends the files to Cloudflare and reads each back. The lists of versions go after everything else, so until then everyone still has the version before. Then it publishes the Release, and a published Release means the version is out.
 
 The version before stays available, and older ones are deleted.
 
@@ -58,11 +58,16 @@ The state it stopped in says what to do.
 
 - Preflight or the build failed: nothing was made. Fix what it says and run Release again.
 - There is a tag, with a draft Release or none: the build is done and the files are not out yet.
-- There is a draft Release with some files sent to Cloudflare: no app knows, because the lists go last.
+- There is a draft Release with some files sent to Cloudflare, and neither `mac/arm64/releases.json` nor `mac/x64/releases.json` names the version: no app knows yet.
+- There is a draft Release and one or both of those lists name the version, or every file went out and only publishing the Release failed: Macs of that kind already see the version. The Apple chip list is sent first, so an Intel Mac may still have the version before.
 
-For the last two, run Release again. It sees the unfinished version, says in its summary that it is finishing it, builds again only if the draft doesn't have all four files and `SHA256SUMS`, and goes on from there. It never builds a version whose Release is published, and never makes a second version while one is unfinished.
+In every case, run Release again. It sees the unfinished version, says in its summary that it is finishing it, builds again only if the draft doesn't have all four files and `SHA256SUMS`, and sends whatever is missing. It never builds a version whose Release is published, and never makes a second version while one is unfinished.
 
-To give up an unfinished version instead, do these by hand: delete the draft Release, delete the tag locally and on GitHub, and delete any files under `mac/<arch>/<version>/` in R2, for `arm64` and `x64`. No app has seen that version, so its number can be used again.
+That only works while main has nothing new that makes a release since the unfinished version's tag. If it has, preflight stops and says the version is unfinished, because the Release workflow only builds from the tip of main and the tip would then be a newer version. Nothing in the workflows gets past that. Either give the unfinished version up, if the next section allows it, or ask for the pipeline to be changed.
+
+To give up an unfinished version, first open the feed's `mac/arm64/releases.json` and `mac/x64/releases.json` in a browser. It is only safe if neither names the version, as `currentRelease` or in its list. Then do these by hand: delete the draft Release, delete the tag locally and on GitHub, and delete any files under `mac/<arch>/<version>/` in R2, for `arm64` and `x64`. No app has seen that version, so its number can be used again.
+
+If a list does name it, don't delete anything under `mac/<arch>/<version>/`, because the apps that list points to would find nothing. Finish the release by running Release again, and if it is bad, run Rollback after.
 
 ### Rollback
 
