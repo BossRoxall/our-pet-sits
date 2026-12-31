@@ -63,7 +63,7 @@ The state it stopped in says what to do.
 
 In every case, run Release again. It sees the unfinished version, says in its summary that it is finishing it, builds again only if the draft doesn't have all four files and `SHA256SUMS`, and sends whatever is missing. It never builds a version whose Release is published, and never makes a second version while one is unfinished.
 
-That only works while main has nothing new that makes a release since the unfinished version's tag. If it has, preflight stops and says the version is unfinished, because the Release workflow only builds from the tip of main and the tip would then be a newer version. Nothing in the workflows gets past that. Either give the unfinished version up, if the next section allows it, or ask for the pipeline to be changed.
+This works however much has been merged since. Running Release again always finishes the unfinished version from its own tag, with the notes up to that tag. Anything merged after the tag goes out in the run after that one, and the summary says how many changes are waiting. To drop the unfinished version instead, see the next paragraph.
 
 To give up an unfinished version, first open the feed's `mac/arm64/releases.json` and `mac/x64/releases.json` in a browser. It is only safe if neither names the version, as `currentRelease` or in its list. Then do these by hand: delete the draft Release, delete the tag locally and on GitHub, and delete any files under `mac/<arch>/<version>/` in R2, for `arm64` and `x64`. No app has seen that version, so its number can be used again.
 

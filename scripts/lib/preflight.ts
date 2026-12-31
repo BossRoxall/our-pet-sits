@@ -30,7 +30,16 @@ export interface Facts {
 
 export type Plan =
   | { stop: string }
-  | { mode: 'new' | 'resume'; version: string; sha: string; build: boolean; notes: string; ignored: Commit[] };
+  | {
+      mode: 'new' | 'resume';
+      version: string;
+      sha: string;
+      build: boolean;
+      notes: string;
+      ignored: Commit[];
+      /** For a finish, how many commits merged since its tag would make a release. They go out in the next run. */
+      waiting: number;
+    };
 
 /** The files a version's Release holds. */
 export const ASSETS = (version: string) => [
@@ -62,12 +71,8 @@ export function decide(f: Facts): Plan {
   const unfinished = release
     ? release.draft && !feeds.some((v) => !!v && newer(v, last.version))
     : !feeds.some((v) => atOrPast(v, last.version));
+  // It is finished from its own tag, whatever has been merged since: those commits go out in the run after.
   if (unfinished) {
-    if (since.some((c) => bumpOf(c)))
-      return {
-        stop: `v${last.version} is unfinished. Finish it with another Release run before anything newer, or give it up as docs/releasing.md says.`,
-      };
-    // The commits up to its own tag: those after it make nothing, by the check above.
     const after = new Set(since.map((c) => c.sha));
     const commits = f.commits(before?.version ?? null).filter((c) => !after.has(c.sha));
     const done = ASSETS(last.version).every((name) => release?.assets.includes(name));
@@ -78,6 +83,7 @@ export function decide(f: Facts): Plan {
       build: !done,
       notes: notes(commits),
       ignored: ignored(commits),
+      waiting: since.filter((c) => bumpOf(c)).length,
     };
   }
 
@@ -89,5 +95,5 @@ export function decide(f: Facts): Plan {
     if (now && !newer(version, now))
       return { stop: `${now} is already out for ${KIND[arch]}, and ${version} isn’t newer.` };
   }
-  return { mode: 'new', version, sha: f.sha, build: true, notes: notes(since), ignored: ignored(since) };
+  return { mode: 'new', version, sha: f.sha, build: true, notes: notes(since), ignored: ignored(since), waiting: 0 };
 }

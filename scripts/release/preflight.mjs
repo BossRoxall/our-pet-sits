@@ -144,10 +144,16 @@ if ('stop' in plan) {
   stop(plan.stop);
 }
 
+const waiting =
+  plan.waiting === 1
+    ? ` The change merged since v${plan.version} goes out in the next run.`
+    : plan.waiting
+      ? ` The ${plan.waiting} changes merged since v${plan.version} go out in the next run.`
+      : '';
 const said =
   plan.mode === 'new'
     ? `This makes ${plan.version} from ${plan.sha.slice(0, 7)}.`
-    : `This finishes ${plan.version}, at ${plan.sha.slice(0, 7)}. ${plan.build ? 'It is built again, as its draft Release doesn’t have every file.' : 'Its draft Release has every file, so it isn’t built again.'}`;
+    : `v${plan.version} is unfinished, so this run finishes it, at ${plan.sha.slice(0, 7)}. ${plan.build ? 'It is built again, as its draft Release doesn’t have every file.' : 'Its draft Release has every file, so it isn’t built again.'}${waiting}`;
 const left = plan.ignored.map((c) => `- ${c.sha.slice(0, 7)} ${c.subject}`).join('\n');
 console.log(`\n${said}\n\n${plan.notes || 'There is nothing for the notes.\n'}`);
 if (left) console.log(`These commits aren’t in the notes, as their titles aren’t conventional:\n${left}\n`);

@@ -149,6 +149,7 @@ test('a finish has the notes up to its own tag, whatever came after it', () => {
     plan.ignored.map((x) => x.sha),
     ['w1'],
   );
+  assert.equal(plan.waiting, 0);
 });
 
 test('a finish of the only tag has the notes from the start', () => {
@@ -165,8 +166,18 @@ test('a finish of the only tag has the notes from the start', () => {
   assert.equal(plan.notes, '## Features\n\n- a: first\n');
 });
 
-test('nothing newer is made while a version is unfinished', () => {
-  stops(decide(facts({ ...after11([c('feat(a): b')]), releases: draft(ASSETS('0.11.0')) })), /v0\.11\.0 is unfinished/);
+test('an unfinished version is finished from its tag, whatever has been merged since', () => {
+  const since = [c('feat(a): later'), c('chore(deps): bump later'), c('docs(b): later still'), c('tidy', 'w2')];
+  const plan = made(decide(facts({ ...after11(since), releases: draft(ASSETS('0.11.0')) })));
+  assert.deepEqual([plan.mode, plan.version, plan.sha, plan.build], ['resume', '0.11.0', 'a11', false]);
+  assert.equal(plan.notes, '## Features\n\n- photos: ask once\n');
+  assert.doesNotMatch(plan.notes, /later/);
+  assert.deepEqual(
+    plan.ignored.map((x) => x.sha),
+    ['w1'],
+  );
+  // The feat and the deps bump would make a release, so they wait for the next run. The rest make nothing.
+  assert.equal(plan.waiting, 2);
 });
 
 test('commits that make nothing make no release', () => {
