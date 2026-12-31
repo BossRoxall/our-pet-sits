@@ -28,7 +28,7 @@ Then in the repository settings, under Environments, make one called `release`, 
 - `MAC_CERT_PASSWORD` is the password given when exporting it.
 - `APPLE_API_KEY` is the text of a `.p8` file, from the first line `-----BEGIN PRIVATE KEY-----` to the last. At appstoreconnect.apple.com, under Users and Access, Integrations, make a key for the App Store Connect API with the Developer role, and download it. Apple lets it be downloaded once.
 - `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` are the key's ID and the issuer ID, both shown on the page where the key was made.
-- `CLOUDFLARE_API_TOKEN` is a token that can edit R2 in the account. At dash.cloudflare.com under My Profile, API Tokens, make one from the "Edit Cloudflare Workers" template, limited to this account. A custom token needs Account: Workers R2 Storage: Edit, User: User Details: Read and User: Memberships: Read, because preflight runs `wrangler whoami` and reads the bucket. A Rehearse run checks the token.
+- `CLOUDFLARE_API_TOKEN` is a token that can edit R2 in the account and do little else. At dash.cloudflare.com under My Profile, API Tokens, create a custom token limited to this account, with Account: Workers R2 Storage: Edit, User: User Details: Read and User: Memberships: Read. The two User ones are there because preflight runs `wrangler whoami` before it reads the bucket. The "Edit Cloudflare Workers" template works too, but it is broader: it can also change the account's Workers. A Rehearse run checks the token.
 - `CLOUDFLARE_ACCOUNT_ID` is the account's ID, shown on the right of its overview page.
 
 Under Variables of the repository, not the environment, add `PETSITS_RELEASE_FEED`. It is the address from `.release.json`, such as `https://pet-sits-updates.boxall.workers.dev`.
@@ -42,7 +42,9 @@ Nothing is raised or written by hand. The version comes from the commit titles s
 
 It looks at the commit at the tip of main when it starts. A merge made later isn't in it.
 
-The first job, preflight, stops the run before anything is built if it can't succeed or shouldn't: the checks on that commit haven't passed, the commit is behind the last version, there is nothing to release, a secret is missing, the Cloudflare token can't see the storage, the version wouldn't be newer than what is out, or main has moved past the commit while it ran. For that last one, start the release again. Its summary says what it will make, the notes it wrote, and any commit it left out because its title isn't conventional. Then it builds both kinds of Mac, signs the apps, sends them to Apple, and waits. It looks through the apps for keys, names and photos. Then it tags the commit `vX.Y.Z` and makes a draft Release with the notes, the four files and `SHA256SUMS`. Last it sends the files to Cloudflare and reads each back. The lists of versions go after everything else, so until then everyone still has the version before. Then it publishes the Release, and a published Release means the version is out.
+Start one Release or Rollback at a time. They share a queue, and when a newer run joins it GitHub cancels the one already waiting, so wait for a queued run to start before starting another.
+
+The first job, preflight, stops the run before anything is built if it can't succeed or shouldn't: the checks on that commit haven't passed, the commit is behind the last version, there is nothing to release, a secret is missing, the Cloudflare token can't see the storage, the version wouldn't be newer than what is out, or main has moved past the commit since the run started. For that last one, start the release again. Its summary says what it will make, the notes it wrote, and any commit it left out because its title isn't conventional. Then it builds both kinds of Mac, signs the apps, sends them to Apple, and waits. It looks through the apps for keys, names and photos. Then it tags the commit `vX.Y.Z` and makes a draft Release with the notes, the four files and `SHA256SUMS`. Last it sends the files to Cloudflare and reads each back. The lists of versions go after everything else, so until then everyone still has the version before. Then it publishes the Release, and a published Release means the version is out.
 
 The version before stays available, and older ones are deleted.
 
@@ -51,6 +53,19 @@ There is no way to take a version back from people who have it. If something is 
 ### A rehearsal
 
 Run workflow has a box, "Rehearse". With it ticked, the run does the preflight and a signed, notarized build, so it shows that the secrets, the certificate and Apple's check work. It tags nothing, makes no Release and sends nothing to Cloudflare. The apps it built are kept for a week under the run's Artifacts.
+
+### Trying the scripts on a Mac
+
+Each script the jobs run has a dry run, for trying it from a checkout. None of them sends anything. The preflight, deploy and rollback scripts read the feed that `PETSITS_RELEASE_FEED` names.
+
+```bash
+node scripts/release/preflight.mjs --dry-run
+node scripts/release/build.mjs --version 0.11.1 --out out/release --dry-run
+node scripts/release/deploy.mjs --version 0.11.1 --dir out/release --dry-run
+node scripts/release/rollback.mjs --dry-run
+```
+
+Preflight's takes this checkout as main's tip, and asks gh about CI and the Release if gh is signed in. Without gh it takes CI as not run and the tag as having no Release. The build's makes ad-hoc apps that never update and never reach Apple. It still writes the version into `package.json` and `package-lock.json`, so put those back after with `git checkout package.json package-lock.json`. Deploy's says what it would send, and rollback's what it would change.
 
 ### When a run fails
 
