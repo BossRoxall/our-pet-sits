@@ -5,7 +5,7 @@
 //   node scripts/release/preflight.mjs              in the workflow
 //
 // PETSITS_RELEASE_FEED says where the apps look. PETSITS_MISSING names the secrets that aren't set, with spaces
-// between; the workflow works it out. GH_TOKEN lets gh read CI and the Releases.
+// between; the workflow works it out. GH_TOKEN lets gh read CI and the Releases. On a Mac, gh uses its own sign-in.
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -26,8 +26,15 @@ const git = (args) => {
   if (r.status !== 0) stop(`git ${args.join(' ')} failed:`, (r.stderr || '').trim());
   return r.stdout.trim();
 };
-// On a Mac, gh is only asked when GH_TOKEN is set, and anything it can't answer is taken as the worst case.
-const ghUsable = !dry || !!process.env.GH_TOKEN;
+const summary = (text) => {
+  if (!dry && process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+};
+/** Stops, and says why in the run's summary too. */
+const halt = (...lines) => {
+  summary(lines.join('\n'));
+  stop(...lines);
+};
+// On a Mac, anything gh can't answer, signed in or not, is taken as the worst case.
 const gh = (args) => {
   const r = spawnSync('gh', args, { cwd: root, encoding: 'utf8' });
   return {
@@ -61,7 +68,12 @@ console.log(
 );
 
 step('Reading the version tags');
-const tags = versionTags(root).map((t) => ({ ...t, ancestor: isAncestor(t.sha, sha, root) }));
+let tags;
+try {
+  tags = versionTags(root).map((t) => ({ ...t, ancestor: isAncestor(t.sha, sha, root) }));
+} catch (e) {
+  halt('git couldn’t read the version tags, so nothing was worked out. It said:', e.message);
+}
 console.log(`  ${tags.length ? `newest v${tags[0].version}` : 'none'}`);
 const seen = new Map();
 const commits = (v) => {
@@ -72,23 +84,19 @@ const commits = (v) => {
 
 step('Reading what CI made of it');
 let ci = 'none';
-if (!ghUsable) console.log('  GH_TOKEN isn’t set, so gh isn’t asked, and this takes CI as not run.');
-else {
-  const r = gh(['api', `repos/{owner}/{repo}/commits/${sha}/check-runs?check_name=check&per_page=100`]);
-  if (r.ok) {
-    const runs = (JSON.parse(r.out).check_runs || []).filter((c) => c.name === 'check');
-    // The latest run counts, so a re-run that passed makes up for one that failed.
-    const last = runs.sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)))[0];
-    ci = !last ? 'none' : last.status === 'completed' && last.conclusion === 'success' ? 'success' : 'other';
-  } else if (/No commit found/i.test(r.text)) ci = 'none';
-  else unanswered(`CI’s check on ${sha.slice(0, 7)}`, r, 'not run');
-  console.log(`  check: ${ci === 'none' ? 'not run' : ci === 'success' ? 'passed' : 'not passed'}`);
-}
+const checks = gh(['api', `repos/{owner}/{repo}/commits/${sha}/check-runs?check_name=check&per_page=100`]);
+if (checks.ok) {
+  const runs = (JSON.parse(checks.out).check_runs || []).filter((c) => c.name === 'check');
+  // The latest run counts, so a re-run that passed makes up for one that failed.
+  const last = runs.sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)))[0];
+  ci = !last ? 'none' : last.status === 'completed' && last.conclusion === 'success' ? 'success' : 'other';
+} else if (/No commit found/i.test(checks.text)) ci = 'none';
+else unanswered(`CI’s check on ${sha.slice(0, 7)}`, checks, 'not run');
+console.log(`  check: ${ci === 'none' ? 'not run' : ci === 'success' ? 'passed' : 'not passed'}`);
 
 step('Reading the newest tag’s Release');
 const releases = {};
 if (!tags.length) console.log('  There is no tag to read.');
-else if (!ghUsable) console.log('  GH_TOKEN isn’t set, so gh isn’t asked, and this takes it as having no Release.');
 else {
   const v = tags[0].version;
   const r = gh(['release', 'view', `v${v}`, '--json', 'isDraft,isPrerelease,assets']);
@@ -135,14 +143,14 @@ if (!dry) {
   if (cloudflare) console.log(`  The token can see ${BUCKET}.`);
 }
 
-const plan = decide({ ref, sha, tip, ci, tags, commits, releases, feed: out, missing, cloudflare });
-const summary = (text) => {
-  if (!dry && process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
-};
-if ('stop' in plan) {
-  summary(plan.stop);
-  stop(plan.stop);
+// The commits are only read from git as decide asks for them, so git failing shows up here.
+let plan;
+try {
+  plan = decide({ ref, sha, tip, ci, tags, commits, releases, feed: out, missing, cloudflare });
+} catch (e) {
+  halt('git couldn’t read the commits since the version tags, so nothing was worked out. It said:', e.message);
 }
+if ('stop' in plan) halt(plan.stop);
 
 const waiting =
   plan.waiting === 1

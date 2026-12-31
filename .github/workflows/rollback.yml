@@ -48,13 +48,14 @@ jobs:
           FROM: ${{ steps.back.outputs.from }}
           TO: ${{ steps.back.outputs.to }}
         run: |
-          if ! body="$(gh release view "v$FROM" --json body --jq .body 2>&1)"; then
-            if grep -qi 'release not found' <<< "$body"; then
+          # Only what gh prints on stdout goes in the notes. What it says when it fails goes to a file of its own.
+          if ! body="$(gh release view "v$FROM" --json body --jq .body 2> "$RUNNER_TEMP/gh-said.txt")"; then
+            if grep -qi 'release not found' "$RUNNER_TEMP/gh-said.txt"; then
               echo "v$FROM has no Release, so there is none to mark."
               exit 0
             fi
             echo "gh couldn't read the Release for v$FROM, so it wasn't marked. Cloudflare has still gone back. It said:"
-            echo "$body"
+            cat "$RUNNER_TEMP/gh-said.txt"
             exit 1
           fi
           day="$(date -u +%Y-%m-%d)"

@@ -39,11 +39,12 @@ if (how['dry-run']) {
 
 step(`Setting the version to ${version}`);
 const set = ['version', version, '--no-git-tag-version', '--allow-same-version'];
-if (spawnSync('npm', set, { stdio: 'inherit' }).status) stop('The version couldn’t be set.');
+// A status of null means npm didn't start, or was stopped by a signal: that is a failure too.
+if (spawnSync('npm', set, { stdio: 'inherit' }).status !== 0) stop('The version couldn’t be set.');
 
 step('Building the apps');
 const args = ['scripts/package.mjs', ...ARCHES.map((a) => `darwin-${a}`), '--dmg', '--out', out];
-if (spawnSync(process.execPath, args, { stdio: 'inherit', env }).status) stop('It couldn’t be built.');
+if (spawnSync(process.execPath, args, { stdio: 'inherit', env }).status !== 0) stop('It couldn’t be built.');
 
 step('Looking through it for anything private');
 for (const arch of ARCHES) {
