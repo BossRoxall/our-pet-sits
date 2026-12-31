@@ -10,7 +10,9 @@ export const root = path.join(import.meta.dirname, '..', '..');
 const wrangler =
   process.env.PETSITS_WRANGLER ||
   path.join(path.dirname(createRequire(import.meta.url).resolve('wrangler/package.json')), 'bin', 'wrangler.js');
-const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true' };
+// Wrangler has no use for a GitHub token, so it never gets one.
+const { GH_TOKEN, GITHUB_TOKEN, ...rest } = process.env;
+const env = { ...rest, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true' };
 
 export function run(args, { show = false, input, more = {} } = {}) {
   const r = spawnSync(process.execPath, [wrangler, ...args], {
@@ -31,6 +33,8 @@ export const step = (text) => console.log(`\n- ${text}`);
 export function signIn() {
   step('Signing in to Cloudflare');
   if (run(['whoami', '--json']).ok) return;
+  // A runner has no browser, and no person to press Allow.
+  if (process.env.CI) stop('Cloudflare didn’t accept CLOUDFLARE_API_TOKEN.');
   console.log('  Your browser will open. Sign in, and press Allow.');
   if (!run(['login', '--use-keyring'], { show: true }).ok || !run(['whoami', '--json']).ok)
     stop('That didn’t sign in. Nothing has been changed. Run this again when you are ready.');

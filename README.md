@@ -104,7 +104,7 @@ Nothing from this folder belongs in the repository. That includes real names and
 
 ## Releasing
 
-`npm run release` makes a version and sends it to everyone who has the app, which then updates itself. [docs/releasing.md](docs/releasing.md) says what it needs first, and how to put the app on a new Mac.
+A release, started from the Release workflow in GitHub Actions, makes a version and sends it to everyone who has the app, which then updates itself. [docs/releasing.md](docs/releasing.md) says what it needs first, and how to put the app on a new Mac.
 
 `npm run package` only builds the app, into `out/`. With no certificate it gets an ad-hoc signature, which other Macs refuse, and it doesn't look for updates.
 

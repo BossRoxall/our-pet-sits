@@ -14,12 +14,14 @@ test('setting up: stops where a person is needed, and running it again keeps the
   const account = () => JSON.parse(fs.readFileSync(file, 'utf8'));
   const start = { signedIn: false, r2: false, bucket: false, deploys: 0, secrets: {}, ran: [] };
   fs.writeFileSync(file, JSON.stringify(start));
+  // Signing in here is the browser way, which a runner's CI variable turns off.
+  const { CI: _, ...outside } = process.env;
   const run = (...args: string[]) => {
     const r = spawnSync(process.execPath, ['scripts/site-setup.mjs', ...args], {
       cwd: root,
       encoding: 'utf8',
       env: {
-        ...process.env,
+        ...outside,
         PETSITS_WRANGLER: path.join(import.meta.dirname, 'fake-wrangler.mjs'),
         FAKE_ACCOUNT: file,
       },

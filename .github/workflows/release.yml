@@ -1,0 +1,247 @@
+name: Release
+# Makes a release of main's tip: preflight works out the version and the notes, build makes both Mac apps,
+# github tags it and makes a draft Release, and deploy sends it out and publishes the Release.
+# A run that stopped part way is finished by running it again. docs/releasing.md says more.
+on:
+  workflow_dispatch:
+    inputs:
+      rehearse:
+        description: 'Rehearse: run preflight and a signed, notarized build, and tag, make and send nothing'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    # It writes nothing. GitHub only shows draft Releases to a token that can push, and preflight has to see an
+    # unfinished draft to resume it.
+    permissions:
+      contents: write
+      checks: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
+      build: ${{ steps.plan.outputs.build }}
+      notes: ${{ steps.plan.outputs.notes }}
+    steps:
+      - name: Main only
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            echo "A release is only made from main, and this run is on $REF. Nothing has been done."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Only the names go on, never the values. Preflight stops if any are listed.
+      - name: Find the secrets that aren't set
+        id: missing
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PETSITS_RELEASE_FEED: ${{ vars.PETSITS_RELEASE_FEED }}
+        run: |
+          missing=''
+          for name in MAC_CERT_P12 MAC_CERT_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER \
+            CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID PETSITS_RELEASE_FEED; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          echo "names=${missing# }" >> "$GITHUB_OUTPUT"
+      - name: Work out what to make
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PETSITS_RELEASE_FEED: ${{ vars.PETSITS_RELEASE_FEED }}
+          PETSITS_MISSING: ${{ steps.missing.outputs.names }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/release/preflight.mjs
+  build:
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      # A keychain of its own for this run, searched before the login keychain, which stays in the list.
+      - name: Put the signing certificate in a keychain
+        id: keychain
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          printf '%s' "$MAC_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MAC_CERT_PASSWORD" -f pkcs12 -k "$keychain" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
+          identity="$(security find-identity -v -p codesigning "$keychain" \
+            | sed -n 's/^.*"\(Developer ID Application: .*\)"$/\1/p' | head -n 1)"
+          if [ -z "$identity" ]; then
+            echo "MAC_CERT_P12 has no Developer ID Application certificate that can sign. Nothing was built."
+            exit 1
+          fi
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+      - name: Write the App Store Connect key to a file
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          (umask 077; printf '%s\n' "$APPLE_API_KEY" > "$RUNNER_TEMP/apple-api-key.p8")
+          chmod 600 "$RUNNER_TEMP/apple-api-key.p8"
+      - name: Build both apps
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          MAC_SIGN_IDENTITY: ${{ steps.keychain.outputs.identity }}
+          APPLE_API_KEY: ${{ runner.temp }}/apple-api-key.p8
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          PETSITS_BUILD_FEED: ${{ vars.PETSITS_RELEASE_FEED }}
+        run: node scripts/release/build.mjs --version "$VERSION" --out out/release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            out/release/*.zip
+            out/release/*.dmg
+            out/release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - name: Say it was a rehearsal
+        if: inputs.rehearse
+        run: |
+          echo "Rehearsal: nothing was tagged, made or sent." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the keychain and the key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2> /dev/null || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/apple-api-key.p8"
+  # Runs when build was skipped too: preflight planned a resume, and the draft Release already has every file.
+  # A build that was cancelled, or timed out (which reads as cancelled), stops it.
+  github:
+    needs: [preflight, build]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && !inputs.rehearse }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+      SHA: ${{ needs.preflight.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+      - name: Tag it
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null; then
+            echo "v$VERSION is already tagged."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "v$VERSION" -m "$VERSION" "$SHA"
+          git push origin "refs/tags/v$VERSION"
+      - name: Make the draft Release
+        env:
+          NOTES: ${{ needs.preflight.outputs.notes }}
+        run: |
+          if said="$(gh release view "v$VERSION" --json isDraft 2>&1)"; then
+            echo "v$VERSION already has a Release."
+            exit 0
+          fi
+          if ! grep -qi 'release not found' <<< "$said"; then
+            echo "gh couldn't read the Release for v$VERSION, so none was made. It said:"
+            echo "$said"
+            exit 1
+          fi
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --draft --verify-tag --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+      - uses: actions/download-artifact@v8
+        if: needs.build.result == 'success'
+        with:
+          name: release
+          path: out/release
+      - name: Put the files on the Release
+        if: needs.build.result == 'success'
+        run: |
+          gh release upload "v$VERSION" --clobber \
+            out/release/*.zip out/release/*.dmg out/release/SHA256SUMS
+  # Not after a cancel, so a run stopped part way never sends anything.
+  deploy:
+    needs: [preflight, github]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.github.result == 'success' && !inputs.rehearse }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write
+    # The GitHub token goes only to the steps that run gh, so npm ci and wrangler never see it.
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Get the files from the draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release download "v$VERSION" --dir out/release
+      # When a run before this one sent it all but stopped before publishing, this sends nothing and goes on.
+      - name: Send it out
+        env:
+          PETSITS_RELEASE_FEED: ${{ vars.PETSITS_RELEASE_FEED }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/release/deploy.mjs --version "$VERSION" --dir out/release
+      - name: Publish the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "v$VERSION" --draft=false --latest
