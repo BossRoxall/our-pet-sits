@@ -107,6 +107,18 @@ test('after a Rollback the next version goes past the rolled-back one', () => {
   assert.equal(plan.notes, '## Fixes\n\n- store: keep the copy\n');
 });
 
+test('a rolled-back Release is published, so it is out even though both feeds are below it', () => {
+  const feed = { arm64: '0.10.0', x64: '0.10.0' };
+  const rolled = { '0.11.0': { draft: false, prerelease: true, assets: ASSETS('0.11.0') } };
+  // Nothing since its tag, so with nothing to finish there is nothing to make.
+  stops(decide(facts({ ...after11(), releases: rolled, feed })), /Nothing since v0\.11\.0/);
+  // Left as a draft, the same Release would be taken as unfinished and sent out again.
+  const plan = made(
+    decide(facts({ ...after11(), releases: { '0.11.0': { ...rolled['0.11.0'], draft: true } }, feed })),
+  );
+  assert.equal(plan.mode, 'resume');
+});
+
 test('a draft with every file is finished without building it again', () => {
   const plan = made(decide(facts({ ...after11(), releases: draft(ASSETS('0.11.0')) })));
   assert.equal(plan.mode, 'resume');

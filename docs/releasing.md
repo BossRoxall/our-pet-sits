@@ -77,7 +77,7 @@ If a version that has gone out is bad, Actions, Rollback, Run workflow has Cloud
 
 If the two kinds of Mac had been on different earlier versions, it says which each goes back to, such as "Cloudflare serves 0.10.0 again to Macs with an Apple chip, and 0.8.0 to Macs with an Intel processor."
 
-An app never goes down a version, which is why the Macs on the bad version stay there. The way out for them is a higher number: the fix after a rollback of 0.11.0 is 0.11.1 or higher, never 0.11.0 again. The rolled-back Release becomes a pre-release with "Rolled back" in its title, and the earlier version's Release, if it has one, is marked latest. A second Rollback straight after the first stops, as the version before that is gone.
+An app never goes down a version, which is why the Macs on the bad version stay there. The way out for them is a higher number: the fix after a rollback of 0.11.0 is 0.11.1 or higher, never 0.11.0 again. The rolled-back Release becomes a pre-release with "Rolled back" in its title, and the earlier version's Release, if it has one, is marked latest. A rolled-back Release that was still a draft is published as well, so the next Release run counts it as out and doesn't send it again. A second Rollback straight after the first stops, as the version before that is gone.
 
 ## The first copy on a new Mac
 

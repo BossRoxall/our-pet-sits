@@ -1,8 +1,8 @@
 name: Rollback
 # Has Cloudflare serve the version before the current one again. Macs already on the current one stay on it
 # until the next release. A Mac that downloaded the current one but hasn't restarted will still install it.
-# It deletes nothing. The rolled-back version's Release becomes a pre-release, and the earlier one's, if it
-# has one, is marked latest.
+# It deletes nothing. The rolled-back version's Release becomes a published pre-release, and the earlier one's,
+# if it has one, is marked latest.
 on: workflow_dispatch
 permissions:
   contents: read
@@ -63,7 +63,9 @@ jobs:
             line="Rolled back on $day: Cloudflare serves each kind of Mac the version it had before again."
           fi
           printf '%s\n\n%s\n' "$line" "$body" > "$RUNNER_TEMP/notes.md"
-          gh release edit "v$FROM" --prerelease --title "Rolled back: $FROM" --notes-file "$RUNNER_TEMP/notes.md"
+          # A draft is published too. Preflight takes a draft as unfinished, and the next Release would send it again.
+          gh release edit "v$FROM" --draft=false --prerelease --title "Rolled back: $FROM" \
+            --notes-file "$RUNNER_TEMP/notes.md"
       # Versions before 0.11.0 have tags but no Releases, so then no Release is latest.
       - name: Mark the earlier Release latest
         if: steps.back.outputs.to != ''
