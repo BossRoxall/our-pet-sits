@@ -16,9 +16,7 @@ jobs:
     environment: release
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
+    # The GitHub token goes only to the steps that run gh, so npm ci and wrangler never see it.
     steps:
       - name: Main only
         env:
@@ -29,6 +27,8 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -43,6 +43,8 @@ jobs:
         run: node scripts/release/rollback.mjs
       - name: Mark the rolled-back Release
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           FROM: ${{ steps.back.outputs.from }}
           TO: ${{ steps.back.outputs.to }}
         run: |
@@ -70,6 +72,8 @@ jobs:
       - name: Mark the earlier Release latest
         if: steps.back.outputs.to != ''
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TO: ${{ steps.back.outputs.to }}
         run: |
           if gh release view "v$TO" > /dev/null 2>&1; then
